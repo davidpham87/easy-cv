@@ -66,7 +66,8 @@
     (keywordize-keys-deep raw)))
 
 (def ^:private kw-fields
-  #{:item/type :history/type :document/type :org/type :theme :layout})
+  #{:item/type :history/type :document/type :org/type
+    :theme :layout :title-order})
 
 (def ^:private uuid-fields
   #{:item/uuid :history/organization :cv/person})
@@ -76,11 +77,22 @@
   [k v]
   (cond
     (and (= :item/tags k) (coll? v)) (set (map keyword v))
+    (and (= :history/highlights k) (coll? v)) (schema/normalize-highlights v)
     (and (contains? kw-fields k) (string? v)) (keyword v)
     (and (contains? uuid-fields k) (string? v)) (or (parse-uuid v) v)
     (and (= :project/skills k) (coll? v))
     (mapv #(if (string? %) (or (parse-uuid %) %) %) v)
     :else v))
+
+(defn- normalize-parsed-highlights
+  "Normalize any :history/highlights vectors in parsed EDN/YAML trees."
+  [form]
+  (walk/postwalk
+   (fn [node]
+     (if (and (map? node) (contains? node :history/highlights))
+       (update node :history/highlights schema/normalize-highlights)
+       node))
+   form))
 
 (defn- restore-yaml-types
   "Restore UUIDs, sets, and enum keywords in nested parsed YAML structures."
@@ -115,7 +127,7 @@
   [text opts]
   (when (str/blank? text)
     (throw (ex-info "EDN input is blank" {:errors ["EDN input is blank"]})))
-  (let [parsed (edn/read-string text)]
+  (let [parsed (normalize-parsed-highlights (edn/read-string text))]
     (validate-parsed (infer-schema parsed opts) parsed)))
 
 (defn- parse-yaml-input

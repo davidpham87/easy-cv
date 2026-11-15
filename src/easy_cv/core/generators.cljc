@@ -94,6 +94,7 @@
       {:item/uuid uid
        :item/type :person
        :item/tags tags
+       :output/display? true
        :person/name full-name
        :person/email (str slug "@example.org")
        :person/website (str "https://example.org/" slug)
@@ -110,9 +111,17 @@
             loc (gen/elements ["Zurich" "London" "NYC" "Remote"])]
     {:item/uuid uid
      :item/type :org
+     :output/display? true
      :org/name org-name
      :org/type org-type
      :org/location loc}))
+
+(defn- make-highlight
+  "Build a composed HistoryHighlight map with deterministic UUID."
+  [uid text]
+  {:item/uuid uid
+   :highlight/text text
+   :output/display? true})
 
 (defn- gen-work-item
   "Generator for one work HistoryItem linked to an org."
@@ -120,36 +129,37 @@
   (let [titles (get-in tier-profiles [tier :tier/titles])
         date-gen (mg/generator schema/DateISO)]
     (gen/let [uid (mg/generator :uuid)
+              hl-uid (mg/generator :uuid)
               org-id (gen/elements org-ids)
               title (gen/elements titles)
               start-d date-gen
               end-d (gen/one-of [(gen/return nil) date-gen])
               tags (gen-tags)]
       (cond-> {:item/uuid uid :item/type :history :item/tags tags
-               :history/type :work :history/organization org-id
-               :history/title title :history/start-date start-d
+               :output/display? true :history/type :work
+               :history/organization org-id :history/title title
+               :history/start-date start-d
                :history/description "Designed and delivered core modules."
-               :history/highlights ["Reduced latency by 35% via indexing."]}
+               :history/highlights [(make-highlight hl-uid "Cut latency 35%.")]}
         end-d (assoc :history/end-date end-d)))))
 
 (defn- gen-edu-item
   "Generator for an education HistoryItem linked to an org."
   [tier org-ids]
   (gen/let [uid (mg/generator :uuid)
+            hl-uid (mg/generator :uuid)
             org-id (gen/elements org-ids)
             deg (gen/elements ["B.Sc. Computer Science"
                                "M.Sc. Distributed Systems"])
             start-d (mg/generator schema/DateISO)
             end-d (mg/generator schema/DateISO)
             tags (gen-tags)]
-    (cond-> {:item/uuid uid
-             :item/type :history
-             :item/tags tags
-             :history/type :education
-             :history/organization org-id
-             :history/title deg
-             :history/subtitle "Computer Science"
-             :history/start-date start-d}
+    (cond-> {:item/uuid uid :item/type :history :item/tags tags
+             :output/display? true :history/type :education
+             :history/organization org-id :history/title deg
+             :history/subtitle "Computer Science" :history/start-date start-d
+             :history/highlights
+             [(make-highlight hl-uid "Completed thesis on distributed state.")]}
       (not= tier :student) (assoc :history/end-date end-d))))
 
 (defn- gen-skills-list
@@ -163,6 +173,7 @@
             {:item/uuid uid
              :item/type :skill
              :item/tags tags
+             :output/display? true
              :skill/name sname
              :skill/category cat
              :skill/level lvl})
@@ -181,6 +192,7 @@
       {:item/uuid uid
        :item/type :project
        :item/tags tags
+       :output/display? true
        :project/name pname
        :project/description "Open-source tool built with immutable data."
        :project/start-date start-d
@@ -196,6 +208,7 @@
     {:item/uuid uid
      :item/type :document
      :item/tags tags
+     :output/display? true
      :document/name (str "Technical Note #" (inc idx))
      :document/type dtype
      :document/date pub-d
@@ -210,6 +223,7 @@
             hname (gen/elements ["Bouldering" "Chess" "Cycling" "Piano"])]
     {:item/uuid uid
      :item/type :hobby
+     :output/display? true
      :hobby/name hname
      :hobby/description "Weekend practice and community meetups."}))
 
@@ -217,9 +231,11 @@
   "Generator for CVStyle aligned with tier defaults."
   [tier]
   (let [{:tier/keys [theme layout]} (get tier-profiles tier)]
-    (gen/let [font (gen/elements font-presets)]
+    (gen/let [font (gen/elements font-presets)
+              title-order (gen/elements [:institution-first :position-first])]
       {:theme theme
        :layout layout
+       :title-order title-order
        :font font})))
 
 (defn- build-cv-config

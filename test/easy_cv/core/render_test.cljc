@@ -7,9 +7,11 @@
             [clojure.test.check.properties :as prop]
             [easy-cv.core.generators :as gens]
             [easy-cv.core.io :as io]
+            [easy-cv.core.react-pdf :as rp]
             [easy-cv.core.render :as render]
             [easy-cv.core.render.html :as html]
-            [easy-cv.core.render.latex :as latex]))
+            [easy-cv.core.render.latex :as latex]
+            #?(:cljs [easy-cv.ui.components.cv-blocks :as cv-blocks])))
 
 (def ^:private adversarial-strings
   ["A & B <Corp> \"100%\" $50 #1 _test_ {braces} ~ ^ \\slash"
@@ -110,3 +112,74 @@
                                :cljs js/Error)
                             #"Unsupported render format"
                             (render/render :docx cv))))))
+
+(defn- visibility-test-items
+  "Build visible and hidden HistoryItems for renderer checks."
+  [vis-hl hid-hl hid-role]
+  [{:item/uuid (random-uuid) :output/display? true
+    :history/type :work :history/title "Principal Engineer"
+    :history/organization {:org/name "Analytical Labs"}
+    :history/start-date "2022-01"
+    :history/highlights
+    [{:item/uuid (random-uuid) :highlight/text vis-hl :output/display? true}
+     {:item/uuid (random-uuid) :highlight/text hid-hl :output/display? false}]}
+   {:item/uuid (random-uuid) :output/display? false
+    :history/type :work :history/title hid-role
+    :history/organization {:org/name "Secret Org"}
+    :history/start-date "2020-01"}])
+
+(defn- visibility-and-order-cv
+  "Build a CanonicalCV fixture testing highlights, display?, and title-order."
+  [vis-hl hid-hl hid-role title-order]
+  {:cv/id :vis-test :cv/title "Visibility Test CV" :cv/schema-version 1
+   :cv/style {:theme :modern-minimal :layout :single-column
+              :title-order title-order
+              :font {:heading "Inter" :body "Inter" :mono "IBM Plex Mono"}}
+   :cv/person {:person/name "Ada Lovelace" :person/email "ada@example.org"}
+   :cv/sections [{:section/id :work
+                  :section/items
+                  (visibility-test-items vis-hl hid-hl hid-role)}]})
+
+(defn- order-headings-match?
+  "Verify primary/subtitle order matches title-order across all renderers."
+  [htm tex md pdf-it title-order]
+  (let [exp-pri (if (= :position-first title-order)
+                  "Principal Engineer" "Analytical Labs")
+        exp-sub (if (= :position-first title-order)
+                  "Analytical Labs" "Principal Engineer")]
+    (and (= exp-pri (:pdf/title pdf-it))
+         (= exp-sub (:pdf/subtitle pdf-it))
+         (str/includes? htm (str "<strong>" exp-pri "</strong> &mdash; "
+                                 exp-sub))
+         (str/includes? tex (str "\\textbf{" exp-pri "} --- " exp-sub))
+         (str/includes? md (str "- **" exp-pri "** - " exp-sub)))))
+
+(defn- renders-respect-visibility-and-order?
+  "Check HTML, LaTeX, Markdown, React-PDF, and cv-blocks outputs."
+  [vis-hl hid-hl hid-role title-order]
+  (let [cv (visibility-and-order-cv vis-hl hid-hl hid-role title-order)
+        htm (render/render :html cv)
+        tex (:tex (render/render :latex cv))
+        md (render/render :markdown cv)
+        pdf-m (rp/canonical->pdf-model cv {})
+        pdf-it (first (get-in pdf-m [:pdf/sections 0 :pdf/items]))
+        all-txt (str htm "\n" tex "\n" md "\n" (pr-str pdf-m))]
+    (and (html-balanced? htm) (latex-balanced? tex)
+         (str/includes? htm vis-hl) (str/includes? tex vis-hl)
+         (str/includes? md vis-hl) (= [vis-hl] (:pdf/highlights pdf-it))
+         (not (str/includes? all-txt hid-hl))
+         (not (str/includes? all-txt hid-role))
+         (order-headings-match? htm tex md pdf-it title-order)
+         #?(:clj true
+            :cljs (let [tree (pr-str (cv-blocks/cv-preview cv))]
+                    (and (str/includes? tree vis-hl)
+                         (not (str/includes? tree hid-hl))))))))
+
+(defspec render-visibility-and-title-order-pbt 30
+  (prop/for-all [title-order (gen/elements [:institution-first :position-first])
+                 suffix (gen/not-empty gen/string-alphanumeric)]
+                (renders-respect-visibility-and-order?
+                 (str "VisibleWin" suffix)
+                 (str "HiddenSecret" suffix)
+                 (str "HiddenRole" suffix)
+                 title-order)))

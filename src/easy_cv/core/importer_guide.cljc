@@ -91,6 +91,7 @@
   [[:DateISO schema/DateISO]
    [:Person schema/Person]
    [:Organization schema/Organization]
+   [:HistoryHighlight schema/HistoryHighlight]
    [:HistoryItem schema/HistoryItem]
    [:Skill schema/Skill]
    [:Project schema/Project]
@@ -158,14 +159,19 @@
    "pattern" "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
    "description" desc})
 
+(defn- json-prop-bool
+  [desc]
+  {"type" "boolean" "description" desc})
+
 (def ^:private json-defs-entities
-  "JSON Schema $defs for Person, Organization, HistoryItem, and Skill."
+  "JSON Schema $defs for Person, Org, HistoryHighlight, HistoryItem, Skill."
   {"Person"
    {"type" "object"
     "required" ["person/name" "person/email"]
     "properties"
     {"item/uuid" (json-prop-str "UUID v4 string")
      "item/type" {"const" "person"}
+     "output/display?" (json-prop-bool "Render visibility (default true)")
      "person/name" (json-prop-str "Full display name")
      "person/email" (json-prop-str "Primary email address")
      "person/phone" (json-prop-str "Phone number")
@@ -179,10 +185,18 @@
     "properties"
     {"item/uuid" (json-prop-str "UUID v4 string")
      "item/type" {"const" "org"}
+     "output/display?" (json-prop-bool "Render visibility (default true)")
      "org/name" (json-prop-str "Organization name")
      "org/type" {"enum" ["company" "school" "lab" "community"]}
      "org/location" (json-prop-str "Organization city/country")
      "org/url" (json-prop-str "Organization homepage URL")}}
+   "HistoryHighlight"
+   {"type" "object"
+    "required" ["highlight/text"]
+    "properties"
+    {"item/uuid" (json-prop-str "UUID v4 string")
+     "highlight/text" (json-prop-str "Single accomplishment bullet")
+     "output/display?" (json-prop-bool "Render visibility (default true)")}}
    "HistoryItem"
    {"type" "object"
     "required" ["history/type" "history/title" "history/start-date"]
@@ -190,6 +204,7 @@
     {"item/uuid" (json-prop-str "UUID v4 string")
      "item/type" {"const" "history"}
      "item/tags" {"type" "array" "items" {"type" "string"}}
+     "output/display?" (json-prop-bool "Render visibility (default true)")
      "history/type" {"enum" ["work" "education" "volunteer"]}
      "history/title" (json-prop-str "Role title or degree")
      "history/subtitle" (json-prop-str "Department or field of study")
@@ -197,7 +212,8 @@
      "history/start-date" (json-prop-date "Start date YYYY-MM")
      "history/end-date" (json-prop-date "End date YYYY-MM (omit if ongoing)")
      "history/description" (json-prop-str "Summary paragraph")
-     "history/highlights" {"type" "array" "items" {"type" "string"}}
+     "history/highlights"
+     {"type" "array" "items" {"$ref" "#/$defs/HistoryHighlight"}}
      "history/location" (json-prop-str "Role location")}}
    "Skill"
    {"type" "object"
@@ -205,6 +221,7 @@
     "properties"
     {"item/uuid" (json-prop-str "UUID v4 string")
      "item/type" {"const" "skill"}
+     "output/display?" (json-prop-bool "Render visibility (default true)")
      "skill/name" (json-prop-str "Skill label")
      "skill/category" (json-prop-str "Grouping category")
      "skill/level" (json-prop-str "Proficiency level")
@@ -218,6 +235,7 @@
     "properties"
     {"item/uuid" (json-prop-str "UUID v4 string")
      "item/type" {"const" "project"}
+     "output/display?" (json-prop-bool "Render visibility (default true)")
      "project/name" (json-prop-str "Project title")
      "project/description" (json-prop-str "Project summary")
      "project/url" (json-prop-str "Repository or live URL")
@@ -230,6 +248,7 @@
     "properties"
     {"item/uuid" (json-prop-str "UUID v4 string")
      "item/type" {"const" "document"}
+     "output/display?" (json-prop-bool "Render visibility (default true)")
      "document/name" (json-prop-str "Publication or talk title")
      "document/type" {"enum" ["publication" "reference" "diploma" "talk"]}
      "document/date" (json-prop-date "Publication date YYYY-MM")
@@ -244,6 +263,7 @@
     "properties"
     {"item/uuid" (json-prop-str "UUID v4 string")
      "item/type" {"const" "hobby"}
+     "output/display?" (json-prop-bool "Render visibility (default true)")
      "hobby/name" (json-prop-str "Interest or hobby name")
      "hobby/description" (json-prop-str "Optional detail")}}
    "CVConfig"
@@ -327,7 +347,9 @@
        "- Org (item/type org): :org/name, :org/type (:company/:school)\n"
        "- History (item/type history): :history/type (:work/:education),\n"
        "  :history/title, :history/organization, :history/start-date,\n"
-       "  :history/end-date, :history/description, :history/highlights []\n"
+       "  :history/end-date, :history/description,\n"
+       "  :history/highlights [{:highlight/text ..., :output/display? true}]\n"
+       "- Common visibility key on all entities: :output/display? (true)\n"
        "- Skill (item/type skill): :skill/name, :skill/category, :skill/level\n"
        "- Project (item/type project): :project/name, :project/description,\n"
        "  :project/url, :project/start-date, :project/end-date\n"

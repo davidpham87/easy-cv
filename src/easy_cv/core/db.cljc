@@ -1,6 +1,7 @@
 (ns easy-cv.core.db
   "Pure DataScript fact store, Datalog queries, and snapshot versioning."
-  (:require [datascript.core :as d]
+  (:require [clojure.walk :as walk]
+            [datascript.core :as d]
             [easy-cv.core.schema :as schema]))
 
 (def ^:private ref-attrs
@@ -21,14 +22,34 @@
     (sequential? v) (mapv #(if (uuid? %) [:item/uuid %] %) v)
     :else v))
 
+(defn- strip-db-ids
+  "Recursively remove :db/id keys from pulled entity and component maps."
+  [form]
+  (walk/postwalk #(if (map? %) (dissoc % :db/id) %) form))
+
+(defn- normalize-highlight-field
+  "Coerce :history/highlights entries into component maps or lookup refs."
+  [v]
+  (if (or (sequential? v) (set? v))
+    (mapv (fn [x]
+            (cond
+              (uuid? x) [:item/uuid x]
+              (and (vector? x) (= :item/uuid (first x))) x
+              :else (schema/normalize-highlight x)))
+          v)
+    v))
+
 (defn- normalize-fact-map
-  "Normalize ref-typed UUID fields in a fact map for DataScript tx."
+  "Normalize ref-typed UUIDs and composed highlights for DataScript tx."
   [fact]
   (if (map? fact)
     (reduce-kv (fn [acc k v]
-                 (assoc acc k (if (contains? ref-attrs k)
+                 (assoc acc k (cond
+                                (= :history/highlights k)
+                                (normalize-highlight-field v)
+                                (contains? ref-attrs k)
                                 (uuid->lookup-ref v)
-                                v)))
+                                :else v)))
                {}
                fact)
     fact))
@@ -48,6 +69,19 @@
   "Purely apply facts to an immutable DataScript db, returning new db."
   [db facts]
   (d/db-with (as-db db) (mapv normalize-fact-map facts)))
+
+(defn retract-entity
+  "Purely retract an entity by :item/uuid, lookup-ref, or eid from db."
+  [db id-or-ref]
+  (let [dval (as-db db)
+        ref (cond
+              (uuid? id-or-ref) [:item/uuid id-or-ref]
+              (vector? id-or-ref) id-or-ref
+              (number? id-or-ref) id-or-ref
+              :else [:item/uuid id-or-ref])]
+    (if (d/entity dval ref)
+      (d/db-with dval [[:db.fn/retractEntity ref]])
+      dval)))
 
 (defn capture-snapshot
   "Capture an immutable, serializable snapshot map from a DataScript db."
@@ -77,12 +111,13 @@
     (d/from-serializable migrated)))
 
 (defn all-facts
-  "Query all entities with :item/uuid from db as clean maps."
+  "Query all top-level entities with :item/uuid from db as clean maps."
   [db]
   (->> (d/q '[:find [(pull ?e [*]) ...]
               :where [?e :item/uuid _]]
             (as-db db))
-       (mapv #(dissoc % :db/id))
+       (mapv strip-db-ids)
+       (remove :highlight/text)
        (sort-by (comp str :item/uuid))
        vec))
 

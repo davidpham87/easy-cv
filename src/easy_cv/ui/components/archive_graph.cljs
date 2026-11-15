@@ -22,15 +22,15 @@
   (if (keyword? k) (subs (str k) 1) (str k)))
 
 (defn- chip-classes
-  "Compute MD3 pill classes for active vs inactive filter/sort chips."
+  "Compute flat MD3 pill classes for active vs inactive filter/sort chips."
   [active?]
   (if active?
     (str "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full "
-         "text-xs font-semibold m3-interactive shadow-sm cursor-pointer "
+         "text-xs font-semibold m3-interactive cursor-pointer "
          t/md-secondary-container " " t/md-on-secondary-container)
     (str "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full "
          "text-xs font-medium border m3-interactive cursor-pointer "
-         "m3-tonal-surface " t/text-secondary " " t/md-outline-variant)))
+         t/bg-card " " t/text-secondary " " t/md-outline-variant)))
 
 (defn- tag-chip-btn
   "Render a single clickable tag facet chip button."
@@ -110,13 +110,13 @@
       (str "· " (:node/sublabel node))])])
 
 (defn- hover-tooltip-bar
-  "Render MD3 tonal tooltip bar for the hovered graph node."
+  "Render flat unified tooltip bar for the hovered graph node."
   [nodes hovered-id]
   (let [node (when hovered-id
                (first (filter #(= hovered-id (:node/id %)) nodes)))]
     [:div {:class (str "mb-2 px-3 py-1.5 rounded-xl border text-xs flex "
                        "items-center justify-between min-h-[30px] "
-                       "m3-tonal-surface " t/md-outline-variant)
+                       t/bg-page " " t/md-outline-variant)
            :data-testid "graph-hover-tooltip"}
      (if node
        [hover-node-info node]
@@ -201,20 +201,28 @@
            :viewBox (or (:graph/viewbox graph) ag/graph-viewbox)
            :role "img" :aria-label "Archive Knowledge Network Graph"
            :class (str "w-full h-72 rounded-xl border "
-                       t/md-outline-variant " " t/bg-input)}
+                       t/md-outline-variant " " t/bg-page)}
      [:g {:class "graph-edges"}
       (for [edge edges] (graph-edge-el edge selected-id))]
      [:g {:class "graph-nodes"}
       (for [node nodes] (graph-node-el node selected-id on-select on-hover))]]))
 
+(defn- empty-graph-box
+  []
+  [:div {:class (str "h-48 flex items-center justify-center rounded-xl "
+                     "border text-sm " t/bg-page " "
+                     t/md-outline-variant " " t/text-muted)}
+   "Load a tier or add facts to visualize archive relationships."])
+
 (defn network-graph-panel
-  "Render MD3 interactive SVG Network Graph panel with legend and tooltips."
+  "Render flat MD3 interactive SVG Network Graph panel."
   [{:keys [graph layout-mode selected-id hovered-id
            on-select on-hover on-toggle-layout on-reset]}]
   (let [nodes (:graph/nodes graph)
         edges (:graph/edges graph)
         mode (or layout-mode (:graph/layout graph) :clustered)]
-    [common/card {:class "mb-4" :data-testid "archive-network-graph-panel"}
+    [common/card {:class (str "mb-4 !shadow-none " t/bg-card)
+                  :data-testid "archive-network-graph-panel"}
      [common/section-header
       "Knowledge Network Graph"
       [graph-toolbar-actions
@@ -222,11 +230,82 @@
      [legend-bar nodes]
      [hover-tooltip-bar nodes hovered-id]
      (if (empty? nodes)
-       [:div {:class (str "h-48 flex items-center justify-center rounded-xl "
-                          "border text-sm " t/md-outline-variant " "
-                          t/text-muted)}
-        "Load a tier or add facts to visualize archive relationships."]
+       [empty-graph-box]
        [graph-svg graph selected-id on-select on-hover])]))
+
+(defn- line-count
+  [text]
+  (max 1 (count (str/split (or text "") #"\n" -1))))
+
+(defn- line-gutter
+  [text]
+  [:div {:class (str "select-none text-right pr-2.5 pl-2 py-2.5 font-mono "
+                     "text-xs leading-6 border-r shrink-0 "
+                     t/bg-card " " t/text-muted " " t/md-outline-variant)}
+   (for [n (range 1 (inc (line-count text)))]
+     ^{:key n} [:div n])])
+
+(defn- inspector-diagnostics-bar
+  [diagnostics]
+  (when (seq diagnostics)
+    [:div {:class (str "flex flex-col gap-1 p-2 border-t text-xs font-mono "
+                       t/bg-card " " t/md-outline-variant " " t/text-danger)}
+     (for [[idx d] (map-indexed vector diagnostics)]
+       ^{:key idx} [:div (:diag/message d)])]))
+
+(defn- inspector-code-window
+  "Render line-numbered code editor textarea and diagnostics inside border."
+  [text diagnostics on-draft-change]
+  [:div {:class (str "rounded-xl border overflow-hidden "
+                     t/bg-page " " t/md-outline-variant)
+         :data-testid "inspector-editor-window"}
+   [:div {:class "flex max-h-64 overflow-auto"}
+    [line-gutter text]
+    [:textarea {:data-testid "inspector-code-editor"
+                :spellCheck false
+                :class (str "w-full p-2.5 font-mono text-xs leading-6 "
+                            "resize-y min-h-40 focus:outline-none "
+                            t/bg-page " " t/text-primary)
+                :value (or text "")
+                :on-change #(when on-draft-change
+                              (on-draft-change (.. % -target -value)))}]]
+   [inspector-diagnostics-bar diagnostics]])
+
+(defn- status-text-and-cls
+  [status]
+  (case status
+    :saved ["Saved" "text-emerald-500"]
+    :error ["Validation error" t/text-danger]
+    :dirty ["Unsaved changes" "text-amber-500"]
+    ["Ready" t/text-muted]))
+
+(defn- inspector-action-buttons
+  [eid err? on-save on-reset on-remove]
+  [:div {:class "flex flex-wrap items-center gap-1.5"}
+   [common/button {:variant :primary :size :xs :disabled err?
+                   :data-testid "inspector-save-btn"
+                   :on-click #(when on-save (on-save))}
+    "Save Changes"]
+   [common/button {:variant :tonal :size :xs
+                   :data-testid "inspector-reset-btn"
+                   :on-click #(when on-reset (on-reset))}
+    "Reset"]
+   [common/button {:variant :danger :size :xs
+                   :data-testid "inspector-remove-btn"
+                   :on-click #(when (and eid on-remove) (on-remove eid))}
+    "Remove"]])
+
+(defn- inspector-action-bar
+  "Render Save Changes, Reset, Remove buttons and inline status indicator."
+  [{:keys [entity diagnostics status on-save on-reset on-remove]}]
+  (let [[s-lbl s-cls] (status-text-and-cls status)
+        eid (ag/entity-id-str entity)
+        err? (boolean (seq diagnostics))]
+    [:div {:class "flex flex-wrap items-center justify-between gap-2 pt-1"}
+     [inspector-action-buttons eid err? on-save on-reset on-remove]
+     [:span {:class (str "text-xs font-medium " s-cls)
+             :data-testid "inspector-status"}
+      s-lbl]]))
 
 (defn- inspector-header-actions
   "Render [EDN | JSON] format toggle and Copy button."
@@ -240,32 +319,41 @@
     (if copied? "Copied" "Copy")]])
 
 (defn- inspector-body
-  "Render formatted EDN/JSON inspector body or empty selection hint."
-  [entity text]
+  "Render live code editor inspector body or empty selection hint."
+  [{:keys [entity text diagnostics status
+           on-draft-change on-save on-reset on-remove]}]
   (if entity
     [:div {:class "space-y-2"}
      [:div {:class "flex flex-wrap items-center gap-2 text-xs"}
       [common/badge {} (kind-name (ag/fact-kind entity))]
       [:span {:class (str "font-semibold truncate " t/text-primary)}
        (ag/fact-label entity)]]
-     [common/pre-block {:content text :class "max-h-64 text-xs"}]]
+     [inspector-code-window text diagnostics on-draft-change]
+     [inspector-action-bar
+      {:entity entity :diagnostics diagnostics :status status
+       :on-save on-save :on-reset on-reset :on-remove on-remove}]]
     [:div {:class (str "rounded-xl border p-4 text-xs text-center "
-                       "m3-tonal-surface " t/md-outline-variant " "
-                       t/text-muted)}
-     "Click a table row or network graph node to inspect its EDN/JSON."]))
+                       t/bg-page " " t/md-outline-variant " " t/text-muted)}
+     "Click a table row or network graph node to inspect and edit."]))
 
 (defn inspector-card
-  "Render MD3 Live Data Structure Inspector card with EDN/JSON toggle."
-  [{:keys [entity format copied? on-format-change on-copy]}]
+  "Render flat Live Code Editor Inspector card with EDN/JSON toggle."
+  [{:keys [entity format draft diagnostics status copied?
+           on-format-change on-copy on-draft-change
+           on-save on-reset on-remove]}]
   (let [fmt (or format :edn)
         formatted (when entity (ag/inspect-entity->formats entity))
-        text (if formatted (get formatted fmt "") "")]
-    [common/card {:data-testid "fact-inspector"}
+        text (if (some? draft) draft (if formatted (get formatted fmt "") ""))]
+    [common/card {:class (str "!shadow-none " t/bg-card)
+                  :data-testid "fact-inspector"}
      [common/section-header
       "Live Inspector"
       [inspector-header-actions
        fmt entity text copied? on-format-change on-copy]]
-     [inspector-body entity text]]))
+     [inspector-body
+      {:entity entity :text text :diagnostics diagnostics :status status
+       :on-draft-change on-draft-change :on-save on-save
+       :on-reset on-reset :on-remove on-remove}]]))
 
 (defn- sort-th
   "Render clickable sortable table header cell with direction indicator."
@@ -276,9 +364,18 @@
                 :on-click #(when on-sort (on-sort col-k))}
      (str lbl (or arrow ""))]))
 
+(defn- remove-row-btn
+  [eid on-remove]
+  [common/button {:variant :danger :size :xs
+                  :data-testid (str "remove-fact-" eid)
+                  :on-click (fn [e]
+                              (.stopPropagation e)
+                              (when on-remove (on-remove eid)))}
+   "Remove"])
+
 (defn- fact-row
-  "Render a single clickable fact row inside the archive table."
-  [fact eid selected-id on-select]
+  "Render a single clickable fact row with per-row Remove button."
+  [fact eid selected-id on-select on-remove]
   (let [sel? (and selected-id (= eid selected-id))
         row-cls (str "cursor-pointer "
                      (when sel? (str t/md-secondary-container " "
@@ -293,24 +390,107 @@
      [common/td {}
       [:div {:class "flex flex-wrap gap-1"}
        (for [tag (:item/tags fact)]
-         [common/badge {:key (name tag)} (name tag)])]]]))
+         [common/badge {:key (name tag)} (name tag)])]]
+     [common/td {} [remove-row-btn eid on-remove]]]))
+
+(defn- facts-table-head
+  [sort-by sort-dir on-sort]
+  [common/thead {:class (str t/bg-card " border-b " t/md-outline-variant)}
+   [common/tr {}
+    [sort-th "Type" :kind sort-by sort-dir on-sort]
+    [sort-th "Title" :label sort-by sort-dir on-sort]
+    [sort-th "Date" :date sort-by sort-dir on-sort]
+    [common/th {} "Details"]
+    [sort-th "Tags" :tags-count sort-by sort-dir on-sort]
+    [common/th {} "Actions"]]])
 
 (defn facts-table
   "Render filtered, sorted, clickable archive facts table."
-  [{:keys [facts sort-by sort-dir selected-id id-fn on-sort on-select]}]
-  [common/table-container {}
-   [common/table {}
-    [common/thead {}
-     [common/tr {}
-      [sort-th "Type" :kind sort-by sort-dir on-sort]
-      [sort-th "Title" :label sort-by sort-dir on-sort]
-      [sort-th "Date" :date sort-by sort-dir on-sort]
-      [common/th {} "Details"]
-      [sort-th "Tags" :tags-count sort-by sort-dir on-sort]]]
-    [common/tbody {}
+  [{:keys [facts sort-by sort-dir selected-id id-fn
+           on-sort on-select on-remove]}]
+  [common/table-container {:class (str "!shadow-none " t/bg-card " "
+                                       t/md-outline-variant)}
+   [common/table {:class t/md-outline-variant}
+    [facts-table-head sort-by sort-dir on-sort]
+    [common/tbody {:class (str t/bg-page " divide-y " t/md-outline-variant)}
      (if (empty? facts)
        [common/tr {}
-        [common/td {:col-span 5 :class "text-center py-6"}
+        [common/td {:col-span 6 :class "text-center py-6"}
          "No matching facts. Load a seeded tier or add a quick fact."]]
        (for [fact facts]
-         (fact-row fact (id-fn fact) selected-id on-select)))]]])
+         (fact-row fact (id-fn fact) selected-id on-select on-remove)))]]])
+
+(defn- opt-el [v lbl] [:option (assoc {:key v} (keyword "value") v) lbl])
+
+(defn tier-loader-card
+  "Render seeded fake archive tier loader card."
+  [{:keys [tier tiers on-tier-change on-load]}]
+  [common/card {:class (str "!shadow-none " t/bg-card)}
+   [common/section-header "Seeded Fake Archives"]
+   [:div {:class "flex gap-2 items-center"}
+    [common/select
+     (assoc {:class "flex-grow text-sm"
+             :on-change #(on-tier-change (keyword (.. % -target -value)))}
+            (keyword "value") (name (or tier :junior)))
+     (for [tk tiers] (opt-el (name tk) (name tk)))]
+    [common/button {:variant :primary :size :sm :on-click on-load}
+     "Load Tier"]]])
+
+(defn- snapshot-row [snap on-restore]
+  [:div {:key (str (:snapshot/id snap))
+         :class "flex items-center justify-between py-1 text-xs"}
+   [:span (:snapshot/label snap)]
+   [common/button {:variant :default :size :xs
+                   :on-click #(on-restore (:snapshot/id snap))} "Restore"]])
+
+(defn snapshots-card
+  "Render epochal snapshots capture and restore card."
+  [{:keys [snapshots label on-label-event on-capture on-restore]}]
+  [common/card {:class (str "!shadow-none " t/bg-card)}
+   [common/section-header "Epochal Snapshots"]
+   [:div {:class "flex gap-2 mb-3"}
+    [common/input (assoc {:placeholder "Snapshot label..."
+                          :on-change-event on-label-event}
+                         (keyword "value") (or label ""))]
+    [common/button {:variant :default :size :sm :on-click on-capture}
+     "Capture"]]
+   (for [snap (reverse snapshots)] (snapshot-row snap on-restore))])
+
+(defn sql-export-card
+  "Render SQLite/JSON export action card."
+  [{:keys [on-export]}]
+  [common/card {:class (str "!shadow-none " t/bg-card)}
+   [common/section-header "SQLite / JSON Export"]
+   [common/button {:variant :primary :size :sm :class "w-full"
+                   :on-click on-export} "Export SQL Tables JSON"]])
+
+(defn- qf-input [lbl placeholder val evt]
+  [:div [common/label lbl]
+   [common/input (assoc {:placeholder placeholder :on-change-event evt}
+                        (keyword "value") (or val ""))]])
+
+(defn- qf-kind-select [kind on-kind-change]
+  [:div [common/label "Kind"]
+   [common/select
+    (assoc {:class "w-full text-sm"
+            :on-change #(on-kind-change (keyword (.. % -target -value)))}
+           (keyword "value") (name (or kind :skill)))
+    (for [k [:skill :work :education :project :document :hobby]]
+      (opt-el (name k) (name k)))]])
+
+(defn quick-add-card
+  "Render inline form for quickly adding a fact to DataScript."
+  [{:keys [qf on-kind-change on-add]}]
+  [common/card {:class (str "mb-4 !shadow-none " t/bg-card)}
+   [common/section-header "Quick Add Fact"]
+   [:div {:class "grid grid-cols-1 md:grid-cols-4 gap-2 items-end"}
+    [qf-kind-select (:fact/kind qf) on-kind-change]
+    [qf-input "Title / Name" "Clojure, Dev" (:fact/title qf)
+     [:easy-cv.ui.views.archive/update-quick-fact :fact/title]]
+    [qf-input "Details / Category" "Category/summary" (:fact/detail qf)
+     [:easy-cv.ui.views.archive/update-quick-fact :fact/detail]]
+    [:div {:class "flex gap-2 items-end"}
+     [:div {:class "flex-grow"}
+      [qf-input "Tags" "clojure, sql" (:fact/tags-text qf)
+       [:easy-cv.ui.views.archive/update-quick-fact :fact/tags-text]]]
+     [common/button {:variant :primary :size :sm :on-click on-add} "Add"]]]])

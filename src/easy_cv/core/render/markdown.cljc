@@ -1,6 +1,7 @@
 (ns easy-cv.core.render.markdown
   "Pure .cljc GitHub-Flavored Markdown CV renderer with YAML frontmatter."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [easy-cv.core.schema :as schema]))
 
 (defn- escape-md-line
   "Collapse newlines in single-line Markdown headings and bullets."
@@ -21,15 +22,17 @@
 
 (defn- render-history-md
   "Format one work/education/volunteer item as a Markdown bullet."
-  [item]
-  (let [org (get-in item [:history/organization :org/name])
-        dates (format-dates item)]
-    (str "- **" (escape-md-line (:history/title item)) "**"
-         (when org (str " - " (escape-md-line org)))
+  [title-order item]
+  (let [{:keys [primary subtitle]} (schema/history-heading item title-order)
+        dates (format-dates item)
+        hls (schema/visible-highlights item)]
+    (str "- **" (escape-md-line primary) "**"
+         (when (seq subtitle) (str " - " (escape-md-line subtitle)))
          (when dates (str " (" dates ")"))
          (when-let [d (:history/description item)]
            (str ": " (escape-md-line d)))
-         "\n")))
+         "\n"
+         (apply str (map #(str "  - " (escape-md-line %) "\n") hls)))))
 
 (defn- render-project-md
   "Format one Project item as a Markdown bullet."
@@ -74,10 +77,10 @@
   (str "- " (escape-md-line (pr-str item)) "\n"))
 
 (defn- section-md-fn
-  "Select Markdown item formatter by section id."
-  [sec-id]
+  "Select Markdown item formatter by section id and title-order."
+  [sec-id title-order]
   (case sec-id
-    (:work :education :volunteer) render-history-md
+    (:work :education :volunteer) #(render-history-md title-order %)
     :projects render-project-md
     :skills render-skill-md
     :documents render-doc-md
@@ -86,16 +89,17 @@
 
 (defn- render-section-md
   "Render one CanonicalCV section as Markdown."
-  [{:section/keys [id items]}]
-  (if (empty? items)
-    ""
-    (let [heading (-> (clojure.core/name id)
-                      (str/replace "-" " ")
-                      str/capitalize)
-          rf (section-md-fn id)]
-      (str "## " heading "\n\n"
-           (apply str (map rf items))
-           "\n"))))
+  [title-order {:section/keys [id items] :as sec}]
+  (let [visible (filterv schema/displayable? items)]
+    (if (or (not (schema/displayable? sec)) (empty? visible))
+      ""
+      (let [heading (-> (clojure.core/name id)
+                        (str/replace "-" " ")
+                        str/capitalize)
+            rf (section-md-fn id title-order)]
+        (str "## " heading "\n\n"
+             (apply str (map rf visible))
+             "\n")))))
 
 (defn- render-frontmatter
   "Build YAML frontmatter header for Markdown CV export."
@@ -112,9 +116,11 @@
 (defn render-markdown
   "Render CanonicalCV into a GFM Markdown string with YAML frontmatter."
   ([canonical] (render-markdown canonical {}))
-  ([canonical _opts]
+  ([canonical opts]
    (let [p (:cv/person canonical)
-         body (apply str (map render-section-md (:cv/sections canonical)))]
+         to (schema/resolve-title-order canonical opts)
+         body (apply str (map #(render-section-md to %)
+                              (:cv/sections canonical)))]
      (str (render-frontmatter canonical)
           "# " (escape-md-line (:person/name p)) "\n\n"
           (escape-md-line (:person/email p))

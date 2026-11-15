@@ -18,22 +18,36 @@
    {:color/key :chip-fg :color/label "Chip / Badge Text"
     :color/testid "cv-color-chip-fg"}])
 
+(def ^:private title-order-options
+  [[:institution-first "Institution first (School / Org -> Role / Degree)"]
+   [:position-first "Position / degree first (Role / Degree -> School / Org)"]])
+
 (defn- cls
   [& parts]
   (str/join " " (remove str/blank? parts)))
 
+(defn- option-pair
+  [opt]
+  (if (vector? opt) opt [opt (name opt)]))
+
 (defn- style-select
-  [label opt-key current-val options]
-  [:div {:class "flex flex-col gap-1"}
-   [:label {:class (cls "text-xs font-semibold uppercase" t/text-muted)} label]
-   [common/select
-    (assoc {:on-change #(rf/dispatch [:easy-cv.ui.views.preview/set-style-opt
-                                      opt-key
-                                      (keyword (.. % -target -value))])}
-           (keyword "value") (name (or current-val (first options))))
-    (for [k options]
-      ^{:key k}
-      [:option (assoc {} (keyword "value") (name k)) (name k)])]])
+  ([label opt-key current-val options]
+   (style-select label opt-key current-val options nil))
+  ([label opt-key current-val options testid]
+   (let [pairs (map option-pair options)
+         default-k (ffirst pairs)
+         on-chg #(rf/dispatch [:easy-cv.ui.views.preview/set-style-opt
+                               opt-key (keyword (.. % -target -value))])
+         sel-props (cond-> {:on-change on-chg}
+                     testid (assoc :data-testid testid))]
+     [:div {:class "flex flex-col gap-1"}
+      [:label {:class (cls "text-xs font-semibold uppercase" t/text-muted)}
+       label]
+      [common/select
+       (assoc sel-props (keyword "value") (name (or current-val default-k)))
+       (for [[k lbl] pairs]
+         ^{:key k}
+         [:option (assoc {} (keyword "value") (name k)) lbl])]])))
 
 (defn- swatch-button
   [pk pal active?]
@@ -131,4 +145,6 @@
     (keys styles/density-presets)]
    [style-select "Chip Style" :chip-style (:chip-style style-cfg)
     (keys styles/chip-presets)]
+   [style-select "Title Order" :title-order (:title-order style-cfg)
+    title-order-options "cv-title-order-select"]
    [personalized-colors-panel style-cfg]])

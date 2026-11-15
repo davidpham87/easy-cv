@@ -2,6 +2,8 @@
   "Property-based and boundary tests for Malli schemas and CV generators."
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.test.check :as tc]
+            [clojure.test.check.clojure-test :refer [defspec]]
+            [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
             [easy-cv.core.generators :as gens]
             [easy-cv.core.schema :as schema]
@@ -41,3 +43,33 @@
       (is (map? (:schema/errors res)))
       (is (some? (schema/explain-human schema/DateISO "not-a-date")))
       (is (nil? (schema/explain-human schema/DateISO "2024-05"))))))
+
+(deftest highlight-normalization-and-displayable-test
+  (testing "HistoryHighlight normalization and displayable? defaults"
+    (let [from-str (schema/normalize-highlight "Shipped feature")
+          hidden (schema/normalize-highlight
+                  {:highlight/text "Hidden bullet" :output/display? false})
+          hs (schema/normalize-highlights ["One" hidden])]
+      (is (m/validate schema/HistoryHighlight from-str))
+      (is (true? (:output/display? from-str)))
+      (is (uuid? (:item/uuid from-str)))
+      (is (false? (schema/displayable? hidden)))
+      (is (true? (schema/displayable? {:history/title "No flag"})))
+      (is (= 2 (count hs)))
+      (is (every? #(m/validate schema/HistoryHighlight %) hs))
+      (is (not (m/validate schema/HistoryHighlight {:highlight/text ""}))))))
+
+(defspec display-flag-and-highlights-pbt 40
+  (prop/for-all [disp gen/boolean
+                 txt (gen/not-empty gen/string-alphanumeric)]
+                (let [hl (schema/normalize-highlight
+                          {:highlight/text txt :output/display? disp})
+                      item {:history/type :work
+                            :history/title "Engineer"
+                            :history/start-date "2023-01"
+                            :output/display? disp
+                            :history/highlights [hl]}]
+                  (and (m/validate schema/HistoryHighlight hl)
+                       (m/validate schema/HistoryItem item)
+                       (= disp (schema/displayable? item))
+                       (= disp (schema/displayable? hl))))))

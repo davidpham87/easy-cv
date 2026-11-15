@@ -1,7 +1,8 @@
 (ns easy-cv.core.render.html
   "Pure .cljc standalone HTML5 CV renderer with inline print CSS."
   (:require [clojure.string :as str]
-            [easy-cv.core.io :as io]))
+            [easy-cv.core.io :as io]
+            [easy-cv.core.schema :as schema]))
 
 (def ^:private html-escapes
   {\& "&amp;"
@@ -32,19 +33,29 @@
            (when (or start-date (:project/start-date item))
              (str " &ndash; " (if ed (escape-html ed) "Present")))))))
 
+(defn- render-highlights-ul
+  "Render visible highlights list as plain HTML <ul><li>...</li></ul>."
+  [hls]
+  (when (seq hls)
+    (str "<ul>"
+         (apply str (map #(str "<li>" (escape-html %) "</li>") hls))
+         "</ul>")))
+
 (defn- render-history-li
   "Render one work, education, or volunteer HistoryItem as HTML."
-  [item]
-  (let [org-name (get-in item [:history/organization :org/name])
+  [title-order item]
+  (let [{:keys [primary subtitle]} (schema/history-heading item title-order)
         dates (format-dates item)
-        desc (:history/description item)]
+        desc (:history/description item)
+        hls (schema/visible-highlights item)]
     (str "<li class=\"cv-item\">"
          "<div class=\"cv-item-head\"><strong>"
-         (escape-html (:history/title item)) "</strong>"
-         (when org-name (str " &mdash; " (escape-html org-name)))
+         (escape-html primary) "</strong>"
+         (when (seq subtitle) (str " &mdash; " (escape-html subtitle)))
          (when dates (str "<span class=\"cv-dates\">" dates "</span>"))
          "</div>"
          (when desc (str "<p>" (escape-html desc) "</p>"))
+         (render-highlights-ul hls)
          "</li>")))
 
 (defn- render-project-tags
@@ -110,10 +121,10 @@
   (str "<li class=\"cv-item\">" (escape-html (pr-str item)) "</li>"))
 
 (defn- item-renderer
-  "Select HTML list-item renderer by section id."
-  [sec-id]
+  "Select HTML list-item renderer by section id and title-order."
+  [sec-id title-order]
   (case sec-id
-    (:work :education :volunteer) render-history-li
+    (:work :education :volunteer) #(render-history-li title-order %)
     :projects render-project-li
     :skills render-skill-li
     :documents render-doc-li
@@ -122,18 +133,21 @@
 
 (defn render-section-html
   "Render one CanonicalCV section as an HTML <section> element."
-  [{:section/keys [id items]}]
-  (if (empty? items)
-    ""
-    (let [heading (-> (clojure.core/name id)
-                      (str/replace "-" " ")
-                      str/capitalize)
-          rf (item-renderer id)]
-      (str "<section class=\"cv-section\" data-section=\""
-           (escape-html (clojure.core/name id)) "\">"
-           "<h2>" (escape-html heading) "</h2>"
-           "<ul>" (apply str (map rf items)) "</ul>"
-           "</section>"))))
+  ([sec] (render-section-html sec {}))
+  ([{:section/keys [id items] :as sec} opts]
+   (let [visible (filterv schema/displayable? items)
+         to (or (:title-order opts) :institution-first)]
+     (if (or (not (schema/displayable? sec)) (empty? visible))
+       ""
+       (let [heading (-> (clojure.core/name id)
+                         (str/replace "-" " ")
+                         str/capitalize)
+             rf (item-renderer id to)]
+         (str "<section class=\"cv-section\" data-section=\""
+              (escape-html (clojure.core/name id)) "\">"
+              "<h2>" (escape-html heading) "</h2>"
+              "<ul>" (apply str (map rf visible)) "</ul>"
+              "</section>"))))))
 
 (defn- chip-radius
   [chip-style]
@@ -191,10 +205,20 @@
        (header-and-chip-css style)
        "@media print{@page{size:A4;margin:14mm}body{margin:0}}"))
 
+(defn- visible-canonical
+  "Filter out hidden sections and items before JSON-LD serialization."
+  [canonical]
+  (update canonical :cv/sections
+          (fn [secs]
+            (->> secs
+                 (filter schema/displayable?)
+                 (mapv #(update % :section/items
+                                (partial filterv schema/displayable?)))))))
+
 (defn- safe-json-ld-script
   "Wrap Schema.org JSON-LD safely inside a <script> tag."
   [canonical]
-  (let [raw (io/export-output :json-ld canonical)
+  (let [raw (io/export-output :json-ld (visible-canonical canonical))
         escaped (str/replace raw "<" "\\u003c")]
     (str "<script type=\"application/ld+json\">" escaped "</script>")))
 
@@ -218,7 +242,9 @@
   ([canonical opts]
    (let [p (:cv/person canonical)
          css (or (:css opts) (render-css (:cv/style canonical)))
-         body (apply str (map render-section-html (:cv/sections canonical)))]
+         to (schema/resolve-title-order canonical opts)
+         body (apply str (map #(render-section-html % {:title-order to})
+                              (:cv/sections canonical)))]
      (str "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
           "<title>" (escape-html (:cv/title canonical)) "</title>"
           "<style>" css "</style>"
