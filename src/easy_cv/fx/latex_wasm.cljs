@@ -1,6 +1,7 @@
 (ns easy-cv.fx.latex-wasm
   "Re-frame effect handler wrapping texlyre-busytex for in-browser LaTeX WASM."
   (:require ["texlyre-busytex" :refer [BusyTexRunner LuaLatex PdfLatex XeLatex]]
+            [clojure.string :as str]
             [easy-cv.core.latex-wasm :as lw]
             [re-frame.core :as rf]))
 
@@ -14,10 +15,13 @@
 (defn- make-runner
   "Instantiate BusyTexRunner configured to load assets under /core/busytex."
   [base-path preload-pkgs]
-  (BusyTexRunner.
-   #js {"busytexBasePath" (or base-path default-base-path)
-        "verbose" false
-        "preloadDataPackages" (or preload-pkgs default-preload-packages)}))
+  (let [pkgs (or preload-pkgs default-preload-packages)]
+    (BusyTexRunner.
+     #js {"busytexBasePath" (or base-path default-base-path)
+          "verbose" false
+          "engineMode" "combined"
+          "preloadDataPackages" pkgs
+          "catalogDataPackages" pkgs})))
 
 (defn ensure-runner!
   "Lazily initialize and cache a Web Worker BusyTexRunner Promise."
@@ -59,23 +63,41 @@
     (let [blob (js/Blob. #js [pdf-bytes] #js {"type" "application/pdf"})]
       (js/URL.createObjectURL blob))))
 
+(defn- collect-stderr
+  "Collect non-empty stderr strings across BusyTeX LogEntry array."
+  [^js res]
+  (when-let [^js entries (.-logs res)]
+    (->> (js->clj entries :keywordize-keys true)
+         (keep :stderr)
+         (remove str/blank?)
+         (str/join "\n"))))
+
+(defn- valid-pdf-bytes?
+  "Return true when BusyTeX result produced a non-empty %PDF- byte array."
+  [^js res ^js pdf]
+  (let [code (.-exitCode res)]
+    (and (boolean (.-success res))
+         (zero? (or code 0))
+         pdf
+         (pos? (.-length pdf))
+         (lw/pdf-header? (js/Array.from (.slice pdf 0 5))))))
+
 (defn- normalize-js-result
   "Convert BusyTeX JS CompileResult into a CLJS map with valid PDF check."
   [^js res prev-url]
-  (let [success? (boolean (.-success res))
-        ^js pdf (.-pdf res)
-        valid-pdf? (and success? pdf (pos? (.-length pdf))
-                        (lw/pdf-header? (js/Array.from (.slice pdf 0 5))))
-        pdf-url (when valid-pdf? (replace-pdf-url! pdf prev-url))
+  (let [^js pdf (.-pdf res)
+        valid-pdf? (valid-pdf-bytes? res pdf)
+        pdf-url (replace-pdf-url! (when valid-pdf? pdf) prev-url)
         raw-log (or (not-empty (.-log res))
                     (str (js/JSON.stringify (.-logs res))))
+        raw-code (.-exitCode res)
+        code (if valid-pdf? 0 (if (and raw-code (not (zero? raw-code)))
+                                raw-code 1))
         outcome (lw/summarize-result
-                 {:success valid-pdf?
-                  :exit-code (or (.-exitCode res) (if valid-pdf? 0 1))
-                  :log raw-log
+                 {:success valid-pdf? :exit-code code :log raw-log
+                  :stderr (collect-stderr res)
                   :pdf-bytes (when pdf (.-length pdf))})]
-    {:outcome outcome
-     :pdf-url pdf-url
+    {:outcome outcome :pdf-url pdf-url
      :pdf-uint8 (when valid-pdf? pdf)}))
 
 (defn compile-latex!
@@ -86,7 +108,7 @@
         opts #js {"input" input
                   "mainTexPath" main-tex-path
                   "bibtex" bibtex
-                  "rerun" bibtex
+                  "rerun" true
                   "additionalFiles" (clj->additional-files additional-files)}]
     (-> (ensure-runner! (:base-path req) (:preload-pkgs req))
         (.then (fn [^js runner]

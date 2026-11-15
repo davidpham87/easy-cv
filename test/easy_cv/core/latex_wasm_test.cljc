@@ -67,3 +67,106 @@
                     (lw/summarize-result
                      {:success true :exit-code 0 :log "ok"
                       :pdf-bytes 1024})))))
+
+(deftest bibliography-gating-and-comments-test
+  (testing "has-bibliography? ignores comments and gates :bibtex on .tex + .bib"
+    (is (not (lw/has-bibliography? "% \\bibliography{references}\n")))
+    (is (lw/has-bibliography? "\\bibliography{references}"))
+    (is (lw/has-bibliography? "\\addbibresource {refs.bib}"))
+    (let [bib "@article{k, title={T}, year={2024}}"
+          no-cmd (lw/build-compile-payload
+                  {:tex "\\begin{document}Hi\\end{document}"
+                   :bib bib :bibtex? true})
+          with-cmd (lw/build-compile-payload
+                    {:tex "\\bibliography{references}" :bib bib})]
+      (is (false? (:bibtex no-cmd)))
+      (is (= 1 (count (:additional-files no-cmd))))
+      (is (true? (:bibtex with-cmd))))))
+
+(deftest engine-preamble-and-edge-cases-test
+  (testing "Engine-specific preambles and empty-field LaTeX safety"
+    (let [xel (render-tex/render-tex sample-canonical {:engine :xelatex})
+          lua (render-tex/render-tex sample-canonical {:engine :lualatex})
+          pdf (render-tex/render-tex sample-canonical {:engine :pdflatex})
+          uni (render-tex/render-tex sample-canonical)
+          minimal {:cv/id "min"
+                   :cv/person {:person/name "Min User"}
+                   :cv/sections [{:section/id :work
+                                  :section/items
+                                  [{:history/title "Eng"
+                                    :history/highlights ["" "  "]}]}]}
+          min-tex (render-tex/render-tex minimal)]
+      (is (str/includes? xel "\\usepackage{fontspec}"))
+      (is (not (str/includes? xel "inputenc")))
+      (is (not (str/includes? lua "fontenc")))
+      (is (str/includes? pdf "\\usepackage[utf8]{inputenc}"))
+      (is (str/includes? uni "\\ifTUTeX"))
+      (is (not (str/includes? min-tex "\\\\\n\\end{center}")))
+      (is (not (str/includes? min-tex "\\begin{itemize}\n  \\end{itemize}"))))))
+
+(deftest unicode-escaping-and-bib-option-test
+  (testing "Typographic Unicode chars escape to engine-safe LaTeX macros"
+    (let [raw "A — B – C … • · ‘q’ “d” €100 ™ ® © 90° ±1 ×2 ÷3 ≤ ≥ ≠ ≈ λ"
+          escaped (render-tex/escape-latex raw)
+          with-docs (assoc-in sample-canonical [:cv/sections 2]
+                              {:section/id :documents
+                               :section/items [{:document/name "Paper A"
+                                                :document/citekey "a2024"
+                                                :document/date "2024"}]})
+          bib-tex (render-tex/render-tex with-docs {:bibliography? true})]
+      (is (every? #(not (str/includes? escaped %))
+                  ["—" "–" "…" "•" "·" "€" "™" "≤" "≥" "λ"]))
+      (is (str/includes? escaped "\\textemdash{}"))
+      (is (str/includes? escaped "\\texteuro{}"))
+      (is (str/includes? bib-tex "\\nocite{*}"))
+      (is (str/includes? bib-tex "\\bibliography{references}"))
+      (is (not (str/includes? bib-tex "\\section*{Documents}"))))))
+
+(deftest error-extraction-never-swallows-failures-test
+  (testing "summarize-result extracts TeX ! and stderr errors without noise"
+    (let [noise "program exited (with status: 0), but keepRuntimeAlive() is set"
+          res (lw/summarize-result
+               {:success false :exit-code 1
+                :log "Line 1\n! Undefined control sequence.\nLine 3"
+                :stderr (str noise "\nxdvipdfmx:fatal: font missing")})]
+      (is (false? (:success res)))
+      (is (str/includes? (:error res) "! Undefined control sequence."))
+      (is (str/includes? (:error res) "xdvipdfmx:fatal: font missing"))
+      (is (not (str/includes? (:error res) "keepRuntimeAlive"))))))
+
+(defspec unicode-and-specials-escape-pbt 50
+  (prop/for-all [u (gen/elements ["—" "–" "…" "•" "€" "λ" "≤" "≥"
+                                  "é" "ä" "ü" "&" "%" "$" "#" "_"
+                                  "{" "}" "~" "^" "\\"])
+                 s gen/string-ascii]
+                (let [out (render-tex/escape-latex (str s u s))]
+                  (and (string? out)
+                       (not (str/includes? out "\u2014"))
+                       (not (str/includes? out "\u2026"))))))
+
+(defspec bibtex-only-enabled-when-tex-uses-bib-pbt 50
+  (prop/for-all [bib (gen/one-of [(gen/return nil) (gen/return "  ")
+                                  (gen/return "@article{x, title={T}}")])
+                 has-cmd? gen/boolean
+                 force? gen/boolean]
+                (let [tex (if has-cmd?
+                            (str "\\begin{document}\\bibliography{references}"
+                                 "\\end{document}")
+                            "\\begin{document}Plain\\end{document}")
+                      payload (lw/build-compile-payload
+                               {:tex tex :bib bib :bibtex? force?})]
+                  (= (:bibtex payload)
+                     (boolean (and (not (str/blank? bib))
+                                   has-cmd?
+                                   (not (false? force?))))))))
+
+(defspec failed-outcome-always-has-nonblank-error-pbt 50
+  (prop/for-all [code (gen/choose 1 127)
+                 log gen/string-ascii
+                 stderr gen/string-ascii]
+                (let [out (lw/summarize-result
+                           {:success false :exit-code code
+                            :log log :stderr stderr})]
+                  (and (false? (:success out))
+                       (m/validate lw/CompileOutcome out)
+                       (not (str/blank? (:error out)))))))

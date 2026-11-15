@@ -223,10 +223,12 @@
  (fn [db [_ outcome]]
    (update-in db [:render :latex-wasm] merge
               {:latex/status :error
+               :pdf-url nil
+               :pdf-uint8 nil
+               :pdf-bytes nil
                :log (:log outcome)
                :error (or (:error outcome)
-                          (not-empty (:log outcome))
-                          (str "Exit " (:exit-code outcome)))})))
+                          (lw/extract-error-summary outcome))})))
 
 (rf/reg-sub
  ::latex-wasm
