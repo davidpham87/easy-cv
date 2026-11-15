@@ -51,7 +51,33 @@
                              :cv/sections
                              [{:section/id :projects
                                :section/items [{:project/name title}]}]}
-                      cfg {:font :mono :design :nordic}
+                      cfg {:font :mono :design :nordic :layout :two-col}
                       doc (rp/canonical->pdf-model canon cfg)]
                   (and (m/validate rp/ReactPdfDoc doc)
-                       (= "Courier" (:pdf/font-family doc))))))
+                       (= "Courier" (:pdf/font-family doc))
+                       (= :two-col (:pdf/layout doc))))))
+
+(deftest react-pdf-two-col-and-long-title-render-e2e-test
+  (testing "React-PDF renders two-col layout cleanly in Chromium"
+    (async done
+           (-> (support/with-app-page
+                 (fn [^js page url errors]
+                   (let [btn-sel "[data-testid='compile-react-pdf-btn']"
+                         ly-sel "[data-testid='cv-layout-select']"
+                         ^js btn (.locator page btn-sel)
+                         ^js sel (.locator page ly-sel)]
+                     (-> (.goto page (str url "#/preview")
+                                #js {:waitUntil "domcontentloaded"})
+                         (.then #(.waitFor btn #js {:timeout 10000}))
+                         (.then #(.selectOption sel "two-col"))
+                         (.then #(.click btn))
+                         (.then #(support/wait-for-pdf-status! page 20000))
+                         (.then #(support/read-pdf-blob-info page))
+                         (.then (fn [info]
+                                  (is (str/starts-with? (str (.-src info))
+                                                        "blob:"))
+                                  (is (= "%PDF-" (.-head info)))
+                                  (is (> (.-bytes info) 500))
+                                  (is (empty? @errors))))))))
+               (.catch (fn [err] (is (nil? err))))
+               (.finally done)))))

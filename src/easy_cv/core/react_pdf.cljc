@@ -24,7 +24,9 @@
   "Malli schema for pure document spec consumed by fx.react-pdf."
   [:map
    [:pdf/page-size [:enum "A4" "LETTER"]]
+   [:pdf/layout {:optional true} :keyword]
    [:pdf/accent-hex :string]
+   [:pdf/section-hex {:optional true} :string]
    [:pdf/header-bg {:optional true} [:maybe :string]]
    [:pdf/header-fg {:optional true} :string]
    [:pdf/chip-bg {:optional true} :string]
@@ -37,6 +39,27 @@
    [:pdf/contact-line :string]
    [:pdf/summary {:optional true} [:maybe :string]]
    [:pdf/sections [:vector PdfSection]]])
+
+(def ^:private section-headings
+  {:work "Professional Experience"
+   :education "Education"
+   :volunteer "Volunteer & Service"
+   :projects "Projects"
+   :skills "Skills"
+   :documents "Publications & Documents"
+   :hobbies "Interests & Hobbies"})
+
+(def ^:private two-col-side-ids
+  #{:education :documents :skills :hobbies})
+
+(def ^:private sidebar-only-ids
+  #{:skills :hobbies :documents})
+
+(defn section-heading
+  "Return editorial display heading for a CV section keyword."
+  [sec-id]
+  (or (get section-headings sec-id)
+      (-> (name sec-id) (str/replace "-" " ") str/capitalize)))
 
 (defn- theme->accent-hex
   "Map design preset keyword to a hex accent color string."
@@ -51,7 +74,7 @@
     :nordic "#2e3440"
     :solarized "#b58900"
     :minimal "#111827"
-    "#0f172a"))
+    "#1e3a8a"))
 
 (defn- font->pdf-family
   "Map Easy CV font preset keyword to built-in standard PDF font family."
@@ -60,6 +83,49 @@
     (:serif :academic) "Times-Roman"
     (:mono :mono-tech) "Courier"
     "Helvetica"))
+
+(defn header-name-spec
+  "Compute adaptive PDF header font size and line-height for long names."
+  [person-name]
+  (let [n (count (str (or person-name "")))]
+    (cond
+      (> n 46) {:font-size 12.5 :line-height 1.22}
+      (> n 30) {:font-size 14.5 :line-height 1.2}
+      :else {:font-size 17.0 :line-height 1.15})))
+
+(defn title-layout-spec
+  "Compute adaptive font sizes and date stacking based on title length."
+  [{:keys [title subtitle meta layout]}]
+  (let [narrow? (contains? #{:two-col :sidebar :compact-grid} layout)
+        inline-max (if narrow? 28 46)
+        dense-max (if narrow? 42 64)
+        tlen (count (str (or title "")))
+        slen (count (str (or subtitle "")))
+        has-sub? (not (str/blank? subtitle))
+        has-meta? (not (str/blank? meta))]
+    {:font-size (cond (> tlen dense-max) 8.5
+                      (> tlen inline-max) 9.1
+                      :else 9.8)
+     :subtitle-font-size (if (> slen inline-max) 8.4 8.9)
+     :stack-meta? (and has-meta? (not has-sub?) (> tlen inline-max))
+     :stack-sub-meta? (and has-meta? has-sub? (> slen (+ inline-max 12)))}))
+
+(defn partition-pdf-sections
+  "Split PdfSections into {:main [...] :side [...]} when two-column active."
+  [layout sections]
+  (let [side-set (case layout
+                   :two-col two-col-side-ids
+                   (:sidebar :compact-grid) sidebar-only-ids
+                   nil)]
+    (if-not side-set
+      {:main sections :side nil}
+      (let [main-secs (filterv #(not (contains? side-set (:pdf/section-id %)))
+                               sections)
+            side-secs (filterv #(contains? side-set (:pdf/section-id %))
+                               sections)]
+        (if (and (seq main-secs) (seq side-secs))
+          {:main main-secs :side side-secs}
+          {:main sections :side nil})))))
 
 (defn- format-dates
   "Format item start/end date range when available."
@@ -119,27 +185,51 @@
   (let [visible (filterv schema/displayable? items)]
     (when (and (schema/displayable? sec) (seq visible))
       {:pdf/section-id id
-       :pdf/heading (-> (name id) (str/replace "-" " ") str/upper-case)
+       :pdf/heading (section-heading id)
        :pdf/items (mapv #(format-item-lines id % title-order) visible)})))
 
 (defn- contact-summary
   "Build compact single-line header metadata from Person map."
   [person]
-  (->> [(:person/email person) (:person/location person) (:person/phone person)]
+  (->> [(:person/phone person)
+        (:person/email person)
+        (:person/location person)
+        (:person/website person)]
        (remove str/blank?)
-       (str/join " | ")))
+       (str/join "  |  ")))
 
 (defn- resolve-pdf-colors
   [canonical style-cfg design]
   (let [colors (or (:colors style-cfg) (get-in canonical [:cv/style :colors]))
-        accent (or (:accent colors) (theme->accent-hex design))]
+        accent (or (:accent colors) (theme->accent-hex design))
+        sec-hex (or (:accent colors)
+                    (when (or (nil? design) (= :academic design)) "#991b1b")
+                    accent)]
     {:pdf/accent-hex accent
+     :pdf/section-hex sec-hex
      :pdf/header-bg (:header-bg colors)
      :pdf/header-fg (or (:header-fg colors) accent)
      :pdf/chip-bg (or (:chip-bg colors) "#f1f5f9")
      :pdf/chip-fg (or (:chip-fg colors) "#1e293b")
      :pdf/chip-border (or (:chip-border colors) "#cbd5e1")
      :pdf/sheet-bg (or (:sheet-bg colors) "#ffffff")}))
+
+(defn- resolve-pdf-layout
+  [canonical style-cfg]
+  (or (:layout style-cfg)
+      (get-in canonical [:cv/style :layout])
+      :single-col))
+
+(defn- resolve-pdf-font
+  [style-cfg design]
+  (font->pdf-family (or (:font style-cfg)
+                        (when (= :academic design) :serif)
+                        :sans)))
+
+(defn- build-pdf-sections
+  [canonical style-cfg]
+  (let [to (schema/resolve-title-order canonical style-cfg)]
+    (vec (keep #(section->pdf-section to %) (:cv/sections canonical)))))
 
 (defn canonical->pdf-model
   "Purely transform CanonicalCV and UI style-cfg into a ReactPdfDoc map."
@@ -148,16 +238,14 @@
     (let [person (:cv/person canonical)
           design (or (:design style-cfg) (get-in canonical [:cv/style :theme]))
           chip-st (or (:chip-style style-cfg)
-                      (get-in canonical [:cv/style :chip-style]) :pill)
-          to (schema/resolve-title-order canonical style-cfg)
-          secs (vec (keep #(section->pdf-section to %)
-                          (:cv/sections canonical)))]
+                      (get-in canonical [:cv/style :chip-style]) :pill)]
       (merge
        (resolve-pdf-colors canonical style-cfg design)
        {:pdf/page-size (if (= :letter (:page-size style-cfg)) "LETTER" "A4")
+        :pdf/layout (resolve-pdf-layout canonical style-cfg)
         :pdf/chip-style chip-st
-        :pdf/font-family (font->pdf-family (or (:font style-cfg) :sans))
+        :pdf/font-family (resolve-pdf-font style-cfg design)
         :pdf/person-name (str (or (:person/name person) "Curriculum Vitae"))
         :pdf/contact-line (contact-summary person)
         :pdf/summary (:person/summary person)
-        :pdf/sections secs}))))
+        :pdf/sections (build-pdf-sections canonical style-cfg)}))))

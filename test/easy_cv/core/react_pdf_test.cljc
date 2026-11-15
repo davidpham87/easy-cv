@@ -11,6 +11,7 @@
 (def ^:private gen-style
   (gen/hash-map
    :design (gen/elements [:academic :nordic :solarized :minimal :modern])
+   :layout (gen/elements [:single-col :two-col :sidebar :compact-grid])
    :font (gen/elements [:sans :serif :mono])
    :page-size (gen/elements [:a4 :letter])))
 
@@ -39,7 +40,62 @@
                        (= (:pdf/person-name doc) expected)
                        (= 2 (count (:pdf/sections doc)))))))
 
-(deftest nil-canonical-returns-nil-model
+(defspec long-title-scales-font-and-stacks-meta-pbt 50
+  (prop/for-all [n (gen/choose 5 90)
+                 ly (gen/elements [:single-col :two-col :sidebar])
+                 has-sub? gen/boolean]
+                (let [title (apply str (repeat n "A"))
+                      sub (when has-sub? (apply str (repeat n "B")))
+                      spec (rp/title-layout-spec
+                            {:title title :subtitle sub
+                             :meta "2020 - 2024" :layout ly})
+                      short-spec (rp/title-layout-spec
+                                  {:title "Short" :meta "2024" :layout ly})]
+                  (and (<= (:font-size spec) (:font-size short-spec))
+                       (if (and (not has-sub?)
+                                (> n (if (= ly :single-col) 46 28)))
+                         (:stack-meta? spec)
+                         (not (:stack-meta? spec)))))))
+
+(defspec header-name-shrinks-for-long-names-pbt 40
+  (prop/for-all [short-n (gen/choose 3 25)
+                 long-n (gen/choose 48 80)]
+                (let [s-spec (rp/header-name-spec
+                              (apply str (repeat short-n "x")))
+                      l-spec (rp/header-name-spec
+                              (apply str (repeat long-n "x")))]
+                  (< (:font-size l-spec) (:font-size s-spec)))))
+
+(deftest formatting-and-two-column-partition-test
+  (testing "davidpham editorial headings, highlights, and 2-col split"
+    (let [canon {:cv/id "dp"
+                 :cv/person {:person/name "Julien Blanc"
+                             :person/email "j@ex.org"
+                             :person/website "https://ex.org"}
+                 :cv/sections
+                 [{:section/id :work
+                   :section/items [{:history/title "Quant Analyst"
+                                    :history/organization {:org/name "Vontobel"}
+                                    :history/highlights
+                                    ["Built Risk Engine" "Spoke at Conf"]}]}
+                  {:section/id :education
+                   :section/items [{:history/title "MSc Applied Math"
+                                    :history/organization
+                                    {:org/name "ETHZ"}}]}]}
+          doc (rp/canonical->pdf-model canon {:design :academic
+                                              :layout :two-col})
+          parts (rp/partition-pdf-sections :two-col (:pdf/sections doc))
+          work-sec (first (:pdf/sections doc))]
+      (is (= "Times-Roman" (:pdf/font-family doc)))
+      (is (= "#991b1b" (:pdf/section-hex doc)))
+      (is (= "Professional Experience" (:pdf/heading work-sec)))
+      (is (= ["Built Risk Engine" "Spoke at Conf"]
+             (get-in work-sec [:pdf/items 0 :pdf/highlights])))
+      (is (= 1 (count (:main parts))))
+      (is (= 1 (count (:side parts))))
+      (is (nil? (:side (rp/partition-pdf-sections
+                        :two-col [(first (:pdf/sections doc))]))))))
+
   (testing "nil safety and fallback section formatting"
     (let [line (rp/format-item-lines :other {:x 1})]
       (is (nil? (rp/canonical->pdf-model nil {})))

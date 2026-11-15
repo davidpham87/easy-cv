@@ -3,6 +3,7 @@
   (:require ["@react-pdf/renderer"
              :refer [Document Page StyleSheet Text View pdf]]
             ["react" :as react]
+            [clojure.string :as str]
             [easy-cv.core.latex-wasm :as lw]
             [easy-cv.core.react-pdf :as rp]
             [re-frame.core :as rf]))
@@ -18,12 +19,12 @@
     10))
 
 (defn- header-style-map
-  [{:pdf/keys [header-bg accent-hex]}]
+  [{:pdf/keys [header-bg]}]
   (if header-bg
-    #js {"marginBottom" 12 "padding" 14 "borderRadius" 6
+    #js {"marginBottom" 10 "padding" 12 "borderRadius" 5
          "backgroundColor" header-bg}
-    #js {"marginBottom" 12 "paddingBottom" 8
-         "borderBottomWidth" 1.5 "borderBottomColor" accent-hex}))
+    #js {"marginBottom" 8 "paddingBottom" 6
+         "borderBottomWidth" 1 "borderBottomColor" "#cbd5e1"}))
 
 (defn- chip-style-map
   [{:pdf/keys [chip-bg chip-border chip-style]}]
@@ -31,35 +32,62 @@
        "borderWidth" 0.75
        "borderColor" (or chip-border "#cbd5e1")
        "borderRadius" (chip-radius chip-style)
-       "paddingHorizontal" 6
-       "paddingVertical" 2
+       "paddingHorizontal" 5
+       "paddingVertical" 1.5
        "marginRight" 4
-       "marginBottom" 4})
+       "marginBottom" 3})
 
 (defn- page-and-header-styles
-  [{:pdf/keys [accent-hex header-bg header-fg sheet-bg font-family] :as doc}]
-  #js {"page" #js {"padding" 36 "fontFamily" font-family "fontSize" 10
-                   "color" "#0f172a" "backgroundColor" (or sheet-bg "#ffffff")}
-       "header" (header-style-map doc)
-       "name" #js {"fontSize" 18 "fontWeight" "bold"
-                   "color" (or header-fg accent-hex)}
-       "contact" #js {"fontSize" 9 "marginTop" 3
-                      "color" (if header-bg header-fg "#475569")}
-       "summary" #js {"marginBottom" 10 "lineHeight" 1.4}
-       "secHead" #js {"fontSize" 10 "fontWeight" "bold" "color" accent-hex
-                      "marginTop" 10 "marginBottom" 4 "paddingBottom" 2
-                      "borderBottomWidth" 0.75 "borderBottomColor" accent-hex}})
+  [{:pdf/keys [accent-hex section-hex header-bg header-fg sheet-bg font-family
+               person-name]
+    :as doc}]
+  (let [{:keys [font-size line-height]} (rp/header-name-spec person-name)
+        sec-col (or section-hex accent-hex)]
+    #js {"page" #js {"paddingHorizontal" 28 "paddingVertical" 24
+                     "fontFamily" font-family "fontSize" 9.2
+                     "lineHeight" 1.32 "color" "#111827"
+                     "backgroundColor" (or sheet-bg "#ffffff")}
+         "header" (header-style-map doc)
+         "name" #js {"fontSize" font-size "fontWeight" "bold"
+                     "lineHeight" line-height "color" (or header-fg accent-hex)}
+         "contact" #js {"fontSize" 8.5 "marginTop" 3 "lineHeight" 1.3
+                        "color" (if header-bg header-fg "#334155")}
+         "summary" #js {"marginBottom" 8 "fontSize" 9.2 "lineHeight" 1.35
+                        "color" "#1f2937"}
+         "secHead" #js {"fontSize" 10.5 "fontWeight" "bold" "color" sec-col
+                        "marginTop" 8 "marginBottom" 4 "paddingBottom" 2
+                        "borderBottomWidth" 0.75 "borderBottomColor" sec-col}}))
 
-(defn- item-and-chip-styles
-  [{:pdf/keys [chip-fg] :as doc}]
-  #js {"item" #js {"marginBottom" 6}
-       "row" #js {"flexDirection" "row" "justifyContent" "space-between"}
-       "title" #js {"fontWeight" "bold"}
-       "meta" #js {"fontSize" 9 "color" "#64748b"}
-       "detail" #js {"marginTop" 2 "color" "#334155"}
+(defn- layout-and-item-styles
+  [{:pdf/keys [accent-hex]}]
+  #js {"colWrap" #js {"flexDirection" "row" "alignItems" "flex-start"}
+       "mainCol" #js {"width" "58%" "paddingRight" 14}
+       "sideCol" #js {"width" "42%" "paddingLeft" 2}
+       "item" #js {"marginBottom" 6}
+       "row" #js {"flexDirection" "row" "justifyContent" "space-between"
+                  "alignItems" "flex-start"}
+       "subRow" #js {"flexDirection" "row" "justifyContent" "space-between"
+                     "alignItems" "flex-start" "marginTop" 1}
+       "leftCol" #js {"flex" 1 "flexShrink" 1 "minWidth" 0 "paddingRight" 8}
+       "title" #js {"fontWeight" "bold" "color" accent-hex}
+       "subtitle" #js {"fontStyle" "italic" "color" "#1e293b"}
+       "meta" #js {"fontSize" 8.5 "fontWeight" "bold" "color" "#334155"
+                   "flexShrink" 0 "textAlign" "right"}
+       "metaStacked" #js {"fontSize" 8.5 "fontWeight" "bold"
+                          "color" "#475569" "marginTop" 1}})
+
+(defn- detail-and-chip-styles
+  [{:pdf/keys [accent-hex chip-fg] :as doc}]
+  #js {"detail" #js {"marginTop" 1.5 "fontSize" 8.8 "lineHeight" 1.32
+                     "color" "#334155"}
+       "hlRow" #js {"flexDirection" "row" "alignItems" "flex-start"
+                    "marginTop" 1.5 "paddingLeft" 4}
+       "bullet" #js {"width" 8 "fontSize" 8.5 "color" accent-hex}
+       "hlText" #js {"flex" 1 "flexShrink" 1 "minWidth" 0
+                     "fontSize" 8.8 "lineHeight" 1.3 "color" "#1f2937"}
        "chipWrap" #js {"flexDirection" "row" "flexWrap" "wrap" "marginTop" 3}
        "chip" (chip-style-map doc)
-       "chipText" #js {"fontSize" 8.5 "color" (or chip-fg "#1e293b")}})
+       "chipText" #js {"fontSize" 8 "color" (or chip-fg "#1e293b")}})
 
 (defn- make-styles
   "Build @react-pdf/renderer StyleSheet from ReactPdfDoc styling values."
@@ -67,7 +95,8 @@
   (.create StyleSheet
            (js/Object.assign #js {}
                              (page-and-header-styles doc)
-                             (item-and-chip-styles doc))))
+                             (layout-and-item-styles doc)
+                             (detail-and-chip-styles doc))))
 
 (defn- el
   "Create a React element with JS props and variadic children."
@@ -79,16 +108,59 @@
   (el View #js {"key" key-str "style" (.-chip styles)}
       (el Text #js {"style" (.-chipText styles)} label)))
 
+(defn- render-title-row
+  [^js styles title subtitle meta {:keys [font-size stack-meta?]}]
+  (let [t-st #js [(.-title styles)
+                  #js {"fontSize" font-size "lineHeight" 1.25}]
+        inline-meta? (and meta (str/blank? subtitle) (not stack-meta?))]
+    (if inline-meta?
+      (el View #js {"style" (.-row styles)}
+          (el View #js {"style" (.-leftCol styles)}
+              (el Text #js {"style" t-st} title))
+          (el Text #js {"style" (.-meta styles)} meta))
+      (el View nil
+          (el Text #js {"style" t-st} title)
+          (when (and meta (str/blank? subtitle))
+            (el Text #js {"style" (.-metaStacked styles)} meta))))))
+
+(defn- render-subtitle-row
+  [^js styles subtitle meta {:keys [subtitle-font-size stack-sub-meta?]}]
+  (when-not (str/blank? subtitle)
+    (let [s-st #js [(.-subtitle styles)
+                    #js {"fontSize" subtitle-font-size "lineHeight" 1.25}]]
+      (if (and meta (not stack-sub-meta?))
+        (el View #js {"style" (.-subRow styles)}
+            (el View #js {"style" (.-leftCol styles)}
+                (el Text #js {"style" s-st} subtitle))
+            (el Text #js {"style" (.-meta styles)} meta))
+        (el View nil
+            (el Text #js {"style" s-st} subtitle)
+            (when meta
+              (el Text #js {"style" (.-metaStacked styles)} meta)))))))
+
+(defn- render-highlights
+  [^js styles idx hls]
+  (when (seq hls)
+    (clj->js
+     (map-indexed
+      (fn [hidx hl]
+        (el View #js {"key" (str "hl-" idx "-" hidx) "style" (.-hlRow styles)}
+            (el Text #js {"style" (.-bullet styles)} "•")
+            (el Text #js {"style" (.-hlText styles)} hl)))
+      hls))))
+
 (defn- render-item-el
   "Render one PdfItemLine map into a @react-pdf View element."
-  [^js styles idx {:pdf/keys [title subtitle meta detail tags]}]
-  (let [head (if subtitle (str title " - " subtitle) title)]
+  [^js styles layout idx {:pdf/keys [title subtitle meta detail
+                                     highlights tags]
+                          :as item}]
+  (let [spec (rp/title-layout-spec (assoc item :layout layout))]
     (el View #js {"key" (str "it-" idx) "style" (.-item styles)}
-        (el View #js {"style" (.-row styles)}
-            (el Text #js {"style" (.-title styles)} head)
-            (when meta (el Text #js {"style" (.-meta styles)} meta)))
-        (when detail
+        (render-title-row styles title subtitle meta spec)
+        (render-subtitle-row styles subtitle meta spec)
+        (when-not (str/blank? detail)
           (el Text #js {"style" (.-detail styles)} detail))
+        (render-highlights styles idx highlights)
         (when (seq tags)
           (el View #js {"style" (.-chipWrap styles)}
               (clj->js
@@ -107,27 +179,45 @@
 
 (defn- render-section-el
   "Render one PdfSection map into a @react-pdf View block."
-  [^js styles {:pdf/keys [section-id heading items]}]
+  [^js styles layout {:pdf/keys [section-id heading items]}]
   (el View #js {"key" (name section-id)}
       (el Text #js {"style" (.-secHead styles)} heading)
       (if (= section-id :skills)
         (render-skill-chips styles items)
-        (clj->js (map-indexed #(render-item-el styles %1 %2) items)))))
+        (clj->js (map-indexed #(render-item-el styles layout %1 %2) items)))))
+
+(defn- render-profile-block
+  [^js styles summary]
+  (when-not (str/blank? summary)
+    (el View nil
+        (el Text #js {"style" (.-secHead styles)} "Profile")
+        (el Text #js {"style" (.-summary styles)} summary))))
+
+(defn- render-body
+  [^js styles layout sections]
+  (let [{:keys [main side]} (rp/partition-pdf-sections layout sections)]
+    (if (seq side)
+      (el View #js {"style" (.-colWrap styles)}
+          (el View #js {"style" (.-mainCol styles)}
+              (clj->js (mapv #(render-section-el styles layout %) main)))
+          (el View #js {"style" (.-sideCol styles)}
+              (clj->js (mapv #(render-section-el styles layout %) side))))
+      (clj->js (mapv #(render-section-el styles layout %) main)))))
 
 (defn build-pdf-element
   "Construct root @react-pdf <Document> React element from ReactPdfDoc."
-  [{:pdf/keys [page-size person-name contact-line summary sections] :as doc}]
+  [{:pdf/keys [page-size layout person-name contact-line summary sections]
+    :as doc}]
   (let [^js styles (make-styles doc)
-        sec-els (clj->js (mapv #(render-section-el styles %) sections))]
+        ly (or layout :single-col)]
     (el Document #js {"title" person-name}
         (el Page #js {"size" page-size "style" (.-page styles)}
             (el View #js {"style" (.-header styles)}
                 (el Text #js {"style" (.-name styles)} person-name)
                 (when (seq contact-line)
                   (el Text #js {"style" (.-contact styles)} contact-line)))
-            (when (seq summary)
-              (el Text #js {"style" (.-summary styles)} summary))
-            sec-els))))
+            (render-profile-block styles summary)
+            (render-body styles ly sections)))))
 
 (defn- replace-pdf-url!
   "Revoke any previous object URL and mint a fresh PDF blob URL."
