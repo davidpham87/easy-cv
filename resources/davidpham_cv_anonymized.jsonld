@@ -1,0 +1,255 @@
+{
+  "@context": "https://schema.org",
+  "@type": "Person",
+  "name": "Julien Blanc",
+  "email": "julien.blanc@example.org",
+  "telephone": "+41 44 555 01 47",
+  "url": "https://example.org/jblanc-cv",
+  "description": "Applied mathematician skilled in statistics and the scientific methods, passionate about solving problems and finding the best approximation of the truth.",
+  "address": {
+    "@type": "PostalAddress",
+    "addressLocality": "Zurich, CH"
+  },
+  "sameAs": [
+    "https://www.linkedin.com/in/jblanc-quant",
+    "https://example.org/jblanc-cv"
+  ],
+  "knowsAbout": [
+    "Statistical inference",
+    "Copula",
+    "Hypothesis testing",
+    "Regression",
+    "Machine learning",
+    "Deep learning",
+    "Time series analysis",
+    "ClojureScript",
+    "Emacs",
+    "Python",
+    "Clojure (JVM/Java)",
+    "Datalog",
+    "Unix Server",
+    "Git",
+    "R",
+    "SQL",
+    "Kafka",
+    "React.JS",
+    "plotly.js",
+    "d3.js",
+    "HTML/CSS",
+    "Matlab",
+    "Excel",
+    "C++",
+    "French (Mother tongue)",
+    "English (TOEFL 107/120)",
+    "German (Matura)",
+    "Vietnamese (Spoken)"
+  ],
+  "worksFor": [
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Data Scientist, Product Analyst, Commerce Analytics",
+      "startDate": "2022-10",
+      "description": "Support for Merchant Trust and Automation for querying merchant metrics and providing contexts and visualizations to product and engineering managers; statistical support for experimentation through design and metrics implementation in Merchant RASTA; pioneer in AI principles (20% project); early power user of conversational AI in May 2023. Key skills: Statistical analysis, sampling, experimentation, SQL, Plx, R, Python.",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Google",
+        "location": "Zurich, Switzerland"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Quantitative Analyst, Solutions Engineering",
+      "startDate": "2020-04",
+      "endDate": "2022-09",
+      "description": "Created a suite of web apps for investment, transparency, data visualization, and content distribution for research analysts, portfolio managers, sales, and clients; designed APIs and internal UI state representations reducing cross-app complexity; built devops environment accelerating feature testing. Key skills: Software engineering design, Clojure, ClojureScript, ReactJS, Babashka, Kafka, cloud infrastructure.",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Vontobel Asset Management",
+        "location": "Zurich, Switzerland"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Quantitative Analyst, Investment Research",
+      "startDate": "2017-12",
+      "endDate": "2020-03",
+      "description": "Created quantitative investment strategies in R, Matlab, and Python using machine learning techniques and contributed heavily to the AI Fund. Key skills: Quantitative analysis, Risk Premia, statistical analysis (Matlab, R, Python), collaboration with IT and portfolio managers.",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Vontobel Asset Management",
+        "location": "Zurich, Switzerland"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Senior Market Risk Engineer, Market Risk",
+      "startDate": "2015-03",
+      "endDate": "2017-11",
+      "description": "Created high-quality scripts for monitoring and analyzing market risks; built automated reports and data visualizations in Front Arena (Python), R Shiny, and SQL. Key skills: Quantitative analysis, Front Arena, Emacs, IT and trading collaboration, R, Python.",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Zürcher Kantonalbank",
+        "location": "Zurich, Switzerland"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Intern, Financial Market Analysis",
+      "startDate": "2014-07",
+      "endDate": "2015-02",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Swiss National Bank",
+        "location": "Zurich, Switzerland"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Quantitative Researcher, Assistant",
+      "startDate": "2013-09",
+      "endDate": "2014-06",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Winton Capital Management",
+        "location": "Zurich, Switzerland"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Quantitative Risk Controller, Intern",
+      "startDate": "2012-05",
+      "endDate": "2012-09",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "UBS - Investment Banking",
+        "location": "Zurich, Switzerland"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Quantitative Risk Developer, Intern",
+      "startDate": "2011-09",
+      "endDate": "2011-12",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Lombard Odier",
+        "location": "Geneva, Switzerland"
+      }
+    }
+  ],
+  "alumniOf": [
+    {
+      "@type": "EducationalOrganization",
+      "name": "ETHZ",
+      "location": "Zurich, CH"
+    },
+    {
+      "@type": "EducationalOrganization",
+      "name": "University of Montreal",
+      "location": "Montreal, CA"
+    },
+    {
+      "@type": "EducationalOrganization",
+      "name": "EPFL",
+      "location": "Lausanne, CH"
+    }
+  ],
+  "hasCredential": [
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "MSc in Applied Mathematics",
+      "about": "Focus in Macroeconomics and statistics. Thesis in Deep Reinforcement Learning at Disney with TensorFlow. GPA: 5.2/6, 86%.",
+      "startDate": "2015-09",
+      "endDate": "2017-01",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "ETHZ",
+        "location": "Zurich, CH"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "MSc in Mathematics",
+      "about": "Thesis in Statistics (Copulae) at ETHZ. GPA: 4.1/4.3, 95%.",
+      "startDate": "2010-09",
+      "endDate": "2012-01",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "University of Montreal",
+        "location": "Montreal, CA"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "BSc in Mathematics",
+      "about": "GPA (3rd year): 5.41/6, 90%.",
+      "startDate": "2007-09",
+      "endDate": "2010-01",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "EPFL",
+        "location": "Lausanne, CH"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Data Streaming Nanodegree",
+      "about": "Completion of Kafka & Spark projects.",
+      "startDate": "2020-01",
+      "endDate": "2020-06",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "Udacity",
+        "location": "Mountain View, US"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Statistics and Data Science MicroMasters",
+      "about": "Grade: A (87%).",
+      "startDate": "2019-01",
+      "endDate": "2020-01",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "MITx",
+        "location": "Cambridge, US"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Deep Learning & Machine Learning Nanodegrees",
+      "about": "Completion of 4 projects with DL and 8 projects using ML and DL.",
+      "startDate": "2018-01",
+      "endDate": "2018-12",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "Udacity",
+        "location": "Mountain View, US"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Deep Learning Specialization Certificate",
+      "about": "Completion of 5 deep learning courses.",
+      "startDate": "2018-01",
+      "endDate": "2018-06",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "deeplearning.ai",
+        "location": "Palo Alto, US"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Data Science Specialization Certificate",
+      "about": "Completion of 9 lectures and a capstone project on applied statistics and R.",
+      "startDate": "2014-01",
+      "endDate": "2014-12",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "Johns Hopkins",
+        "location": "Baltimore, US"
+      }
+    }
+  ]
+}

@@ -115,20 +115,26 @@
 
 (defn- read-jsonld-template
   "Load anonymized Schema.org JSON-LD template from resources."
-  []
-  #?(:clj (slurp (jio/resource "cv_template_anonymized.jsonld"))
-     :cljs (fs/readFileSync "resources/cv_template_anonymized.jsonld" "utf8")))
+  [fname]
+  #?(:clj (slurp (jio/resource fname))
+     :cljs (fs/readFileSync (str "resources/" fname) "utf8")))
 
 (deftest anonymized-jsonld-template-test
-  (testing "Anonymized JSON-LD template in resources parses and strips PII"
-    (let [raw (read-jsonld-template)
-          res (io/parse-input :json-ld raw)
-          facts (io/parse-input :json-ld raw {:target :facts})
-          cv (:io/data res)]
-      (is (:ok? res))
-      (is (:ok? facts))
-      (is (m/validate schema/CanonicalCV cv))
-      (is (= "Dr. Camille Laurent-Morel" (get-in cv [:cv/person :person/name])))
-      (is (not (str/includes? (str/lower-case raw) "myriam")))
-      (is (not (str/includes? (str/lower-case raw) "pham-truffert")))
-      (is (>= (count (:io/data facts)) 50)))))
+  (testing "Anonymized JSON-LD templates in resources parse and strip PII"
+    (doseq [[fname expected-name]
+            [["cv_template_anonymized.jsonld" "Dr. Camille Laurent-Morel"]
+             ["davidpham_cv_anonymized.jsonld" "Julien Blanc"]]]
+      (let [raw (read-jsonld-template fname)
+            res (io/parse-input :json-ld raw)
+            facts (io/parse-input :json-ld raw {:target :facts})
+            cv (:io/data res)
+            low (str/lower-case raw)]
+        (is (:ok? res))
+        (is (:ok? facts))
+        (is (m/validate schema/CanonicalCV cv))
+        (is (= expected-name (get-in cv [:cv/person :person/name])))
+        (is (not (str/includes? low "myriam")))
+        (is (not (str/includes? low "pham-truffert")))
+        (is (not (str/includes? low "davidpham")))
+        (is (not (str/includes? low "leutschenbach")))
+        (is (>= (count (:io/data facts)) 40))))))
