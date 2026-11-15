@@ -1,0 +1,340 @@
+{
+  "@context": "https://schema.org",
+  "@type": "Person",
+  "name": "Dr. Camille Laurent-Morel",
+  "email": "camille.laurent.morel@example.org",
+  "telephone": "(+41) 44 555 01 92",
+  "url": "https://example.org/camille-laurent-morel",
+  "description": "PhD in Geography and Sustainable Development focused on systemic SDG interactions, urban transport perceptions, and digital policy discourse.",
+  "address": {
+    "@type": "PostalAddress",
+    "addressLocality": "Zurich, CH"
+  },
+  "sameAs": [
+    "https://orcid.org/0000-0000-0000-0001",
+    "https://github.com/claurent-morel",
+    "https://www.linkedin.com/in/claurent-morel"
+  ],
+  "knowsAbout": [
+    "R",
+    "Python",
+    "Git",
+    "LaTeX",
+    "MarkDown",
+    "Zotero",
+    "Antigravity",
+    "French (Mother tongue)",
+    "English (Fluent - C2)",
+    "German (Fluent - C1)",
+    "Japanese (JLPT N2, 2016)",
+    "Swiss German (Strong passive understanding)",
+    "Italian (Good passive understanding)"
+  ],
+  "worksFor": [
+    {
+      "@type": "OrganizationRole",
+      "roleName": "PhD Candidate; Lehre/Forschung MA",
+      "startDate": "2021-09",
+      "endDate": "2026-06",
+      "description": "Led a nationwide survey campaign across major Swiss cities; executed advanced Bayesian regression models in R to analyse public perceptions in urban transport and mobility; authored peer-reviewed journal papers and managed a dedicated PhD work package; supported digital outreach, website development, and machine learning workflows on public discourses; peer learning within the Earth System Science group at UZH and the International Graduate School North-South at Uni Bern.",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Digital Society Initiative (DSI), University of Zurich (UZH)",
+        "location": "Zurich, CH"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Research Scientist",
+      "startDate": "2017-12",
+      "endDate": "2023-03",
+      "description": "Provided core research, including systematic reviews, data processing and network analysis; independently secured and delivered research mandates with diverse partners on Sustainable Development Goal (SDG) trade-offs and synergies; collaborated on grant proposals, policy briefs and publication work.",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "Centre for Development and Environment (CDE), University of Bern",
+        "location": "Bern, CH"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Research Associate",
+      "startDate": "2020-01",
+      "endDate": "2021-02",
+      "description": "Managed operations, newsletters, and policy positions for a national network connecting academia, policy, and civil society; co-organised national workshops on SDG metrics alongside partners like the Federal Statistical Office (FSO) and NRP 73; co-authored policy briefs and reports (e.g., SCNAT factsheet following participation in the Global Biodiversity Forum).",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "SDSN Switzerland",
+        "location": "Zurich, CH"
+      }
+    },
+    {
+      "@type": "OrganizationRole",
+      "roleName": "Policy & Advocacy Intern",
+      "startDate": "2017-04",
+      "endDate": "2017-09",
+      "description": "Synthesised data on international affairs to draft briefings and diplomatic letters for UN multilateral negotiations (e.g., during the HLPF); maintained global policy databases, managed event logistics, and supported high-level advocacy initiatives.",
+      "worksFor": {
+        "@type": "Organization",
+        "name": "WWF International",
+        "location": "Gland, CH"
+      }
+    }
+  ],
+  "alumniOf": [
+    {
+      "@type": "EducationalOrganization",
+      "name": "University of Bern",
+      "location": "Bern, CH"
+    },
+    {
+      "@type": "EducationalOrganization",
+      "name": "University of Zurich",
+      "location": "Zurich, CH"
+    },
+    {
+      "@type": "EducationalOrganization",
+      "name": "University of Montreal",
+      "location": "Montreal, CA"
+    },
+    {
+      "@type": "EducationalOrganization",
+      "name": "Nagoya University",
+      "location": "Nagoya, JP"
+    }
+  ],
+  "hasCredential": [
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "PhD in Geography and Sustainable Development",
+      "about": "Thesis Title: Public perceptions of SDG interactions in Swiss urban transport systems and the systemic role of technology",
+      "startDate": "2021-09",
+      "endDate": "2026-06",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "University of Bern",
+        "location": "Bern, CH"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Master in Social Sciences",
+      "about": "Social and Cultural Anthropology (Major) and Japanology (Minor), plus additional courses in Computational Linguistics",
+      "startDate": "2013-08",
+      "endDate": "2017-01",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "University of Zurich",
+        "location": "Zurich, CH"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Bachelor in Anthropology and East Asian Studies",
+      "startDate": "2010-09",
+      "endDate": "2013-08",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "University of Montreal",
+        "location": "Montreal, CA"
+      }
+    },
+    {
+      "@type": "EducationalOccupationalCredential",
+      "credentialCategory": "Nagoya University Program Academic Exchange (NUPACE)",
+      "startDate": "2012-09",
+      "endDate": "2013-08",
+      "recognizedBy": {
+        "@type": "EducationalOrganization",
+        "name": "Nagoya University",
+        "location": "Nagoya, JP"
+      }
+    }
+  ],
+  "workExample": [
+    {
+      "@type": "CreativeWork",
+      "name": "sustainability.discourses",
+      "description": "Project at the DSI that researched and developed tools tracking urban sustainability discourses based on digital media data.",
+      "dateCreated": "2021-01"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "SDSN Switzerland",
+      "description": "National chapter of Sustainable Development Solutions Network (SDSN), linking science, business, civil society, politics and administration.",
+      "dateCreated": "2020-01"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "GSDR 2019",
+      "description": "The Global Sustainable Development Report (GSDR) is a quarterly UN report written by an independent group of scientists to strengthen the science-policy interface in implementing the SDGs.",
+      "dateCreated": "2017-01"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Core-periphery divide: Perceived obstacles to modal shift in Swiss urban transport systems along the urban gradient",
+      "author": ["Laurent-Morel C", "Angst M"],
+      "datePublished": "2026-01",
+      "isPartOf": "Environmental Research: Infrastructure and Sustainability",
+      "identifier": "10.1088/2634-4505/ae8dfb",
+      "url": "https://doi.org/10.1088/2634-4505/ae8dfb"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "How policy narratives shape sustainability governance: a case study of urban transport policy discourse",
+      "author": ["Angst M", "Müller NN", "Walker V", "Laurent-Morel C"],
+      "datePublished": "2026-01",
+      "isPartOf": "Policy & Politics 1(aop), 1-30",
+      "identifier": "10.1332/03055736Y2025D000000084",
+      "url": "https://doi.org/10.1332/03055736Y2025D000000084"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Citizens ditching cars: how do assessments of SDG interactions predict a modal shift towards low-carbon urban transport choices?",
+      "author": ["Laurent-Morel C", "Angst M", "Breu T", "Santos MJ"],
+      "datePublished": "2025-08",
+      "isPartOf": "Environmental Research Letters 20(8), 084029",
+      "identifier": "10.1088/1748-9326/ade817",
+      "url": "https://doi.org/10.1088/1748-9326/ade817"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "How R4D projects interact with the SDGs: an analysis of the links between sustainable land use projects across the Global South and the SDG targets",
+      "author": ["Ehrensperger A", "Adoyo B", "Laurent-Morel C", "Zaehringer JG"],
+      "datePublished": "2024-01",
+      "isPartOf": "Global Sustainability 7, e47",
+      "identifier": "10.1017/sus.2024.42",
+      "url": "https://doi.org/10.1017/sus.2024.42"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Interactive visual syntheses for social-ecological systems understanding",
+      "author": ["Martin DA", "Laurent-Morel C", "Heinimann A"],
+      "datePublished": "2024-01",
+      "isPartOf": "Socio-Environmental Systems Modelling 6, 18637",
+      "identifier": "10.18174/sesmo.18637",
+      "url": "https://doi.org/10.18174/sesmo.18637"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Linking Forest Ecosystem Services to the SDGs: Semi-quantitative Mapping of Perceptions towards Integrated Decision-making",
+      "author": ["Laurent-Morel C", "Pfund J-L"],
+      "datePublished": "2023-01",
+      "isPartOf": "Environmental Management",
+      "identifier": "10.1007/s00267-023-01915-9",
+      "url": "https://doi.org/10.1007/s00267-023-01915-9"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Where to begin? Defining national strategies for implementing the 2030 Agenda: the case of Switzerland",
+      "author": ["Breu T", "Laurent-Morel C", "Bader C"],
+      "datePublished": "2020-01",
+      "isPartOf": "Sustainability Science",
+      "identifier": "10.1007/s11625-020-00856-0",
+      "url": "https://doi.org/10.1007/s11625-020-00856-0"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Interactions among Sustainable Development Goals: Knowledge for identifying multipliers and virtuous cycles",
+      "author": ["Laurent-Morel C", "Metz F", "Fischer M", "Rueff H", "Messerli P"],
+      "datePublished": "2020-05",
+      "isPartOf": "Sustainable Development 28(5), 1236-1250",
+      "identifier": "10.1002/sd.2073",
+      "url": "https://doi.org/10.1002/sd.2073"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Public perceptions of SDG interactions in Swiss urban transport systems and the systemic role of technology (Dissertation)",
+      "author": ["Laurent-Morel C"],
+      "datePublished": "2026-06",
+      "isPartOf": "Faculty of Science, University of Bern"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Winds of competing interests: A dialogue to navigate the commons in the energy transition",
+      "author": ["Arnord R", "Berhanu D", "Cretier A", "Laurent-Morel C", "Yaffa A"],
+      "datePublished": "2026-01",
+      "isPartOf": "International Graduate School North-South, Bern, Switzerland"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Achieving the SDGs with Biodiversity",
+      "author": ["Obrecht A", "Laurent-Morel C", "Spehn E", "Payne D", "de Bremond A"],
+      "datePublished": "2021-01",
+      "isPartOf": "Swiss Academies Factsheets (Vol. 16, Number 1)"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "Strategie Nachhaltige Entwicklung 2030. Vernehmlassungsantwort CDE & Wyss Academy for Nature",
+      "author": ["Moser S", "Bader C", "Bieri S", "Breu T", "Bürgi E", "Laurent-Morel C", "Messerli P"],
+      "datePublished": "2021-01",
+      "isPartOf": "Centre for Development and Environment (CDE), University of Bern"
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "headline": "EU renewable energy policies, global biodiversity, and the UN SDGs",
+      "author": ["Meletiou A", "Grace M", "Darbi M", "Laurent-Morel C", "Locher-Krause K", "Rueff H"],
+      "datePublished": "2019-01",
+      "isPartOf": "Centre for Ecology & Hydrology, Wallingford, United Kingdom"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Sustainable transport development in your city: Survey data results dashboard",
+      "description": "Interactive survey data results dashboard accompanying PhD research.",
+      "dateCreated": "2026-01"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Replication files: Core-periphery divide in Swiss urban transport systems",
+      "description": "Replication archive on Zenodo by Camille Laurent-Morel and Mario Angst.",
+      "dateCreated": "2026-01"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Replication files: Citizens ditching cars and SDG interactions",
+      "description": "Replication archive on Zenodo by Camille Laurent-Morel, Mario Angst, Thomas Breu and Maria J. Santos.",
+      "dateCreated": "2025-01"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Knowledge for Sustainable Development: Interactive repository of SDG interactions",
+      "description": "Interactive SDG interaction repository published on CDEdatablog by C. Laurent-Morel, H. Rueff and P. Messerli.",
+      "dateCreated": "2019-01"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Public perception of the role of electric and automated vehicles in urban transport system transformation",
+      "description": "Talk at the 25th Swiss Transport Research Conference (STRC 2025) with M. Angst and M. J. Santos.",
+      "dateCreated": "2025-05"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "GEO 199 Small Group Teaching",
+      "description": "University teaching module.",
+      "dateCreated": "2022-01"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Steering the SDGs in the Swiss national context: An integrated scenario and network analysis",
+      "description": "Talk at the 4th Workshop on Archetypes of Sustainable Development with N. Kearney.",
+      "dateCreated": "2021-02"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Using the systemic potential of multiplication of the SDGs",
+      "description": "Presentation at International SDG Research Symposium Global Goals 2020 (Utrecht University) with P. Messerli.",
+      "dateCreated": "2020-06"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "Introduction to Social Network Analysis (SNA) - relationships, interactions and emergence of novelty",
+      "description": "Workshop in Transferable Skills Program for Early Career Researchers, University of Bern (with C. Inguaggiato and R. Andriamihaja).",
+      "dateCreated": "2019-11"
+    },
+    {
+      "@type": "CreativeWork",
+      "name": "EKLIPSE Workshop on renewable energy sources (RES), global biodiversity and SDGs",
+      "description": "Invited workshop contribution on renewable energy policy interactions with biodiversity and SDGs.",
+      "dateCreated": "2018-01"
+    }
+  ]
+}

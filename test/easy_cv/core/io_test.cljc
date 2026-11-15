@@ -1,6 +1,9 @@
 (ns easy-cv.core.io-test
   "Round-trip PBT and invalid-input tests for EDN, YAML, JSON-LD, BibTeX, CSL."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require #?(:cljs ["fs" :as fs])
+            #?(:clj [clojure.java.io :as jio])
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
             [clojure.test.check.clojure-test :refer [defspec]]
             [clojure.test.check.properties :as prop]
             [easy-cv.core.generators :as gens]
@@ -109,3 +112,23 @@
       (doseq [r [bad-edn bad-yaml bad-jld bad-bib bad-csl bad-fmt]]
         (is (false? (:ok? r)))
         (is (some? (:errors r)))))))
+
+(defn- read-jsonld-template
+  "Load anonymized Schema.org JSON-LD template from resources."
+  []
+  #?(:clj (slurp (jio/resource "cv_template_anonymized.jsonld"))
+     :cljs (fs/readFileSync "resources/cv_template_anonymized.jsonld" "utf8")))
+
+(deftest anonymized-jsonld-template-test
+  (testing "Anonymized JSON-LD template in resources parses and strips PII"
+    (let [raw (read-jsonld-template)
+          res (io/parse-input :json-ld raw)
+          facts (io/parse-input :json-ld raw {:target :facts})
+          cv (:io/data res)]
+      (is (:ok? res))
+      (is (:ok? facts))
+      (is (m/validate schema/CanonicalCV cv))
+      (is (= "Dr. Camille Laurent-Morel" (get-in cv [:cv/person :person/name])))
+      (is (not (str/includes? (str/lower-case raw) "myriam")))
+      (is (not (str/includes? (str/lower-case raw) "pham-truffert")))
+      (is (>= (count (:io/data facts)) 50)))))
