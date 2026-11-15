@@ -1,6 +1,11 @@
 (ns easy-cv.ui.views.solver-targets
-  "Target selector, person picker, New Person & CV, and empty-config UI."
-  (:require [clojure.string :as str]
+  "Target selector, person picker, root-node filter, & empty-config UI."
+  (:require [clojure.set :as set]
+            [clojure.string :as str]
+            [datascript.core :as d]
+            [easy-cv.core.archive-graph :as ag]
+            [easy-cv.core.db :as db]
+            [easy-cv.core.solver :as solver]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.theme :as t]))
 
@@ -105,14 +110,44 @@
                     :data-testid "create-person-only-btn"
                     :on-click on-create-person-only} "Add Person Only"]]])
 
+(defn- root-node-select
+  [root-nodes selected-root-id on-select-root]
+  [:div {:class "flex-grow min-w-[200px]"}
+   [common/label "Filter Children by Root Node ID"]
+   [common/select
+    (with-val {:class "w-full text-sm" :data-testid "solver-root-node-select"
+               :on-change #(let [v (.. % -target -value)]
+                             (on-select-root (when-not (str/blank? v) v)))}
+      (or selected-root-id ""))
+    (select-opt "" "All Archive Facts (No Root Filter)")
+    (for [{:node/keys [id label]} root-nodes]
+      (select-opt id label))]])
+
+(defn- root-node-row
+  [{:keys [root-nodes selected-root-id selected-person-id on-select-root]}]
+  (when on-select-root
+    [:div {:class "mt-3 flex flex-wrap gap-2 items-end"}
+     [root-node-select root-nodes selected-root-id on-select-root]
+     (when selected-person-id
+       [common/button {:variant :tonal :size :sm
+                       :data-testid "solver-root-person-btn"
+                       :on-click #(on-select-root (str selected-person-id))}
+        "Filter Selected Person"])
+     (when-not (str/blank? (str selected-root-id))
+       [common/button {:variant :default :size :sm
+                       :data-testid "solver-clear-root-btn"
+                       :on-click #(on-select-root nil)}
+        "Clear Root"])]))
+
 (defn target-selector-card
-  "Render CV target switcher, person picker, default config, & new person."
+  "Render CV target switcher, person picker, root filter, & new person."
   [{:keys [configs active-id persons selected-person-id new-person-open?
            on-select-cv on-select-person on-toggle-person] :as opts}]
   [common/card {:class "mb-4"}
    [:div {:class "grid grid-cols-1 md:grid-cols-2 gap-3 items-end"}
     [cv-select-box configs active-id on-select-cv]
     [person-select-box persons selected-person-id on-select-person]]
+   [root-node-row opts]
    [:div {:class "mt-3 flex flex-wrap gap-2 items-end justify-between"}
     [:div {:class "flex-grow"} [new-cv-row opts]]
     [common/button {:variant (if new-person-open? :primary :tonal) :size :sm
@@ -138,3 +173,160 @@
                     :data-testid "empty-new-person-btn"
                     :on-click on-open-new-person}
      "+ New Person & CV"]]])
+
+(defn type-nav-bar
+  "Render semantic kind filter pills with item counts."
+  [counts active-type on-select-type]
+  [:div {:data-testid "solver-type-nav" :class "flex flex-wrap gap-1.5 mb-2"}
+   (for [{:keys [kind label count]} counts]
+     ^{:key (name kind)}
+     [common/button {:size :xs
+                     :data-testid (str "solver-type-pill-" (name kind))
+                     :variant (when (= kind active-type) :primary)
+                     :on-click #(on-select-type kind)}
+      (str label " (" count ")")])])
+
+(defn bounds-controls
+  "Render count banner, max-visible-nodes select, and Show More / All."
+  [vis-cnt filt-cnt max-n on-max-change on-show-more]
+  (let [opts (distinct (sort (conj [12 24 48 10000] max-n)))
+        parse-max #(on-max-change (js/parseInt (.. % -target -value) 10))]
+    [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-3"}
+     [:span {:data-testid "solver-count-banner"
+             :class (str "text-xs font-medium " t/text-muted)}
+      (str "Showing " vis-cnt " of " filt-cnt)]
+     [:div {:class "flex items-center gap-2"}
+      [common/select (with-val {:class "text-xs py-1 px-2"
+                                :data-testid "solver-max-nodes-select"
+                                :on-change parse-max}
+                       (str max-n))
+       (for [n opts]
+         (select-opt (str n) (if (>= n 10000) "All rows" (str n " max"))))]
+      [common/button {:size :xs :data-testid "solver-show-more-btn"
+                      :disabled (>= vis-cnt filt-cnt)
+                      :on-click on-show-more}
+       "Show More (+12)"]]]))
+
+(defn- resolve-uuid-ref
+  [ds-db r]
+  (cond
+    (uuid? r) r
+    (map? r) (or (:item/uuid r)
+                 (when-let [eid (:db/id r)]
+                   (:item/uuid (d/pull ds-db [:item/uuid] eid))))
+    (string? r) (parse-uuid r)
+    :else nil))
+
+(defn- cfg-owned-uuids
+  [ds-db cfg]
+  (let [inc-raw (concat (:cv/include cfg) (:cv/history cfg) (:cv/skills cfg)
+                        (:cv/projects cfg) (:cv/documents cfg)
+                        (:cv/hobbies cfg))
+        inc-ids (into #{} (keep #(resolve-uuid-ref ds-db %)) inc-raw)
+        exc-ids (into #{} (keep #(resolve-uuid-ref ds-db %)) (:cv/exclude cfg))
+        solved-ids (when (or (seq (:cv/rules cfg)) (empty? inc-ids))
+                     (try
+                       (let [cv (solver/solve-cv ds-db (:cv/id cfg))]
+                         (into #{} (comp (mapcat :section/items)
+                                         (keep :item/uuid))
+                               (:cv/sections cv)))
+                       (catch :default _ nil)))]
+    (set/difference (set/union inc-ids (or solved-ids #{})) exc-ids)))
+
+(defn- expand-project-skills
+  [ds-db items seed-uuids]
+  (reduce (fn [acc item]
+            (let [uid (:item/uuid item)]
+              (if (contains? acc uid)
+                (let [pulled (d/pull ds-db [{:project/skills [:item/uuid]}]
+                                     [:item/uuid uid])
+                      sks (or (:project/skills pulled) (:project/skills item))]
+                  (into acc (keep #(resolve-uuid-ref ds-db %)) sks))
+                acc)))
+          (set seed-uuids)
+          items))
+
+(defn- person-child-uuids
+  [ds-db all-candidates cfgs puid]
+  (let [pcvs (filter #(= puid (resolve-uuid-ref ds-db (:cv/person %))) cfgs)
+        cv-kids (reduce #(set/union %1 (cfg-owned-uuids ds-db %2)) #{} pcvs)
+        direct (into #{}
+                     (comp (filter #(= puid (resolve-uuid-ref
+                                             ds-db (or (:item/person %)
+                                                       (:person %)
+                                                       (:history/person %)))))
+                           (keep :item/uuid))
+                     all-candidates)]
+    (expand-project-skills ds-db all-candidates (set/union cv-kids direct))))
+
+(defn- org-child-uuids
+  [ds-db all-candidates org-uid]
+  (into #{}
+        (comp (filter
+               (fn [item]
+                 (let [uid (:item/uuid item)
+                       p (d/pull ds-db [{:history/organization [:item/uuid]}]
+                                 [:item/uuid uid])
+                       org (or (:history/organization p)
+                               (:history/organization item))]
+                   (= org-uid (resolve-uuid-ref ds-db org)))))
+              (keep :item/uuid))
+        all-candidates))
+
+(defn- project-skill-uuids
+  [ds-db root]
+  (let [uid (:item/uuid root)
+        p (d/pull ds-db [{:project/skills [:item/uuid]}] [:item/uuid uid])
+        sks (or (:project/skills p) (:project/skills root))]
+    (into #{uid} (keep #(resolve-uuid-ref ds-db %)) sks)))
+
+(defn- target-uuids-for-root
+  [ds-db all-candidates root]
+  (let [cfgs (db/list-cv-configs ds-db)
+        uid (:item/uuid root)]
+    (cond
+      (:cv/id root)
+      (expand-project-skills ds-db all-candidates (cfg-owned-uuids ds-db root))
+      (or (= :person (:item/type root)) (contains? root :person/name)
+          (contains? root :person/email))
+      (person-child-uuids ds-db all-candidates cfgs uid)
+      (contains? root :org/name) (org-child-uuids ds-db all-candidates uid)
+      (contains? root :project/name) (project-skill-uuids ds-db root)
+      uid #{uid}
+      :else #{})))
+
+(defn children-for-root-node
+  "Filter all-candidates down to child entities reachable from root-id-str."
+  [ds-db all-candidates root-id-str]
+  (if (or (nil? ds-db) (str/blank? (str root-id-str)))
+    all-candidates
+    (let [entities (concat (db/all-facts ds-db) (db/list-cv-configs ds-db))
+          root (first (filter #(= (str root-id-str) (ag/entity-id-str %))
+                              entities))]
+      (if-not root
+        []
+        (let [keep-ids (target-uuids-for-root ds-db all-candidates root)]
+          (filterv #(contains? keep-ids (:item/uuid %)) all-candidates))))))
+
+(defn- root-node-entry
+  [e]
+  (let [nid (ag/entity-id-str e)
+        k (ag/fact-kind e)
+        short-id (if (> (count nid) 8) (subs nid 0 8) nid)]
+    {:node/id nid
+     :node/kind k
+     :node/label (str "[" (name k) "] " (ag/fact-label e) " (" short-id ")")}))
+
+(defn root-node-options
+  "Return ordered selectable parent nodes (Persons first, CVs, Orgs, Projects)."
+  [ds-db]
+  (when ds-db
+    (let [rank {:person 0 :cv/config 1 :org 2 :project 3
+                :work 4 :education 5 :volunteer 6}
+          eligible (filter #(contains? rank (ag/fact-kind %))
+                           (concat (db/all-facts ds-db)
+                                   (db/list-cv-configs ds-db)))]
+      (->> eligible
+           (mapv root-node-entry)
+           (sort-by (juxt #(get rank (:node/kind %) 9) :node/label :node/id))
+           vec))))

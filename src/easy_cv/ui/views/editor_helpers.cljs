@@ -2,6 +2,7 @@
   "Helper, Schema Spec, and LLM PDF->CV Prompt panels for the Code Editor."
   (:require [clojure.string :as str]
             [easy-cv.core.importer-guide :as guide]
+            [easy-cv.ui.components.code-colors :as code-colors]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]))
@@ -68,7 +69,10 @@
       (for [tip (:guide/tips g)]
         ^{:key tip}
         [:li tip])]
-     [common/pre-block {:class "max-h-48 text-xs" :content ex}]]))
+     [code-colors/code-editor-box
+      {:format fmt :value ex :read-only? true :expanded? false
+       :testid "guide-example-editor" :max-h-cls "max-h-48"
+       :min-h-cls "min-h-24"}]]))
 
 (defn- schema-mode-buttons
   [mode]
@@ -123,7 +127,10 @@
       (str "Version " (:schema/version bundle)
            " Malli & Draft 2020-12 JSON Schema with Schema.org mapping.")]
      [schema-tab-toolbar mode json-str edn-str]
-     [common/pre-block {:class "max-h-96 text-xs" :content active-str}]]))
+     [code-colors/code-editor-box
+      {:format (if (= mode :edn-malli) :edn :json)
+       :value active-str :read-only? true :expanded? false
+       :testid "schema-spec-editor" :max-h-cls "max-h-96"}]]))
 
 (defn- prompt-format-buttons
   [active-fmt]
@@ -181,11 +188,10 @@
      [prompt-format-buttons fmt]
      [prompt-inputs-row role notes]
      [prompt-action-buttons prompt]
-     [:pre {:data-testid "llm-prompt-output"
-            :class (cls "w-full border rounded-xl p-3 font-mono text-xs"
-                        "overflow-auto max-h-80 whitespace-pre-wrap"
-                        t/bg-input t/text-code t/border-subtle)}
-      prompt]]))
+     [:div {:data-testid "llm-prompt-output"}
+      [code-colors/code-editor-box
+       {:format :markdown :value prompt :read-only? true :expanded? false
+        :testid "llm-prompt-textarea" :max-h-cls "max-h-80"}]]]))
 
 (defn- helper-tab-bar
   [active-tab copy-msg]

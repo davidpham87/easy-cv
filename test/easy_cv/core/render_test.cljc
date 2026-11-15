@@ -11,6 +11,7 @@
             [easy-cv.core.render :as render]
             [easy-cv.core.render.html :as html]
             [easy-cv.core.render.latex :as latex]
+            [easy-cv.core.render.latex-templates :as tpl]
             #?(:cljs [easy-cv.ui.components.cv-blocks :as cv-blocks])))
 
 (def ^:private adversarial-strings
@@ -200,6 +201,10 @@
                   (and (latex-balanced? tex)
                        (= (subs tex (doc-idx tex))
                           (subs alt (doc-idx alt)))
+                       (str/includes? tex "\\setlength{\\parindent}{0pt}")
+                       (or (= tpl :classic-academic)
+                           (str/includes?
+                            tex "\\newcommand{\\cvsection}[1]{\\par\\vspace"))
                        (= (count-occurrences tex "\\begin{cvhighlights}")
                           (count-occurrences tex "\\end{cvhighlights}"))))))
 
@@ -217,3 +222,42 @@
                        (number? t-idx)
                        (number? s-idx)
                        (< t-idx s-idx)))))
+
+(deftest latex-config-specs-and-rule-options-test
+  (testing "LaTeX config metadata has help and rule toggle/spacing take effect"
+    (is (every? #(and (keyword? (:cfg/key %))
+                      (not (str/blank? (:cfg/label %)))
+                      (not (str/blank? (:cfg/help %))))
+                tpl/latex-config-specs))
+    (let [cv {:cv/id "cfg" :cv/person {:person/name "Ada"}
+              :cv/sections [{:section/id :work
+                             :section/items [{:history/title "Eng"}]}]}
+          with-rule (latex/render-tex
+                     cv {:latex-config {:section-rule? true
+                                        :rule-space-pt 9
+                                        :custom-preamble "% custom-ok"}})
+          no-rule (latex/render-tex
+                   cv {:latex-config {:section-rule? false
+                                      :rule-space-pt 2}})]
+      (is (str/includes? with-rule "\\newcommand{\\cvrule}[1]{#1}"))
+      (is (str/includes? with-rule "\\nobreak\\vspace{9pt}"))
+      (is (str/includes? with-rule "% custom-ok"))
+      (is (str/includes? no-rule "\\newcommand{\\cvrule}[1]{}"))
+      (is (str/includes? no-rule "\\nobreak\\vspace{2pt}")))))
+
+(defspec latex-config-preserves-invariant-body-pbt 30
+  (prop/for-all [rule? gen/boolean
+                 rspace (gen/choose 0 18)
+                 sspace (gen/choose 2 18)
+                 bundle (gens/gen-cv-bundle :junior)]
+                (let [cv (:cv/canonical bundle)
+                      a-cfg {:latex-config {:section-rule? rule?
+                                            :rule-space-pt rspace}}
+                      b-cfg {:latex-config {:section-space-pt sspace}}
+                      a (latex/render-tex cv a-cfg)
+                      b (latex/render-tex cv b-cfg)
+                      idx #(str/index-of % "\\cvheader{")
+                      vspace-cmd (str "\\nobreak\\vspace{" rspace "pt}")]
+                  (and (latex-balanced? a)
+                       (= (subs a (idx a)) (subs b (idx b)))
+                       (str/includes? a vspace-cmd)))))

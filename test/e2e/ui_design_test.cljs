@@ -236,7 +236,7 @@
                           (let [t (.querySelector js/document "textarea")]
                             (boolean (and t (pos? (.-length
                                                    (.trim (.-value t)))))))))
-             #(save! (.inputValue (.locator page "textarea")) res :buf)
+             #(save! (.inputValue (.first (.locator page "textarea"))) res :buf)
              #(save! (.isVisible val-el) res :valid?)
              #(read-editor-tabs! page res))))
 

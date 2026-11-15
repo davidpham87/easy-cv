@@ -3,7 +3,8 @@
   (:require [clojure.string :as str]
             [easy-cv.ui.components.code-colors :as code-colors]
             [easy-cv.ui.components.common :as common]
-            [easy-cv.ui.theme :as t]))
+            [easy-cv.ui.theme :as t]
+            [reagent.core :as r]))
 
 (def editor-formats
   "Supported source formats for CV editing."
@@ -53,21 +54,32 @@
                        "text-emerald-400" t/bg-toolbar t/border-subtle)}
      "OK: Valid"]))
 
-(defn- editor-toolbar
-  [{:editor/keys [format on-format-change on-apply apply-label]}]
-  [:div {:class (cls "flex items-center justify-between px-3 py-2 border-b"
-                     t/bg-toolbar t/border-subtle)}
-   [common/select
-    (assoc {:on-change #(when on-format-change
-                          (on-format-change
-                           (keyword (.. % -target -value))))}
-           :value (name (or format :edn)))
-    (for [{:fmt/keys [key label]} editor-formats]
-      ^{:key key}
-      [:option (assoc {} :value (name key)) label])]
+(defn- toolbar-actions
+  [on-apply apply-label expanded? on-toggle-expand]
+  [:div {:class "flex items-center gap-2"}
+   (when on-toggle-expand
+     [common/button {:size :xs :data-testid "editor-toggle-expand-btn"
+                     :on-click on-toggle-expand}
+      (if expanded? "Compact (21L)" "Expand Full")])
    (when on-apply
      [common/button {:variant :primary :size :sm :on-click on-apply}
       (or apply-label "Apply")])])
+
+(defn- editor-toolbar
+  [{:editor/keys [format formats on-format-change on-apply apply-label
+                  expanded? on-toggle-expand]}]
+  (let [fmts (or formats editor-formats)]
+    [:div {:class (cls "flex items-center justify-between px-3 py-2 border-b"
+                       t/bg-toolbar t/border-subtle)}
+     [common/select
+      (assoc {:data-testid "editor-format-select"
+              :on-change #(when on-format-change
+                            (on-format-change
+                             (keyword (.. % -target -value))))}
+             :value (name (or format :edn)))
+      (for [{:fmt/keys [key label]} fmts]
+        ^{:key key} [:option (assoc {} :value (name key)) label])]
+     [toolbar-actions on-apply apply-label expanded? on-toggle-expand]]))
 
 (defmulti render-editor
   "Polymorphic editor view dispatching on :editor/engine (default :textarea)."
@@ -75,21 +87,24 @@
     (or (:editor/engine props) :textarea)))
 
 (defmethod render-editor :default
-  [{:editor/keys [format text on-change diagnostics read-only?] :as props}]
-  [:div {:class (cls "flex flex-col border rounded overflow-hidden"
-                     t/bg-input t/border-default)}
-   [editor-toolbar props]
-   [:div {:class "flex flex-1 min-h-64 max-h-[32rem] overflow-auto"}
-    [line-numbers-gutter text]
-    [code-colors/highlighted-textarea
-     {:format (or format :edn)
-      :value text
-      :on-change on-change
-      :read-only? read-only?
-      :pad-cls "p-3"
-      :min-h-cls "min-h-64"
-      :bg-cls t/bg-input}]]
-   [diagnostics-bar diagnostics]])
+  [{:editor/keys [format text on-change diagnostics read-only? expanded?]
+    :as props}]
+  (r/with-let [exp? (r/atom (if (some? expanded?) (boolean expanded?) true))]
+    (let [wrap-cls (if @exp?
+                     "flex flex-1 min-h-64"
+                     "flex flex-1 min-h-64 max-h-[32rem] overflow-auto")]
+      [:div {:class (cls "flex flex-col border rounded overflow-hidden"
+                         t/bg-input t/border-default)}
+       [editor-toolbar (assoc props
+                              :editor/expanded? @exp?
+                              :editor/on-toggle-expand #(swap! exp? not))]
+       [:div {:class wrap-cls}
+        [line-numbers-gutter text]
+        [code-colors/highlighted-textarea
+         {:format (or format :edn) :value text :on-change on-change
+          :read-only? read-only? :pad-cls "p-3" :min-h-cls "min-h-64"
+          :bg-cls t/bg-input}]]
+       [diagnostics-bar diagnostics]])))
 
 (defn editor-panel
   "Renders the configured polymorphic CV code editor."

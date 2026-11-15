@@ -1,19 +1,27 @@
 (ns easy-cv.ui.views.solver-editor
-  "Node & Children EDN inspection, validation, tx building, and editor UI."
+  "Node & Children multi-format editor, tx building, & root-node filtering."
   (:require [cljs.pprint :as pp]
             [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.walk :as walk]
             [datascript.core :as d]
+            [easy-cv.core.archive-graph :as ag]
             [easy-cv.core.schema :as schema]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.components.editor :as editor]
             [easy-cv.ui.theme :as t]))
 
+(def node-editor-formats
+  "Editable formats supported by the Solver Node & Children editor."
+  [{:fmt/key :edn :fmt/label "EDN"}
+   {:fmt/key :json :fmt/label "JSON"}
+   {:fmt/key :yaml :fmt/label "YAML"}])
+
 (def default-editor
-  "Initial state map for the solver node & children EDN editor."
+  "Initial state map for the solver node & children editor."
   {:open? false
    :uuid nil
+   :format :edn
    :text ""
    :diagnostics []
    :status nil})
@@ -189,6 +197,28 @@
       (catch :default e
         (diag-err (ex-message e))))))
 
+(defn format-node
+  "Format pulled node+children map in fmt (:edn, :json, or :yaml)."
+  [node fmt]
+  (if node
+    (get (ag/inspect-entity->formats node) (or fmt :edn) "")
+    ""))
+
+(defn parse-node
+  "Parse and validate node+children buffer in fmt (:edn, :json, or :yaml)."
+  [fmt text old-node]
+  (let [f (or fmt :edn)]
+    (cond
+      (str/blank? text) (diag-err "Editor text cannot be empty")
+      (= :edn f) (parse-node-edn text)
+      :else
+      (let [res (ag/parse-entity-draft f text (or old-node {}))]
+        (if-not (:ok? res)
+          {:ok? false :diagnostics (:errors res)}
+          (if-let [err (node-validation-error (:entity res))]
+            (diag-err err)
+            {:ok? true :data (:entity res) :diagnostics []}))))))
+
 (defn toggle-item-display-in-map
   "Toggle top-level :output/display? boolean in an edited node map."
   [m]
@@ -342,15 +372,19 @@
       status])])
 
 (defn node-editor-panel
-  "Render Node & Children EDN editor panel when :open? is true."
-  [{:keys [open? text diagnostics status]} callbacks]
-  (let [parsed (:data (parse-node-edn text))]
+  "Render Node & Children multi-format editor panel when :open? is true."
+  [{:keys [open? format text diagnostics status]} callbacks]
+  (let [fmt (or format :edn)
+        parsed (:data (parse-node fmt text nil))]
     (when open?
       [common/card {:class "mb-4" :data-testid "solver-node-editor"}
        [node-editor-header parsed callbacks]
        [editor/editor-panel
-        {:editor/format :edn
+        {:editor/format fmt
+         :editor/formats node-editor-formats
          :editor/text text
          :editor/diagnostics diagnostics
+         :editor/expanded? true
+         :editor/on-format-change (:on-format-change callbacks)
          :editor/on-change (:on-change callbacks)}]
        [editor-footer callbacks status]])))

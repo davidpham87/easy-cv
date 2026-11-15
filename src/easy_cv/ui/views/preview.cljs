@@ -4,15 +4,18 @@
             [easy-cv.core.db :as db]
             [easy-cv.core.latex-wasm :as lw]
             [easy-cv.core.render :as render]
+            [easy-cv.core.render.latex-templates :as tpl]
             [easy-cv.core.solver :as solver]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.fx.latex-wasm]
             [easy-cv.fx.react-pdf]
+            [easy-cv.ui.components.code-colors :as code-colors]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.components.cv-blocks :as cv-blocks]
             [easy-cv.ui.components.layout :as layout]
             [easy-cv.ui.styles :as styles]
             [easy-cv.ui.theme :as t]
+            [easy-cv.ui.views.preview-latex :as preview-latex]
             [easy-cv.ui.views.preview-style :as preview-style]
             [re-frame.core :as rf]))
 
@@ -24,6 +27,7 @@
    :density :balanced
    :chip-style :pill
    :latex-template :editorial-two-col
+   :latex-config tpl/default-latex-config
    :title-order :institution-first})
 
 (def source-tabs
@@ -48,7 +52,7 @@
   [canonical style-cfg]
   (when canonical
     (let [{:keys [design layout font chip-style palette colors
-                  latex-template title-order]}
+                  latex-template latex-config title-order]}
           (merge default-style style-cfg)
           base {:theme design
                 :layout layout
@@ -57,6 +61,7 @@
               (cond-> base
                 chip-style (assoc :chip-style chip-style)
                 latex-template (assoc :latex-template latex-template)
+                (seq latex-config) (assoc :latex-config latex-config)
                 title-order (assoc :title-order title-order)
                 palette (assoc :palette palette)
                 (seq colors) (assoc :colors colors))))))
@@ -210,15 +215,19 @@
 
 (rf/reg-event-fx
  ::compile-latex-pdf
- (fn [{:keys [db]} [_ outputs]]
-   (let [latex-out (:latex outputs)
-         wasm-state (get-in db [:render :latex-wasm])
-         engine (lw/normalize-engine (:engine wasm-state))]
-     {:db (update-in db [:render :latex-wasm] merge
-                     {:engine engine :latex/status :compiling :error nil})
-      :latex/compile {:tex (:tex latex-out)
-                      :bib (:bib latex-out)
-                      :engine engine
+ (fn [{:keys [db]} [_ {:keys [latex auto?]}]]
+   (let [wasm-state (get-in db [:render :latex-wasm])
+         engine (lw/normalize-engine (:engine wasm-state))
+         tex (:tex latex)]
+     {:db (-> db
+              (update-in [:render :latex-wasm] merge
+                         {:engine engine :latex/status :compiling
+                          :latex/auto? (boolean auto?) :error nil})
+              (update-in [:render :latex-auto] merge
+                         {:pending? false :last-compiled-tex tex
+                          :last-seen-tex tex}))
+      :latex/cancel-autocompile! true
+      :latex/compile {:tex tex :bib (:bib latex) :engine engine
                       :prev-url (:pdf-url wasm-state)
                       :on-success [::latex-compile-ok]
                       :on-error [::latex-compile-err]}})))
@@ -229,7 +238,8 @@
    (let [prev-url (get-in db [:render :latex-wasm :pdf-url])]
      {:db (update-in db [:render :latex-wasm] merge
                      {:latex/status :compiling :pdf/backend :react-pdf
-                      :error nil})
+                      :latex/auto? false :error nil})
+      :latex/cancel-autocompile! true
       :react-pdf/compile {:canonical canonical
                           :style-cfg style-cfg
                           :prev-url prev-url
@@ -239,15 +249,14 @@
 (rf/reg-event-db
  ::latex-compile-ok
  (fn [db [_ {:keys [outcome pdf-url pdf-uint8]}]]
-   (-> db
-       (update-in [:render :latex-wasm] merge
-                  {:latex/status :ready
-                   :pdf-url pdf-url
-                   :pdf-uint8 pdf-uint8
-                   :pdf-bytes (:pdf-bytes outcome)
-                   :log (:log outcome)
-                   :error nil})
-       (assoc-in [:render :preview-mode] :pdf))))
+   (let [wasm (get-in db [:render :latex-wasm])
+         cur-mode (get-in db [:render :preview-mode] :sheet)
+         keep-mode? (or (:latex/auto? wasm) (= cur-mode :latex-studio))]
+     (cond-> (update-in db [:render :latex-wasm] merge
+                        {:latex/status :ready :pdf-url pdf-url
+                         :pdf-uint8 pdf-uint8 :pdf-bytes (:pdf-bytes outcome)
+                         :log (:log outcome) :error nil})
+       (not keep-mode?) (assoc-in [:render :preview-mode] :pdf)))))
 
 (rf/reg-event-db
  ::latex-compile-err
@@ -345,7 +354,12 @@
   [canonical style-cfg outputs latex-state]
   (let [busy? (= :compiling (:latex/status latex-state))]
     [common/card {:class "p-4 space-y-2"}
-     [:h3 {:class "text-sm font-bold"} "PDF Build (React-PDF / BusyTeX)"]
+     [:div {:class "flex items-center justify-between gap-2"}
+      [:h3 {:class "text-sm font-bold"} "PDF Build (React-PDF / BusyTeX)"]
+      [common/button {:size :xs :data-testid "open-latex-studio-btn"
+                      :on-click #(rf/dispatch
+                                  [::set-preview-mode :latex-studio])}
+       "LaTeX Config & Editor"]]
      [:div {:class "flex flex-wrap items-center gap-2"}
       [common/button
        {:size :xs :variant :primary :disabled busy?
@@ -377,28 +391,10 @@
      :colors (:colors style-cfg)
      :class-overrides {:sheet "print:shadow-none print:border-0"}}]])
 
-(defn- compiled-pdf-pane
-  [{:keys [pdf-url log error] status :latex/status}]
-  [:div {:class "space-y-3" :data-testid "compiled-pdf-pane"}
-   (cond
-     pdf-url
-     [:iframe {:src pdf-url :title "Compiled LaTeX PDF"
-               :data-testid "compiled-pdf-frame"
-               :class "w-full h-[640px] rounded border"}]
-     (= status :compiling)
-     [common/card {} "Compiling LaTeX document via BusyTeX WASM..."]
-     error
-     [common/card {} (str "Compilation failed: " error)]
-     :else
-     [common/card {} "Click Compile PDF (BusyTeX) to build the PDF."])
-   (when (seq log)
-     [:details {:class "text-xs"}
-      [:summary {:class "cursor-pointer font-semibold"} "LaTeX Log"]
-      [common/pre-block {:content log}]])])
-
 (def ^:private preview-modes
   [[:sheet "Live Sheet"]
    [:html-frame "HTML Frame"]
+   [:latex-studio "LaTeX Studio"]
    [:source "Source Inspector"]
    [:pdf "Compiled PDF"]])
 
@@ -439,37 +435,60 @@
                      :data-testid "preview-new-person-link"}
       "+ New Person & CV"]]]])
 
+(defn- render-mode-pane
+  [canonical style-cfg outputs mode tab latex-state]
+  (case mode
+    :source [code-colors/code-editor-box
+             {:format tab :value (format-source-text outputs tab)
+              :read-only? true :testid "source-inspector-editor"
+              :expanded? false :max-h-cls "max-h-[42rem]"}]
+    :html-frame [preview-style/html-frame-pane
+                 {:html-str (:html outputs)
+                  :on-print #(rf/dispatch [::print-html-frame])
+                  :on-open-window #(rf/dispatch [::open-html-window
+                                                 (:html outputs)])}]
+    :latex-studio [preview-latex/studio-pane
+                   {:style-cfg style-cfg :outputs outputs
+                    :latex-state latex-state
+                    :pdf-pane [preview-latex/compiled-pdf-pane latex-state]
+                    :compile-event ::compile-latex-pdf}]
+    :pdf [preview-latex/compiled-pdf-pane latex-state]
+    [live-sheet-preview canonical style-cfg]))
+
 (defn- preview-pane
   [canonical style-cfg outputs mode tab latex-state]
   [:div {:class "p-4 print:p-0 overflow-auto print:overflow-visible h-full"}
    [preview-toolbar mode tab]
    (if canonical
-     (case mode
-       :source [common/pre-block {:content (format-source-text outputs tab)}]
-       :html-frame [preview-style/html-frame-pane
-                    {:html-str (:html outputs)
-                     :on-print #(rf/dispatch [::print-html-frame])
-                     :on-open-window #(rf/dispatch [::open-html-window
-                                                    (:html outputs)])}]
-       :pdf [compiled-pdf-pane latex-state]
-       [live-sheet-preview canonical style-cfg])
+     [render-mode-pane canonical style-cfg outputs mode tab latex-state]
      [no-canonical-card])])
+
+(defn- preview-sidebar
+  [canonical style-cfg outputs export-msg latex-state auto]
+  [:div {:class "p-4 space-y-4 print:hidden"}
+   [preview-latex/autocompile-observer
+    {:tex (get-in outputs [:latex :tex]) :bib (get-in outputs [:latex :bib])
+     :last-seen-tex (:last-seen-tex auto)
+     :compile-event ::compile-latex-pdf}]
+   [preview-style/style-customizer-panel style-cfg]
+   (when outputs
+     [:<>
+      [export-buttons-panel outputs export-msg]
+      [pdf-engine-panel canonical style-cfg outputs latex-state]])])
 
 (defn view
   "Style Customizer, live preview, and multi-format export view."
   []
-  (let [[style-cfg mode tab canonical export-msg latex-state]
+  (let [[style-cfg mode tab canonical export-msg latex-state ed auto]
         (mapv #(deref (rf/subscribe [%]))
               [::style-config ::preview-mode ::source-tab
-               ::resolved-cv ::export-msg ::latex-wasm])
-        outputs @(rf/subscribe [::rendered-outputs])]
+               ::resolved-cv ::export-msg ::latex-wasm
+               ::preview-latex/latex-editor-state
+               ::preview-latex/latex-auto-state])
+        outputs (preview-latex/with-effective-tex
+                  @(rf/subscribe [::rendered-outputs]) ed)]
     [layout/split-view {:ratio :1-2 :left-class "print:hidden"
                         :right-class (str "print:!w-full print:!h-auto "
                                           "print:!overflow-visible")}
-     [:div {:class "p-4 space-y-4 print:hidden"}
-      [preview-style/style-customizer-panel style-cfg]
-      (when outputs
-        [:<>
-         [export-buttons-panel outputs export-msg]
-         [pdf-engine-panel canonical style-cfg outputs latex-state]])]
+     [preview-sidebar canonical style-cfg outputs export-msg latex-state auto]
      [preview-pane canonical style-cfg outputs mode tab latex-state]]))

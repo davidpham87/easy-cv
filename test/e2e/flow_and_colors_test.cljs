@@ -18,7 +18,7 @@
 
 (defn- goto! [^js page url hash-path wait-sel]
   (p-steps #(.goto page (str url hash-path) #js {:waitUntil "domcontentloaded"})
-           #(.waitFor (.locator page wait-sel) #js {:timeout 8000})))
+           #(.waitFor (.first (.locator page wait-sel)) #js {:timeout 8000})))
 
 (defn- token-info! [^js page tok]
   (.evaluate page

@@ -58,12 +58,21 @@
        :else node))
    x))
 
-(defn- parse-yaml-str
-  "Parse YAML string into plain Clojure maps with keyword keys."
+(defn parse-yaml-data
+  "Parse YAML string into raw Clojure map/vector structure with string keys."
   [text]
   (let [raw #?(:clj (yaml/parse-string text :keywords false)
                :cljs (js->clj (js-yaml/load text)))]
-    (keywordize-keys-deep raw)))
+    (walk/postwalk #(cond
+                      (map? %) (into {} %)
+                      (seq? %) (vec %)
+                      :else %)
+                   raw)))
+
+(defn- parse-yaml-str
+  "Parse YAML string into plain Clojure maps with keyword keys."
+  [text]
+  (keywordize-keys-deep (parse-yaml-data text)))
 
 (def ^:private kw-fields
   #{:item/type :history/type :document/type :org/type

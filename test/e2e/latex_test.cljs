@@ -135,3 +135,85 @@
                  lw/CompileOutcome
                  (lw/summarize-result
                   {:success ok? :pdf-bytes bytes :log log}))))
+
+(defn- setup-studio-page!
+  "Opens Preview LaTeX Studio and checks inline help + config toggle effect."
+  [^js page url res]
+  (let [help-el (.locator page "[data-testid='latex-help-section-rule']")
+        rule-chk (.locator page "[data-testid='latex-cfg-section-rule']")
+        rsp-in (.locator page "[data-testid='latex-cfg-rule-space-pt']")
+        ed-ta (.locator page "[data-testid='latex-code-editor-textarea']")
+        open-sel "[data-testid='open-latex-studio-btn']"]
+    (-> (.goto page (str url "#/preview") #js {:waitUntil "domcontentloaded"})
+        (.then #(.click (.locator page open-sel)))
+        (.then #(.waitFor help-el #js {:timeout 10000}))
+        (.then #(.textContent help-el))
+        (.then (fn [h] (swap! res assoc :help h) (.uncheck rule-chk)))
+        (.then #(.fill rsp-in "10"))
+        (.then #(.waitForTimeout page 150))
+        (.then #(.inputValue ed-ta))
+        (.then (fn [tex] (swap! res assoc :cfg-tex tex) tex)))))
+
+(defn- verify-autocompile-fires!
+  "Edits .tex to verify 5s auto-compile buffers and builds PDF."
+  [^js page res]
+  (let [ed-ta (.locator page "[data-testid='latex-code-editor-textarea']")
+        st (.locator page "[data-testid='latex-autocompile-status']")
+        edited (str "% e2e-studio-edit\n" (:cfg-tex @res))]
+    (swap! res assoc :edited edited)
+    (-> (.fill ed-ta edited)
+        (.then #(.textContent st))
+        (.then (fn [b]
+                 (swap! res assoc :buf-badge b)
+                 (support/wait-for-pdf-status! page 90000)))
+        (.then #(support/read-pdf-blob-info page))
+        (.then (fn [^js pdf]
+                 (swap! res assoc :pdf-head (.-head pdf)
+                        :pdf-bytes (.-bytes pdf)))))))
+
+(defn- verify-remove-autocompile!
+  "Clicks Remove Auto-Compile and ensures subsequent edits do not buffer."
+  [^js page res]
+  (let [ed-ta (.locator page "[data-testid='latex-code-editor-textarea']")
+        st (.locator page "[data-testid='latex-autocompile-status']")
+        rm-btn (.locator page "[data-testid='toggle-latex-autocompile-btn']")
+        st-q "[data-testid='latex-autocompile-status']"]
+    (-> (.click rm-btn)
+        (.then #(.waitForFunction
+                 page
+                 (fn [[q s]] (= s (some-> (.querySelector js/document q)
+                                          .-textContent)))
+                 #js [st-q "Auto-compile: Removed"] #js {:timeout 5000}))
+        (.then #(.textContent st))
+        (.then (fn [rm-txt]
+                 (swap! res assoc :rm-badge rm-txt)
+                 (.fill ed-ta (str "% after-remove\n" (:edited @res)))))
+        (.then #(.waitForTimeout page 100))
+        (.then #(.textContent st))
+        (.then (fn [after-txt] (swap! res assoc :after-badge after-txt))))))
+
+(defn- assert-studio-results!
+  [r errs]
+  (is (str/includes? (str (:help r)) "\\cvrule"))
+  (is (str/includes? (:cfg-tex r) "\\newcommand{\\cvrule}[1]{}"))
+  (is (str/includes? (:cfg-tex r) "\\nobreak\\vspace{10pt}"))
+  (is (str/includes? (str (:buf-badge r)) "Buffered (5s)"))
+  (is (= "%PDF-" (:pdf-head r)))
+  (is (> (or (:pdf-bytes r) 0) 1000))
+  (is (= "Auto-compile: Removed" (:rm-badge r)))
+  (is (= "Auto-compile: Removed" (:after-badge r)))
+  (is (empty? errs)))
+
+(deftest latex-studio-config-editor-and-autocompile-e2e-test
+  (testing "LaTeX Config help, code editor, 5s auto-compile loop, and removal"
+    (async done
+           (let [res (atom {})]
+             (-> (support/with-app-page
+                   (fn [^js page url errors]
+                     (-> (setup-studio-page! page url res)
+                         (.then #(verify-autocompile-fires! page res))
+                         (.then #(verify-remove-autocompile! page res))
+                         (.then (fn [_]
+                                  (assert-studio-results! @res @errors))))))
+                 (.catch (fn [err] (is (nil? err))))
+                 (.finally done))))))

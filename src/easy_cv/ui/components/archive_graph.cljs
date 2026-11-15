@@ -234,18 +234,6 @@
        [empty-graph-box]
        [graph-svg graph selected-id on-select on-hover])]))
 
-(defn- line-count
-  [text]
-  (max 1 (count (str/split (or text "") #"\n" -1))))
-
-(defn- line-gutter
-  [text]
-  [:div {:class (str "select-none text-right pr-2.5 pl-2 py-2.5 font-mono "
-                     "text-xs leading-6 border-r shrink-0 "
-                     t/bg-card " " t/text-muted " " t/md-outline-variant)}
-   (for [n (range 1 (inc (line-count text)))]
-     ^{:key n} [:div n])])
-
 (defn- inspector-diagnostics-bar
   [diagnostics]
   (when (seq diagnostics)
@@ -255,17 +243,13 @@
        ^{:key idx} [:div (:diag/message d)])]))
 
 (defn- inspector-code-window
-  "Render syntax-colored line-numbered code editor and diagnostics."
+  "Render expandable syntax-colored line-numbered code editor & diagnostics."
   [fmt text diagnostics on-draft-change]
-  [:div {:class (str "rounded-xl border overflow-hidden "
-                     t/bg-page " " t/md-outline-variant)
-         :data-testid "inspector-editor-window"}
-   [:div {:class "flex max-h-64 overflow-auto"}
-    [line-gutter text]
-    [code-colors/highlighted-textarea
-     {:format fmt :value text :on-change on-draft-change
-      :testid "inspector-code-editor" :pad-cls "p-2.5"
-      :min-h-cls "min-h-40" :bg-cls t/bg-page}]]
+  [:div {:class "space-y-1" :data-testid "inspector-editor-window"}
+   [code-colors/code-editor-box
+    {:format fmt :value text :on-change on-draft-change
+     :testid "inspector-code-editor" :expanded? true
+     :pad-cls "p-2.5" :min-h-cls "min-h-40" :bg-cls t/bg-page}]
    [inspector-diagnostics-bar diagnostics]])
 
 (defn- status-text-and-cls
@@ -305,11 +289,12 @@
       s-lbl]]))
 
 (defn- inspector-header-actions
-  "Render [EDN | JSON] format toggle and Copy button."
+  "Render [EDN | JSON | YAML] format toggle and Copy button."
   [fmt entity text copied? on-format-change on-copy]
   [:div {:class "flex items-center gap-1.5"}
    [layout-btn :edn fmt "EDN" "inspector-fmt-edn" on-format-change]
    [layout-btn :json fmt "JSON" "inspector-fmt-json" on-format-change]
+   [layout-btn :yaml fmt "YAML" "inspector-fmt-yaml" on-format-change]
    [common/button {:variant :tonal :size :xs :disabled (nil? entity)
                    :data-testid "inspector-copy-btn"
                    :on-click #(when (and entity on-copy) (on-copy text))}

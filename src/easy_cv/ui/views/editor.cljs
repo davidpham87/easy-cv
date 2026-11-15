@@ -7,6 +7,7 @@
             [easy-cv.core.render :as render]
             [easy-cv.core.solver :as solver]
             [easy-cv.fx.datascript :as fx-ds]
+            [easy-cv.ui.components.code-colors :as code-colors]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.components.editor :as editor-comp]
             [easy-cv.ui.components.layout :as layout]
@@ -275,7 +276,10 @@
     (when import-msg
       [common/badge {} import-msg])]
    (if errors
-     [common/pre-block {:content (pr-str errors)}]
+     [code-colors/code-editor-box
+      {:format :edn :value (pr-str errors) :read-only? true
+       :testid "editor-errors-viewer" :expanded? true
+       :min-h-cls "min-h-20"}]
      [:p {:class (cls "text-xs" t/text-muted)}
       "No Malli validation errors."])])
 

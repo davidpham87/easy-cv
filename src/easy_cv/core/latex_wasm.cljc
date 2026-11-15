@@ -141,3 +141,22 @@
     (cond-> {:success ok? :exit-code code :log log-str}
       (some? pdf-bytes) (assoc :pdf-bytes (int pdf-bytes))
       (some? err-str) (assoc :error err-str))))
+
+(def default-autocompile-ms
+  "Debounce buffer (5 seconds) before auto-compiling changed LaTeX input."
+  5000)
+
+(defn effective-latex-source
+  "Resolve active .tex: manual editor override when active, else generated."
+  [generated-tex custom-tex manual-override?]
+  (if (and manual-override? (string? custom-tex))
+    custom-tex
+    (str (or generated-tex ""))))
+
+(defn autocompile-due?
+  "Return true iff auto-compile is enabled, idle, and tex changed."
+  [{:keys [enabled? tex last-compiled-tex status]}]
+  (boolean (and enabled?
+                (not= :compiling status)
+                (not (str/blank? tex))
+                (not= tex last-compiled-tex))))

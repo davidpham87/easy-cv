@@ -170,3 +170,35 @@
                   (and (false? (:success out))
                        (m/validate lw/CompileOutcome out)
                        (not (str/blank? (:error out)))))))
+
+(deftest autocompile-buffer-and-override-test
+  (testing "5s default buffer, manual editor override, and due? gating"
+    (is (= 5000 lw/default-autocompile-ms))
+    (is (= "gen" (lw/effective-latex-source "gen" "custom" false)))
+    (is (= "custom" (lw/effective-latex-source "gen" "custom" true)))
+    (is (lw/autocompile-due?
+         {:enabled? true :tex "\\documentclass{article}"
+          :last-compiled-tex nil :status :ready}))
+    (is (not (lw/autocompile-due?
+              {:enabled? false :tex "a" :last-compiled-tex "b" :status :idle})))
+    (is (not (lw/autocompile-due?
+              {:enabled? true :tex "same" :last-compiled-tex "same"
+               :status :ready})))
+    (is (not (lw/autocompile-due?
+              {:enabled? true :tex "a" :last-compiled-tex "b"
+               :status :compiling})))))
+
+(defspec autocompile-due-invariant-pbt 50
+  (prop/for-all [enabled? gen/boolean
+                 same? gen/boolean
+                 busy? gen/boolean
+                 tex (gen/elements
+                      ["" "   " "\\begin{document}x\\end{document}"])]
+                (let [last-tex (if same? tex "prev")
+                      status (if busy? :compiling :ready)
+                      due? (lw/autocompile-due?
+                            {:enabled? enabled? :tex tex
+                             :last-compiled-tex last-tex :status status})]
+                  (= due? (boolean (and enabled? (not busy?)
+                                        (not (str/blank? tex))
+                                        (not same?)))))))

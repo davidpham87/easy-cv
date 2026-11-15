@@ -16,6 +16,50 @@
    {:tpl/key :jake-ats
     :tpl/label "Compact ATS (Jake)"}])
 
+(def default-latex-config
+  "Default user-editable LaTeX preamble component settings."
+  {:section-rule? true
+   :rule-space-pt 6
+   :section-space-pt 7
+   :entry-gap-pt 4
+   :margin-mm nil
+   :font-size :auto
+   :column-mode :auto
+   :custom-preamble ""})
+
+(def latex-config-specs
+  "Configurable LaTeX CV parameters with UI metadata and inline help."
+  [{:cfg/key :section-rule? :cfg/kind :boolean :cfg/label "Rule Below Section"
+    :cfg/help (str "Toggle the horizontal \\hrule drawn below each \\cvsection"
+                   " heading (and header rule) via the \\cvrule macro.")}
+   {:cfg/key :rule-space-pt :cfg/kind :number :cfg/min 0 :cfg/max 24
+    :cfg/label "Space Below Rule (pt)"
+    :cfg/help (str "Vertical gap (\\vspace{...pt}) inserted directly beneath"
+                   " the section rule before entries begin.")}
+   {:cfg/key :section-space-pt :cfg/kind :number :cfg/min 0 :cfg/max 24
+    :cfg/label "Space Above Section (pt)"
+    :cfg/help "Vertical space added above each \\cvsection heading."}
+   {:cfg/key :entry-gap-pt :cfg/kind :number :cfg/min 0 :cfg/max 18
+    :cfg/label "Entry Spacing (pt)"
+    :cfg/help "Vertical gap after each \\cventry or \\cvproject block."}
+   {:cfg/key :margin-mm :cfg/kind :opt-number :cfg/min 6 :cfg/max 30
+    :cfg/label "Page Margin (mm)"
+    :cfg/help (str "Override geometry page margins in millimeters (leave"
+                   " blank to keep the active template default).")}
+   {:cfg/key :font-size :cfg/kind :select :cfg/label "Font Size"
+    :cfg/options [[:auto "Template Default"] ["9pt" "9 pt"] ["10pt" "10 pt"]
+                  ["10.5pt" "10.5 pt"] ["11pt" "11 pt"] ["12pt" "12 pt"]]
+    :cfg/help "Overrides the base \\documentclass[...]{article} point size."}
+   {:cfg/key :column-mode :cfg/kind :select :cfg/label "Column Layout"
+    :cfg/options [[:auto "Template Default"] [:two-col "Two Columns"]
+                  [:single-col "Single Column"]]
+    :cfg/help (str "Override cvmaincol/cvsidecol split vs full-width"
+                   " single-column flow without changing document body.")}
+   {:cfg/key :custom-preamble :cfg/kind :textarea
+    :cfg/label "Custom Preamble Macros (.tex)"
+    :cfg/help (str "Appended before \\begin{document}; use \\renewcommand"
+                   "{\\cvsection}[1]{...} or \\definecolor to customize.")}])
+
 (def ^:private section-titles
   {:work "Professional Experience"
    :education "Education"
@@ -67,73 +111,98 @@
     (str "\\newenvironment{cvbody}{}{}\\newenvironment{cvmaincol}{}{}"
          "\\newenvironment{cvsidecol}{}{}\\newcommand{\\cvcolbreak}{}\n")))
 
+(defn- clamp-num
+  [v lo hi fallback]
+  (if (number? v) (max lo (min hi v)) fallback))
+
+(defn resolve-latex-config
+  "Merge default, CV style, and opts :latex-config with safe numeric bounds."
+  [canonical opts]
+  (let [raw (merge default-latex-config
+                   (get-in canonical [:cv/style :latex-config])
+                   (:latex-config opts))]
+    (-> raw
+        (update :section-rule? #(if (nil? %) true (boolean %)))
+        (update :rule-space-pt #(clamp-num % 0 24 6))
+        (update :section-space-pt #(clamp-num % 0 24 7))
+        (update :entry-gap-pt #(clamp-num % 0 18 4))
+        (update :margin-mm #(when (number? %) (clamp-num % 6 30 %)))
+        (update :custom-preamble #(str (or % ""))))))
+
+(defn- sec-tail
+  [rule-cmd rule-sp]
+  (str "\\par\\nobreak\\vspace{2pt}\\cvrule{" rule-cmd "}"
+       "\\nobreak\\vspace{" rule-sp "pt}}\n"))
+
 (defn- classic-macros
-  []
+  [{:keys [section-space-pt rule-space-pt entry-gap-pt]}]
   (str "\\newcommand{\\cvheader}[3]{\\begin{center}"
        "{\\LARGE\\textbf{#1}}\\cvif{#2}{\\\\\\small #2}\\end{center}\\par"
-       "\\cvif{#3}{#3\\par\\vspace{4pt}}}\n"
-       "\\newcommand{\\cvsection}[1]{\\section*{#1}}\n"
+       "\\cvif{#3}{\\cvsection{Profile}\\noindent #3\\par\\vspace{4pt}}}\n"
+       "\\newcommand{\\cvsection}[1]{\\par\\vspace{" section-space-pt "pt}"
+       "\\noindent{\\large\\bfseries\\color{cvink}#1}"
+       (sec-tail "{\\color{cvaccent}\\hrule height 0.4pt}" rule-space-pt)
        "\\newcommand{\\cventry}[4]{\\par\\noindent\\textbf{#1}"
        "\\cvif{#2}{ --- #2}\\cvif{#3}{\\hfill #3}"
-       "\\cvif{#4}{\\\\#4}\\par\\vspace{3pt}}\n"))
+       "\\cvif{#4}{\\\\#4}\\par\\vspace{" entry-gap-pt "pt}}\n"))
 
 (defn- editorial-macros
-  []
+  [{:keys [section-space-pt rule-space-pt entry-gap-pt]}]
   (str "\\newcommand{\\cvheader}[3]{\\noindent"
        "{\\LARGE\\textbf{\\color{cvink}#1}}"
-       "\\cvif{#2}{\\\\\\small #2}\\par\\vspace{3pt}{\\color{black}\\hrule}"
-       "\\vspace{5pt}"
+       "\\cvif{#2}{\\\\\\small #2}\\par\\vspace{3pt}"
+       "\\cvrule{{\\color{black}\\hrule}}\\vspace{5pt}"
        "\\cvif{#3}{\\cvsection{Profile}\\noindent #3\\par\\vspace{4pt}}}\n"
-       "\\newcommand{\\cvsection}[1]{\\vspace{6pt}"
-       "{\\color{cvaccent}\\large\\bfseries #1}\\par\\vspace{1.5pt}"
-       "{\\color{black}\\hrule height 0.5pt}\\vspace{4pt}}\n"
+       "\\newcommand{\\cvsection}[1]{\\par\\vspace{" section-space-pt "pt}"
+       "\\noindent{\\color{cvaccent}\\large\\bfseries #1}"
+       (sec-tail "{\\color{black}\\hrule height 0.5pt}" rule-space-pt)
        "\\newcommand{\\cventry}[4]{\\par\\noindent\\textbf{\\color{cvlink}#1}"
        "\\cvifempty{#2}{\\cvif{#3}{\\hfill\\textbf{#3}}}"
        "\\cvif{#2}{\\par\\noindent\\textit{#2}"
        "\\cvif{#3}{\\hfill\\textbf{#3}}}"
-       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{3pt}}\n"))
+       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{" entry-gap-pt "pt}}\n"))
 
 (defn- banking-macros
-  []
+  [{:keys [section-space-pt rule-space-pt entry-gap-pt]}]
   (str "\\newcommand{\\cvheader}[3]{\\noindent"
        "{\\LARGE\\textbf{\\color{cvaccent}#1}}"
        "\\cvif{#2}{\\\\\\small\\color{cvink!80} #2}\\par\\vspace{4pt}"
        "\\cvif{#3}{\\cvsection{Profile}\\noindent #3\\par\\vspace{4pt}}}\n"
-       "\\newcommand{\\cvsection}[1]{\\vspace{7pt}"
-       "{\\color{cvaccent}\\large\\bfseries\\MakeUppercase{#1}}\\par"
-       "\\vspace{1.5pt}{\\color{cvaccent}\\hrule height 0.8pt}\\vspace{4pt}}\n"
+       "\\newcommand{\\cvsection}[1]{\\par\\vspace{" section-space-pt "pt}"
+       "\\noindent{\\color{cvaccent}\\large\\bfseries\\MakeUppercase{#1}}"
+       (sec-tail "{\\color{cvaccent}\\hrule height 0.8pt}" rule-space-pt)
        "\\newcommand{\\cventry}[4]{\\par\\noindent\\textbf{#1}"
        "\\cvif{#3}{\\hfill\\textbf{\\color{cvaccent}#3}}"
        "\\cvif{#2}{\\par\\noindent\\textit{#2}}"
-       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{3pt}}\n"))
+       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{" entry-gap-pt "pt}}\n"))
 
 (defn- awesome-macros
-  []
+  [{:keys [section-space-pt rule-space-pt entry-gap-pt]}]
   (str "\\newcommand{\\cvheader}[3]{\\begin{center}"
        "{\\LARGE\\textbf{\\color{cvink}#1}}"
        "\\cvif{#2}{\\\\\\small\\color{cvaccent} #2}\\end{center}"
        "\\cvif{#3}{\\cvsection{Profile}\\noindent #3\\par\\vspace{4pt}}}\n"
-       "\\newcommand{\\cvsection}[1]{\\vspace{7pt}"
+       "\\newcommand{\\cvsection}[1]{\\par\\vspace{" section-space-pt "pt}"
        "\\noindent\\textcolor{cvaccent}{\\rule[-1.5pt]{3pt}{11pt}}"
-       "\\hspace{6pt}{\\large\\bfseries #1}\\par\\vspace{1.5pt}"
-       "{\\color{cvink!25}\\hrule height 0.5pt}\\vspace{4pt}}\n"
+       "\\hspace{6pt}{\\large\\bfseries #1}"
+       (sec-tail "{\\color{cvink!25}\\hrule height 0.5pt}" rule-space-pt)
        "\\newcommand{\\cventry}[4]{\\par\\noindent\\textbf{\\color{cvink}#1}"
        "\\cvif{#3}{\\hfill\\textcolor{cvink!75}{#3}}"
        "\\cvif{#2}{\\par\\noindent\\textit{#2}}"
-       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{3pt}}\n"))
+       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{" entry-gap-pt "pt}}\n"))
 
 (defn- ats-macros
-  []
+  [{:keys [section-space-pt rule-space-pt entry-gap-pt]}]
   (str "\\newcommand{\\cvheader}[3]{\\begin{center}"
        "{\\LARGE\\textbf{#1}}\\cvif{#2}{\\\\\\small #2}\\end{center}"
        "\\cvif{#3}{\\cvsection{Profile}\\noindent #3\\par\\vspace{3pt}}}\n"
-       "\\newcommand{\\cvsection}[1]{\\vspace{5pt}"
-       "{\\bfseries\\large\\MakeUppercase{#1}}\\par\\vspace{1pt}"
-       "{\\color{black}\\hrule height 0.4pt}\\vspace{3pt}}\n"
+       "\\newcommand{\\cvsection}[1]{\\par\\vspace{" section-space-pt "pt}"
+       "\\noindent{\\bfseries\\large\\MakeUppercase{#1}}"
+       (sec-tail "{\\color{black}\\hrule height 0.4pt}" rule-space-pt)
        "\\newcommand{\\cventry}[4]{\\par\\noindent\\textbf{#1}"
        "\\cvif{#3}{\\hfill #3}"
        "\\cvif{#2}{\\par\\noindent\\textit{#2}}"
-       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{2pt}}\n"))
+       "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{" entry-gap-pt "pt}}\n"))
 
 (def ^:private template-configs
   {:classic-academic {:margin "margin=18mm" :pt "11pt" :default-accent "1E3A8A"
@@ -153,11 +222,12 @@
               :sans? false :two-col? false}})
 
 (defn- preamble-packages
-  [engine-pkgs margin {:keys [accent link ink]}]
+  [engine-pkgs margin section-rule? {:keys [accent link ink]}]
   (str engine-pkgs
        "\\usepackage[" margin "]{geometry}\n"
        "\\usepackage{xcolor}\n\\usepackage{amssymb}\n"
        "\\usepackage{hyperref}\n"
+       "\\setlength{\\parindent}{0pt}\n"
        "\\definecolor{cvaccent}{HTML}{" accent "}\n"
        "\\definecolor{cvlink}{HTML}{" link "}\n"
        "\\definecolor{cvink}{HTML}{" ink "}\n"
@@ -165,22 +235,39 @@
        "\\newcommand{\\cvif}[2]{\\if\\relax\\detokenize{#1}\\relax"
        "\\else#2\\fi}\n"
        "\\newcommand{\\cvifempty}[2]{\\if\\relax\\detokenize{#1}\\relax"
-       "#2\\fi}\n"))
+       "#2\\fi}\n"
+       "\\newcommand{\\cvrule}[1]{" (when section-rule? "#1") "}\n"))
+
+(defn- resolve-two-col
+  [cfg {:keys [column-mode]}]
+  (case column-mode
+    :two-col true
+    :single-col false
+    (:two-col? cfg)))
+
+(defn- resolve-doc-geom
+  [cfg {:keys [font-size margin-mm custom-preamble]}]
+  {:pt (if (and (string? font-size) (re-matches #"[0-9.]+pt" font-size))
+         font-size (:pt cfg))
+   :margin (if margin-mm (str "margin=" margin-mm "mm") (:margin cfg))
+   :extra (str/trim (or custom-preamble ""))})
 
 (defn build-theme-preamble
   "Generate CSS-like LaTeX preamble redefining layout and styling macros."
   [{:keys [template-key canonical engine-pkgs opts]}]
   (let [cfg (get template-configs template-key
                  (:classic-academic template-configs))
-        cols (resolve-colors canonical opts (:default-accent cfg))]
-    (str "\\documentclass[" (:pt cfg) ",a4paper]{article}\n"
-         (preamble-packages engine-pkgs (:margin cfg) cols)
-         ((:macros-fn cfg))
+        lcfg (resolve-latex-config canonical opts)
+        cols (resolve-colors canonical opts (:default-accent cfg))
+        {:keys [pt margin extra]} (resolve-doc-geom cfg lcfg)]
+    (str "\\documentclass[" pt ",a4paper]{article}\n"
+         (preamble-packages engine-pkgs margin (:section-rule? lcfg) cols)
+         ((:macros-fn cfg) lcfg)
          (shared-cv-macros (:hl cfg))
-         (column-env-macros (:two-col? cfg))
+         (column-env-macros (resolve-two-col cfg lcfg))
+         (when-not (str/blank? extra) (str extra "\n"))
          "\\pagestyle{empty}\n\\begin{document}\n"
-         (when (:sans? cfg) "\\sffamily\n")
-         "\\color{cvink}\n\n")))
+         (when (:sans? cfg) "\\sffamily\n") "\\color{cvink}\n\n")))
 
 (defn- sec-title
   [id]

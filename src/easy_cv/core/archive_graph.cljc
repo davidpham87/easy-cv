@@ -7,6 +7,7 @@
             [clojure.set :as set]
             [clojure.string :as str]
             [easy-cv.core.archive-graph-layout :as layout]
+            [easy-cv.core.io :as io]
             [malli.core :as m]))
 
 (def graph-width
@@ -86,17 +87,17 @@
    [:graph/layout {:optional true} :keyword]])
 
 (def InspectedFormats
-  "Malli schema for pretty-printed EDN and JSON inspection strings."
-  [:map
-   [:edn :string]
-   [:json :string]])
+  "Malli schema for pretty-printed EDN, JSON, and YAML inspection strings."
+  [:map [:edn :string] [:json :string] [:yaml {:optional true} :string]])
 
 (defn fact-kind
   "Infer primary display category keyword for any archive entity map."
   [fact]
   (cond
     (:cv/id fact) :cv/config
-    (:person/email fact) :person
+    (or (= :person (:item/type fact))
+        (:person/email fact)
+        (:person/name fact)) :person
     (:org/name fact) :org
     (:history/type fact) (:history/type fact)
     (:project/name fact) :project
@@ -431,33 +432,32 @@
          :else (json/write-str v)))))
 
 (defn inspect-entity->formats
-  "Return {:edn ... :json ...} pretty-printed strings for an entity map."
+  "Return {:edn :json :yaml} pretty-printed strings for an entity map."
   [entity]
   (let [clean (if (map? entity) (dissoc entity :db/id) entity)
         edn-str (str/trim (with-out-str (pp/pprint clean)))
         norm (json-normalize clean)
         json-str #?(:clj (clj-pretty-json norm 0)
                     :cljs (js/JSON.stringify (clj->js norm) nil 2))]
-    {:edn edn-str
-     :json json-str}))
+    {:edn edn-str :json json-str
+     :yaml (str/trim (io/export-output :yaml norm))}))
 
 (defn entity-id-str
   "Return canonical string identifier for an archive entity or nil."
   [e]
-  (or (some-> (:item/uuid e) str)
-      (some-> (:cv/id e) str)))
+  (or (some-> (:item/uuid e) str) (some-> (:cv/id e) str)))
 
 (defn- read-draft-raw
   [fmt text old-entity]
-  (if (= :json fmt)
-    (let [raw #?(:clj (json/read-str text)
-                 :cljs (js->clj (js/JSON.parse text)))]
-      (when-not (map? raw)
-        (throw (ex-info "JSON root must be an object." {})))
+  (if (#{:json :yaml} fmt)
+    (let [raw (if (= :json fmt)
+                #?(:clj (json/read-str text)
+                   :cljs (js->clj (js/JSON.parse text)))
+                (io/parse-yaml-data text))]
+      (when-not (map? raw) (throw (ex-info "Draft root must be an object." {})))
       (layout/restore-json-map raw (dissoc old-entity :db/id)))
     (let [raw (edn/read-string text)]
-      (when-not (map? raw)
-        (throw (ex-info "EDN root must be a map." {})))
+      (when-not (map? raw) (throw (ex-info "EDN root must be a map." {})))
       raw)))
 
 (defn parse-entity-draft

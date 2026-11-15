@@ -2,7 +2,8 @@
   "Syntax-colored code editor overlay preserving native textarea semantics."
   (:require [clojure.string :as str]
             [easy-cv.core.syntax-highlight :as sh]
-            [easy-cv.ui.theme :as t]))
+            [easy-cv.ui.theme :as t]
+            [reagent.core :as r]))
 
 (def token-color-vars
   "Map from syntax token type keywords to theme-driven CSS color vars."
@@ -77,3 +78,48 @@
     [:div {:class (cls "relative grid flex-1 min-w-0" (or bg-cls t/bg-input))}
      [highlight-pre-text fmt value pad mh]
      [:textarea (textarea-attrs (assoc props :pad-cls pad :min-h-cls mh))]]))
+
+(defn line-count
+  "Return total lines (>= 1) in source text."
+  [text]
+  (max 1 (count (str/split (or text "") #"\n" -1))))
+
+(defn line-gutter
+  "Render aligned monospace line numbers matching p-3 / leading-6."
+  [text pad-cls]
+  [:div {:class (cls "select-none text-right pr-2.5 pl-2 font-mono text-xs"
+                     "leading-6 border-r shrink-0" (or pad-cls "py-3")
+                     t/bg-sidebar t/text-muted t/md-outline-variant)}
+   (for [n (range 1 (inc (line-count text)))]
+     ^{:key n} [:div n])])
+
+(defn- box-header
+  [fmt lines expanded? on-toggle]
+  [:div {:class (cls "flex items-center justify-between px-2.5 py-1 border-b"
+                     "text-[11px] font-mono"
+                     t/bg-toolbar t/text-muted t/border-subtle)}
+   [:span (str (str/upper-case (name (or fmt :edn))) " · " lines " lines")]
+   [:button {:type "button" :data-testid "code-editor-expand-btn"
+             :class "underline cursor-pointer hover:opacity-80"
+             :on-click on-toggle}
+    (if expanded? "Compact" "Expand All")]])
+
+(defn code-editor-box
+  "Line-numbered, syntax-colored code editor wrapper for editable or view code."
+  [{:keys [format value on-change read-only? testid expanded?
+           max-h-cls min-h-cls pad-cls bg-cls]}]
+  (r/with-let [exp? (r/atom (if (some? expanded?) (boolean expanded?) true))]
+    (let [lines (line-count value)
+          scroll-cls (when-not @exp?
+                       (str (or max-h-cls "max-h-80") " overflow-auto"))
+          pad (or pad-cls "p-3")]
+      [:div {:class (cls "rounded-xl border overflow-hidden"
+                         (or bg-cls t/bg-input) t/md-outline-variant)}
+       [box-header format lines @exp? #(swap! exp? not)]
+       [:div {:class (cls "flex" scroll-cls)}
+        [line-gutter value (if (= pad "p-2.5") "py-2.5" "py-3")]
+        [highlighted-textarea
+         {:format format :value value :on-change on-change
+          :read-only? read-only? :testid testid
+          :pad-cls pad :min-h-cls (or min-h-cls "min-h-32")
+          :bg-cls (or bg-cls t/bg-input)}]]])))

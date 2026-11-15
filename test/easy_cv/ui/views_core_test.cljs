@@ -1,6 +1,7 @@
 (ns easy-cv.ui.views-core-test
   "Re-frame slice isolation, solver workflow, and cv-blocks render tests."
   (:require [clojure.edn :as edn]
+            [clojure.set :as set]
             [clojure.test :refer [deftest is testing]]
             [clojure.test.check.clojure-test :refer [defspec]]
             [clojure.test.check.generators :as gen]
@@ -17,6 +18,7 @@
             [easy-cv.ui.views.archive :as archive]
             [easy-cv.ui.views.solver :as solver]
             [easy-cv.ui.views.solver-editor :as solver-ed]
+            [easy-cv.ui.views.solver-targets :as solver-targets]
             [malli.core :as m]
             [re-frame.core :as rf]
             [re-frame.db :as rf-db]))
@@ -398,3 +400,57 @@
           (= disp? (:output/display? hl-flipped))
           (= (not (second (first hls)))
              (:output/display? (first (:history/highlights hl-flipped))))))))
+
+(defn- two-person-tx
+  "Build sample two-person tx vector from entity UUID map."
+  [{:keys [pa pb sa sb pr-a pr-b w-a w-b]} st]
+  [{:item/uuid pa :item/type :person :person/name "Alice"}
+   {:item/uuid pb :item/type :person :person/name "Bob"}
+   {:item/uuid sa :skill/name "Clojure"}
+   {:item/uuid sb :skill/name "Rust"}
+   {:item/uuid pr-a :project/name "AliceProj" :project/skills [[:item/uuid sa]]}
+   {:item/uuid pr-b :project/name "BobProj" :project/skills [[:item/uuid sb]]}
+   {:item/uuid w-a :history/type :work :history/title "AliceWork"}
+   {:item/uuid w-b :history/type :work :history/title "BobWork"}
+   {:item/uuid (random-uuid) :cv/id :alice-cv :cv/title "Alice CV"
+    :cv/person [:item/uuid pa] :cv/include #{w-a pr-a}
+    :cv/section-order [:work :projects :skills] :cv/style st}
+   {:item/uuid (random-uuid) :cv/id :bob-cv :cv/title "Bob CV"
+    :cv/person [:item/uuid pb] :cv/include #{w-b pr-b}
+    :cv/section-order [:work :projects :skills] :cv/style st}])
+
+(defn- two-person-db
+  "Create DataScript db with two independent Persons and owned children."
+  []
+  (let [ids {:pa (random-uuid) :pb (random-uuid) :sa (random-uuid)
+             :sb (random-uuid) :pr-a (random-uuid) :pr-b (random-uuid)
+             :w-a (random-uuid) :w-b (random-uuid)}
+        st {:theme :modern-minimal :layout :single-column
+            :font {:heading "A" :body "B" :mono "C"}}]
+    (assoc ids :conn (d/create-conn schema/ds-schema)
+           :tx (two-person-tx ids st))))
+
+(defn- assert-node-formats!
+  "Verify format-node and parse-node round-trip EDN, JSON, and YAML."
+  [node]
+  (doseq [fmt [:edn :json :yaml]]
+    (let [parsed (solver-ed/parse-node fmt (solver-ed/format-node node fmt)
+                                       node)]
+      (is (:ok? parsed) (str "Failed fmt " fmt))
+      (is (= "AliceWork" (get-in parsed [:data :history/title]))))))
+
+(deftest solver-multiformat-editor-and-root-filter-test
+  (testing "Node editor supports EDN/JSON/YAML & filters children by Person"
+    (let [{:keys [pa pb sa pr-a w-a conn tx]} (two-person-db)]
+      (d/transact! conn tx)
+      (let [ds @conn
+            cand (db/all-facts ds)
+            opts (solver-targets/root-node-options ds)
+            kids #(set (map :item/uuid (solver-targets/children-for-root-node
+                                        ds cand (str %))))]
+        (assert-node-formats! (solver-ed/pull-node-with-children ds nil w-a))
+        (is (= [:person :person] (map :node/kind (take 2 opts))))
+        (is (= #{w-a pr-a sa} (kids pa)))
+        (is (empty? (set/intersection (kids pa) (kids pb))))
+        (is (= (count cand)
+               (count (solver-targets/children-for-root-node ds cand nil))))))))

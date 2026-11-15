@@ -30,17 +30,12 @@
   {:name "" :email "" :location "" :cv-title "" :summary ""})
 
 (def ^:private default-slice
-  {:active-cv-id nil
-   :selected-person-id nil
-   :new-cv-title ""
-   :new-person-open? false
-   :person-draft empty-person-draft
-   :show-preview? false
-   :active-type :all
-   :max-visible-nodes 12
+  {:active-cv-id nil :selected-person-id nil :selected-root-id nil
+   :new-cv-title "" :new-person-open? false
+   :person-draft empty-person-draft :show-preview? false
+   :active-type :all :max-visible-nodes 12
    :node-editor solver-ed/default-editor
-   :override-draft {:override/uuid nil
-                    :override/field :history/title
+   :override-draft {:override/uuid nil :override/field :history/title
                     :override/text ""}})
 
 (defn item-label
@@ -82,14 +77,14 @@
   (update-in db [:solver :node-editor] merge m))
 
 (defn- update-editor-edn
-  "Transform parsed node EDN map via f and refresh editor text."
+  "Transform parsed node map via f and refresh editor text in current format."
   [db f]
-  (let [res (solver-ed/parse-node-edn
-             (get-in db [:solver :node-editor :text] ""))]
+  (let [{:keys [format text]} (get-in db [:solver :node-editor])
+        fmt (or format :edn)
+        res (solver-ed/parse-node fmt (or text "") nil)]
     (if (:ok? res)
-      (update-ed db {:text (solver-ed/pretty-edn (f (:data res)))
-                     :diagnostics []
-                     :status nil})
+      (update-ed db {:text (solver-ed/format-node (f (:data res)) fmt)
+                     :diagnostics [] :status nil})
       (update-ed db {:diagnostics (:diagnostics res)}))))
 
 (defn- resolve-active-cv
@@ -123,6 +118,8 @@
 (doseq [[ev-k field xform]
         [[::select-cv :active-cv-id identity]
          [::select-person :selected-person-id identity]
+         [::select-root-node :selected-root-id
+          #(when-not (str/blank? (str %)) (str %))]
          [::set-new-cv-title :new-cv-title identity]
          [::set-active-type :active-type keyword]
          [::set-max-visible-nodes :max-visible-nodes #(max 1 (long %))]
@@ -152,11 +149,28 @@
               :override/field (or field :history/title)
               :override/text (or text "")})))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::set-node-editor-text
- (fn [app-db [_ text]]
-   (let [diags (:diagnostics (solver-ed/parse-node-edn text))]
-     (update-ed app-db {:text text :diagnostics diags :status nil}))))
+ [(rf/inject-cofx ::ds-db)]
+ (fn [{:keys [db ds-db]} [_ text]]
+   (let [{:keys [uuid format]} (get-in db [:solver :node-editor])
+         raw (solver-ed/pull-raw-node ds-db uuid)
+         diags (:diagnostics (solver-ed/parse-node (or format :edn) text raw))]
+     {:db (update-ed db {:text text :diagnostics diags :status nil})})))
+
+(rf/reg-event-fx
+ ::set-node-editor-format
+ [(rf/inject-cofx ::ds-db)]
+ (fn [{:keys [db ds-db]} [_ new-fmt]]
+   (let [{:keys [uuid format text]} (get-in db [:solver :node-editor])
+         old-fmt (or format :edn)
+         nf (keyword new-fmt)
+         raw (solver-ed/pull-raw-node ds-db uuid)
+         res (solver-ed/parse-node old-fmt text raw)
+         src (if (:ok? res) (:data res) raw)]
+     {:db (update-ed db (cond-> {:format nf}
+                          src (assoc :text (solver-ed/format-node src nf)
+                                     :diagnostics [] :status nil)))})))
 
 (rf/reg-event-db
  ::toggle-node-display
@@ -245,19 +259,19 @@
  [(rf/inject-cofx ::ds-db)]
  (fn [{:keys [db ds-db]} [_ uid]]
    (let [cfg (resolve-active-cv db ds-db)
+         fmt (get-in db [:solver :node-editor :format] :edn)
          node (solver-ed/pull-node-with-children ds-db cfg uid)]
      {:db (assoc-in db [:solver :node-editor]
-                    {:open? true
-                     :uuid uid
-                     :text (if node (solver-ed/pretty-edn node) "")
-                     :diagnostics []
-                     :status nil})})))
+                    {:open? true :uuid uid :format fmt
+                     :text (solver-ed/format-node node fmt)
+                     :diagnostics [] :status nil})})))
 
 (defn- save-node-fx
   "Handle ::save-node-override (:override) or ::save-node-archive (:archive)."
   [{:keys [db ds-db]} mode]
-  (let [{:keys [uuid text]} (get-in db [:solver :node-editor])
-        res (solver-ed/parse-node-edn text)]
+  (let [{:keys [uuid format text]} (get-in db [:solver :node-editor])
+        res (solver-ed/parse-node (or format :edn) text
+                                  (solver-ed/pull-raw-node ds-db uuid))]
     (cond
       (not (:ok? res)) {:db (update-ed db {:diagnostics (:diagnostics res)})}
       (= mode :override)
@@ -283,6 +297,7 @@
 (doseq [[sub-k k default]
         [[::new-cv-title :new-cv-title ""]
          [::show-preview? :show-preview? false]
+         [::selected-root-id :selected-root-id nil]
          [::active-type :active-type :all]
          [::max-visible-nodes :max-visible-nodes 12]
          [::node-editor :node-editor solver-ed/default-editor]
@@ -312,9 +327,14 @@
                   (:cv/id (first cfgs))))))
 (rf/reg-sub ::active-config :<- [::configs] :<- [::active-cv-id]
             (fn [[cfgs cv-id] _] (first (filter #(= cv-id (:cv/id %)) cfgs))))
+(rf/reg-sub ::root-node-options :<- [:easy-cv.fx.datascript/db]
+            (fn [ds-db _] (solver-targets/root-node-options ds-db)))
 (rf/reg-sub ::candidate-items :<- [:easy-cv.fx.datascript/db]
-            (fn [ds-db _]
-              (filterv cv-targets/candidate-item? (db/all-facts ds-db))))
+            :<- [::selected-root-id]
+            (fn [[ds-db root-id] _]
+              (let [cands (filterv cv-targets/candidate-item?
+                                   (db/all-facts ds-db))]
+                (solver-targets/children-for-root-node ds-db cands root-id))))
 (rf/reg-sub ::solved-cv :<- [:easy-cv.fx.datascript/db] :<- [::active-cv-id]
             (fn [[ds-db cv-id] _]
               (when (and ds-db cv-id (db/find-cv-config ds-db cv-id))
@@ -326,22 +346,22 @@
                                :section/count (count (:section/items %)))
                     (:cv/sections solved))))
 
-(defn- with-val [p v] (assoc p (keyword "value") v))
-(defn- select-opt [v lbl] [:option (with-val {:key v} v) lbl])
 (defn- btn [props lbl evt]
   [common/button (assoc props :size :xs :on-click #(rf/dispatch evt)) lbl])
 
 (defn- target-selector-props
   [configs cfg]
-  {:configs configs
-   :active-id (:cv/id cfg)
+  {:configs configs :active-id (:cv/id cfg)
    :persons @(rf/subscribe [::persons])
    :selected-person-id @(rf/subscribe [::selected-person-id])
+   :root-nodes @(rf/subscribe [::root-node-options])
+   :selected-root-id @(rf/subscribe [::selected-root-id])
    :new-cv-title @(rf/subscribe [::new-cv-title])
    :new-person-open? @(rf/subscribe [::new-person-open?])
    :person-draft @(rf/subscribe [::person-draft])
    :on-select-cv #(rf/dispatch [::select-cv %])
    :on-select-person #(rf/dispatch [::select-person %])
+   :on-select-root #(rf/dispatch [::select-root-node %])
    :on-title-event [::set-new-cv-title]
    :on-create-target #(rf/dispatch [::create-cv-target])
    :on-create-default #(rf/dispatch [::create-default-config])
@@ -349,35 +369,6 @@
    :on-draft-event (fn [k] [::set-person-draft k])
    :on-create-person-cv #(rf/dispatch [::create-person-and-cv])
    :on-create-person-only #(rf/dispatch [::create-person-only])})
-
-(defn- type-nav-bar
-  "Render semantic kind filter pills with item counts."
-  [items active-type]
-  [:div {:data-testid "solver-type-nav" :class "flex flex-wrap gap-1.5 mb-2"}
-   (for [{:keys [kind label count]} (type-counts items)]
-     ^{:key (name kind)}
-     [btn {:data-testid (str "solver-type-pill-" (name kind))
-           :variant (if (= kind active-type) :primary :default)}
-      (str label " (" count ")") [::set-active-type kind]])])
-
-(defn- bounds-controls
-  "Render count banner, max-visible-nodes select, and Show More (+12) button."
-  [vis-cnt filt-cnt max-n]
-  (let [opts (distinct (sort (conj [12 24 48] max-n)))
-        on-max #(rf/dispatch [::set-max-visible-nodes
-                              (js/parseInt (.. % -target -value) 10)])]
-    [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-3"}
-     [:span {:data-testid "solver-count-banner"
-             :class (str "text-xs font-medium " t/text-muted)}
-      (str "Showing " vis-cnt " of " filt-cnt)]
-     [:div {:class "flex items-center gap-2"}
-      [common/select (with-val {:class "text-xs py-1 px-2"
-                                :data-testid "solver-max-nodes-select"
-                                :on-change on-max} (str max-n))
-       (for [n opts] (select-opt (str n) (str n " max")))]
-      [btn {:data-testid "solver-show-more-btn"
-            :disabled (>= vis-cnt filt-cnt)}
-       "Show More (+12)" [::show-more-nodes]]]]))
 
 (defn- fact-toggle-row
   "Render a single candidate fact with include/exclude/reset/edit actions."
@@ -403,6 +394,18 @@
          [common/th {:col-span 3} (str label " (" (count items) ")")]]
         (for [it items] (fact-toggle-row cfg it))))
 
+(defn- fact-table
+  [cfg groups]
+  [common/table-container {}
+   [common/table {}
+    [common/thead {}
+     [common/tr {} [common/th {} "Fact"]
+      [common/th {} "State"] [common/th {} "Actions"]]]
+    [common/tbody {}
+     (if (empty? groups)
+       [common/tr {} [common/td {:col-span 3} "No matching facts."]]
+       (mapcat #(group-rows cfg %) groups))]]])
+
 (defn- fact-inclusion-card
   "Render grouped and bounded candidate facts table."
   [cfg items]
@@ -412,17 +415,12 @@
         (visible-fact-slice items active-type max-n)]
     [common/card {:class "mb-4"}
      [common/section-header "Fact Include / Exclude"]
-     [type-nav-bar items active-type]
-     [bounds-controls visible-count filtered-count max-n]
-     [common/table-container {}
-      [common/table {}
-       [common/thead {}
-        [common/tr {} [common/th {} "Fact"]
-         [common/th {} "State"] [common/th {} "Actions"]]]
-       [common/tbody {}
-        (if (empty? groups)
-          [common/tr {} [common/td {:col-span 3} "No matching facts."]]
-          (mapcat #(group-rows cfg %) groups))]]]]))
+     [solver-targets/type-nav-bar (type-counts items) active-type
+      #(rf/dispatch [::set-active-type %])]
+     [solver-targets/bounds-controls visible-count filtered-count max-n
+      #(rf/dispatch [::set-max-visible-nodes %])
+      #(rf/dispatch [::show-more-nodes])]
+     [fact-table cfg groups]]))
 
 (defn- section-order-card
   "Render section order controls and solved item counts per section."
@@ -457,7 +455,8 @@
         [cv-blocks/cv-preview solved]])]))
 
 (def ^:private editor-callbacks
-  {:on-change #(rf/dispatch [::set-node-editor-text %])
+  {:on-format-change #(rf/dispatch [::set-node-editor-format %])
+   :on-change #(rf/dispatch [::set-node-editor-text %])
    :on-toggle-item #(rf/dispatch [::toggle-node-display])
    :on-toggle-hl #(rf/dispatch [::toggle-highlight-display %])
    :on-close #(rf/dispatch [::close-node-editor])

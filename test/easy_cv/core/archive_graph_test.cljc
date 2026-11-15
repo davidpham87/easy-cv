@@ -339,21 +339,25 @@
 
 (defn- roundtrip-raw-ok?
   [ent]
-  (let [{:keys [edn json]} (ag/inspect-entity->formats ent)
+  (let [{:keys [edn json yaml]} (ag/inspect-entity->formats ent)
         r-edn (ag/parse-and-validate-entity :edn edn ent)
-        r-json (ag/parse-and-validate-entity :json json ent)]
-    (and (:ok? r-edn) (:ok? r-json)
+        r-json (ag/parse-and-validate-entity :json json ent)
+        r-yaml (ag/parse-and-validate-entity :yaml yaml ent)]
+    (and (:ok? r-edn) (:ok? r-json) (:ok? r-yaml)
          (= (dissoc ent :db/id) (:entity r-edn))
-         (= (dissoc ent :db/id) (:entity r-json)))))
+         (= (dissoc ent :db/id) (:entity r-json))
+         (= (dissoc ent :db/id) (:entity r-yaml)))))
 
 (defn- roundtrip-pulled-ok?
   [ent]
-  (let [{:keys [edn json]} (ag/inspect-entity->formats ent)
+  (let [{:keys [edn json yaml]} (ag/inspect-entity->formats ent)
         r-edn (ag/parse-and-validate-entity :edn edn ent)
-        r-json (ag/parse-and-validate-entity :json json ent)]
-    (and (:ok? r-edn) (:ok? r-json)
+        r-json (ag/parse-and-validate-entity :json json ent)
+        r-yaml (ag/parse-and-validate-entity :yaml yaml ent)]
+    (and (:ok? r-edn) (:ok? r-json) (:ok? r-yaml)
          (empty? (ag/build-entity-update-tx ent (:entity r-edn)))
-         (empty? (ag/build-entity-update-tx ent (:entity r-json))))))
+         (empty? (ag/build-entity-update-tx ent (:entity r-json)))
+         (empty? (ag/build-entity-update-tx ent (:entity r-yaml))))))
 
 (defn- assert-highlights-edit!
   [store work]
