@@ -3,6 +3,7 @@
   (:require #?(:clj [babashka.json :as json])
             #?(:clj [clojure.pprint :as pp]
                :cljs [cljs.pprint :as pp])
+            [clojure.edn :as edn]
             [clojure.set :as set]
             [clojure.string :as str]
             [easy-cv.core.archive-graph-layout :as layout]
@@ -439,3 +440,61 @@
                     :cljs (js/JSON.stringify (clj->js norm) nil 2))]
     {:edn edn-str
      :json json-str}))
+
+(defn entity-id-str
+  "Return canonical string identifier for an archive entity or nil."
+  [e]
+  (or (some-> (:item/uuid e) str)
+      (some-> (:cv/id e) str)))
+
+(defn- read-draft-raw
+  [fmt text old-entity]
+  (if (= :json fmt)
+    (let [raw #?(:clj (json/read-str text)
+                 :cljs (js->clj (js/JSON.parse text)))]
+      (when-not (map? raw)
+        (throw (ex-info "JSON root must be an object." {})))
+      (layout/restore-json-map raw (dissoc old-entity :db/id)))
+    (let [raw (edn/read-string text)]
+      (when-not (map? raw)
+        (throw (ex-info "EDN root must be a map." {})))
+      raw)))
+
+(defn parse-entity-draft
+  "Parse EDN or JSON draft text and restore identity/types from old-entity."
+  [fmt text old-entity]
+  (try
+    (let [parsed (read-draft-raw fmt (str text) old-entity)
+          restored (layout/restore-identity parsed old-entity)]
+      {:ok? true :entity restored :errors []})
+    #?(:clj (catch Exception e
+              {:ok? false
+               :errors [{:diag/severity :error
+                         :diag/message (or (ex-message e) "Parse error")}]})
+       :cljs (catch :default e
+               {:ok? false
+                :errors [{:diag/severity :error
+                          :diag/message (or (.-message e) "Parse error")}]}))))
+
+(defn validate-entity
+  "Validate entity map against Malli schema and ref constraints."
+  [entity]
+  (layout/validate-entity-with-kind (fact-kind entity) entity))
+
+(defn parse-and-validate-entity
+  "Parse EDN/JSON text and validate resulting entity map."
+  [fmt text old-entity]
+  (let [res (parse-entity-draft fmt text old-entity)]
+    (if (:ok? res)
+      (validate-entity (:entity res))
+      res)))
+
+(defn build-entity-update-tx
+  "Generate DataScript retract+assert tx datoms updating old->new entity."
+  [old-entity new-entity]
+  (layout/build-entity-update-tx old-entity new-entity))
+
+(defn build-retract-tx
+  "Generate DataScript retractEntity tx cleaning up entity and refs."
+  ([target] (layout/build-retract-tx target nil))
+  ([target cv-configs] (layout/build-retract-tx target cv-configs)))

@@ -36,8 +36,19 @@
 (defn- entity-id-str
   "Return canonical string identifier matching archive-graph node ids."
   [e]
-  (or (some-> (:item/uuid e) str)
-      (some-> (:cv/id e) str)))
+  (ag/entity-id-str e))
+
+(defn- find-entity-by-id
+  [ds-db id-str]
+  (when (and ds-db id-str)
+    (first (filter #(= id-str (ag/entity-id-str %))
+                   (concat (db/all-facts ds-db)
+                           (db/list-cv-configs ds-db))))))
+
+(defn- entity-draft
+  [entity fmt]
+  (when entity
+    (get (ag/inspect-entity->formats entity) (or fmt :edn) "")))
 
 (defn- matches-filter?
   "True when fact satisfies type-k, tag-q, and text-q filters."
@@ -74,62 +85,61 @@
       (assoc base :history/type :work :history/title title
              :history/start-date "2024-01" :history/description detail))))
 
-(defn- facts->sql-rows
-  [facts ts]
-  (mapv (fn [f] {:uuid (str (:item/uuid f)) :entity_type (name (fact-kind f))
-                 :attrs_transit (pr-str f) :updated_at ts
-                 :archived (if (:item/archived? f) 1 0)})
-        (remove :cv/id facts)))
+(defn- fact-sql-row [f ts]
+  {:uuid (str (:item/uuid f)) :entity_type (name (fact-kind f))
+   :attrs_transit (pr-str f) :updated_at ts
+   :archived (if (:item/archived? f) 1 0)})
 
-(defn- configs->sql-rows
-  [configs ts]
-  (mapv (fn [c] {:uuid (str (:item/uuid c))
-                 :title (or (:cv/title c) (str (:cv/id c)))
-                 :config_transit (pr-str c) :updated_at ts})
-        configs))
+(defn- cfg-sql-row [c ts]
+  {:uuid (str (:item/uuid c)) :title (or (:cv/title c) (str (:cv/id c)))
+   :config_transit (pr-str c) :updated_at ts})
 
-(defn- snapshots->sql-rows
-  [snapshots ts]
-  (mapv (fn [s]
-          (-> {:parent_id (some-> (:snapshot/parent s) str)
-               :label (or (:snapshot/label s) "")
-               :schema_version (or (:snapshot/schema-version s) 1)
-               :db_transit (pr-str (:snapshot/db s))
-               :created_at (or (:snapshot/created-at s) ts)}
-              (assoc (keyword "id") (str (:snapshot/id s)))))
-        snapshots))
+(defn- snap-sql-row [s ts]
+  (assoc {:parent_id (some-> (:snapshot/parent s) str)
+          :label (or (:snapshot/label s) "")
+          :schema_version (or (:snapshot/schema-version s) 1)
+          :db_transit (pr-str (:snapshot/db s))
+          :created_at (or (:snapshot/created-at s) ts)}
+         (keyword "id") (str (:snapshot/id s))))
 
 (defn build-sql-export-payload
   "Build and validate SQL tables JSON export map via honeysql/db->sql-export."
   [ds-db snapshots ts exported-at]
-  (let [facts (db/all-facts ds-db)
-        configs (db/list-cv-configs ds-db)
+  (let [facts (remove :cv/id (db/all-facts ds-db))
+        cfgs (db/list-cv-configs ds-db)
         qfn (fn [[sql-str]]
               (cond (str/includes? sql-str "FROM facts")
-                    (facts->sql-rows facts ts)
+                    (mapv #(fact-sql-row % ts) facts)
                     (str/includes? sql-str "FROM cv_configs")
-                    (configs->sql-rows configs ts)
+                    (mapv #(cfg-sql-row % ts) cfgs)
                     (str/includes? sql-str "FROM snapshots")
-                    (snapshots->sql-rows snapshots ts)
+                    (mapv #(snap-sql-row % ts) snapshots)
                     :else []))]
     (honeysql/db->sql-export qfn exported-at)))
 
 (rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
 
-(rf/reg-fx
- ::copy-clipboard!
- (fn [text]
-   (when (and (exists? js/navigator) (.-clipboard js/navigator))
-     (.writeText (.-clipboard js/navigator) (str text)))))
+(rf/reg-fx ::copy-clipboard!
+           (fn [text]
+             (when (and (exists? js/navigator) (.-clipboard js/navigator))
+               (.writeText (.-clipboard js/navigator) (str text)))))
 
 (def ^:private default-slice
   {:filter-type :all :filter-tag "" :search-text ""
    :sort-by :label :sort-dir :asc
    :selected-id nil :hovered-id nil :graph-layout :clustered
    :inspector-format :edn :inspector-copied? false
+   :inspector-draft nil :inspector-diagnostics [] :inspector-status nil
    :selected-tier :junior :snapshot-label "" :snapshots []
    :quick-fact {:fact/kind :skill :fact/title ""
                 :fact/detail "" :fact/tags-text ""}})
+
+(defn- clear-inspector-state
+  [db]
+  (-> db (assoc-in [:archive :inspector-copied?] false)
+      (assoc-in [:archive :inspector-draft] nil)
+      (assoc-in [:archive :inspector-diagnostics] [])
+      (assoc-in [:archive :inspector-status] nil)))
 
 (rf/reg-event-db ::init
                  (fn [db _] (update db :archive #(merge default-slice %))))
@@ -145,99 +155,166 @@
   (rf/reg-event-db ev-k
                    (fn [db [_ v]] (assoc-in db [:archive field] (xform v)))))
 
-(rf/reg-event-db
- ::set-sort-by
- (fn [db [_ col]]
-   (let [cur (get-in db [:archive :sort-by] :label)]
-     (if (= cur col)
-       (update-in db [:archive :sort-dir] #(if (= :desc %) :asc :desc))
-       (-> db (assoc-in [:archive :sort-by] col)
-           (assoc-in [:archive :sort-dir] :asc))))))
+(rf/reg-event-db ::set-sort-by
+                 (fn [db [_ col]]
+                   (let [cur (get-in db [:archive :sort-by] :label)]
+                     (if (= cur col)
+                       (update-in db [:archive :sort-dir]
+                                  #(if (= :desc %) :asc :desc))
+                       (-> db (assoc-in [:archive :sort-by] col)
+                           (assoc-in [:archive :sort-dir] :asc))))))
+(rf/reg-event-db ::toggle-sort-dir
+                 (fn [db _]
+                   (update-in db [:archive :sort-dir]
+                              #(if (= :desc %) :asc :desc))))
 
-(rf/reg-event-db
- ::toggle-sort-dir
- (fn [db _]
-   (update-in db [:archive :sort-dir] #(if (= :desc %) :asc :desc))))
+(defn- select-node-db
+  [db ds-db nid]
+  (let [id-str (some-> nid str)
+        fmt (get-in db [:archive :inspector-format] :edn)
+        ent (find-entity-by-id ds-db id-str)]
+    (-> (clear-inspector-state db)
+        (assoc-in [:archive :selected-id] id-str)
+        (assoc-in [:archive :inspector-draft] (entity-draft ent fmt)))))
 
-(rf/reg-event-db
- ::select-node
- (fn [db [_ nid]]
-   (-> db (assoc-in [:archive :selected-id] (some-> nid str))
-       (assoc-in [:archive :inspector-copied?] false))))
+(defn- switch-format-db
+  [db ds-db fmt]
+  (let [nf (keyword fmt)
+        of (get-in db [:archive :inspector-format] :edn)
+        ent (find-entity-by-id ds-db (get-in db [:archive :selected-id]))
+        cur (get-in db [:archive :inspector-draft])
+        res (when (and ent cur) (ag/parse-and-validate-entity of cur ent))
+        tgt (if (:ok? res) (:entity res) ent)]
+    (-> (clear-inspector-state db)
+        (assoc-in [:archive :inspector-format] nf)
+        (assoc-in [:archive :inspector-draft] (entity-draft tgt nf))
+        (assoc-in [:archive :inspector-status]
+                  (when (and (:ok? res) (not= tgt ent)) :dirty)))))
 
-(rf/reg-event-db
- ::reset-selection
- (fn [db _]
-   (-> db (assoc-in [:archive :selected-id] nil)
-       (assoc-in [:archive :inspector-copied?] false))))
+(defn- update-draft-db
+  [db ds-db text]
+  (let [fmt (get-in db [:archive :inspector-format] :edn)
+        ent (find-entity-by-id ds-db (get-in db [:archive :selected-id]))
+        res (when ent (ag/parse-and-validate-entity fmt text ent))]
+    (-> db (assoc-in [:archive :inspector-draft] text)
+        (assoc-in [:archive :inspector-copied?] false)
+        (assoc-in [:archive :inspector-diagnostics] (or (:errors res) []))
+        (assoc-in [:archive :inspector-status]
+                  (when ent (if (:ok? res) :dirty :error))))))
 
-(rf/reg-event-db
- ::set-inspector-format
- (fn [db [_ fmt]]
-   (-> db (assoc-in [:archive :inspector-format] (keyword fmt))
-       (assoc-in [:archive :inspector-copied?] false))))
+(defn- save-inspector-fx
+  [{:keys [db ds-db]} _]
+  (let [fmt (get-in db [:archive :inspector-format] :edn)
+        ent (find-entity-by-id ds-db (get-in db [:archive :selected-id]))
+        draft (or (get-in db [:archive :inspector-draft])
+                  (entity-draft ent fmt))
+        res (when ent (ag/parse-and-validate-entity fmt draft ent))]
+    (if (:ok? res)
+      (let [new-ent (:entity res)
+            tx (ag/build-entity-update-tx ent new-ent)]
+        (cond-> {:db (-> (clear-inspector-state db)
+                         (assoc-in [:archive :inspector-draft]
+                                   (entity-draft new-ent fmt))
+                         (assoc-in [:archive :inspector-status] :saved))}
+          (seq tx) (assoc :ds/transact tx)))
+      {:db (-> db
+               (assoc-in [:archive :inspector-diagnostics]
+                         (or (:errors res) []))
+               (assoc-in [:archive :inspector-status] :error))})))
 
-(rf/reg-event-fx
- ::copy-inspector
- (fn [{:keys [db]} [_ text]]
-   {:db (assoc-in db [:archive :inspector-copied?] true)
-    ::copy-clipboard! text}))
+(defn- remove-entity-fx
+  [{:keys [db ds-db]} [_ id-str]]
+  (let [tid (some-> id-str str)
+        ent (find-entity-by-id ds-db tid)
+        tx (ag/build-retract-tx (or ent tid) (db/list-cv-configs ds-db))
+        sel-id (get-in db [:archive :selected-id])
+        hov-id (get-in db [:archive :hovered-id])
+        db1 (cond-> db
+              (= tid sel-id) (-> (assoc-in [:archive :selected-id] nil)
+                                 clear-inspector-state)
+              (= tid hov-id) (assoc-in [:archive :hovered-id] nil))]
+    (cond-> {:db db1}
+      (seq tx) (assoc :ds/transact tx))))
 
-(rf/reg-event-db
- ::update-quick-fact
- (fn [db [_ f v]] (assoc-in db [:archive :quick-fact f] v)))
+(defn- select-node-fx
+  [{:keys [db ds-db]} [_ nid]]
+  {:db (select-node-db db ds-db nid)})
 
-(rf/reg-event-fx
- ::add-quick-fact
- (fn [{:keys [db]} _]
-   (let [qf (get-in db [:archive :quick-fact])]
-     (if (str/blank? (:fact/title qf))
-       {}
-       {:db (assoc-in db [:archive :quick-fact]
-                      {:fact/kind (:fact/kind qf :skill)
-                       :fact/title "" :fact/detail "" :fact/tags-text ""})
-        :ds/transact [(build-quick-fact qf)]}))))
+(defn- switch-format-fx
+  [{:keys [db ds-db]} [_ fmt]]
+  {:db (switch-format-db db ds-db fmt)})
 
-(rf/reg-event-fx
- ::load-tier-archive
- (fn [{:keys [db]} [_ tier-override]]
-   (let [tier (or tier-override (get-in db [:archive :selected-tier]) :junior)
-         archive (gen/generate-archive tier {:seed (mod (now-ms) 100000)})]
-     {:db (assoc-in db [:archive :selected-tier] tier)
-      :ds/transact (:archive/tx-data archive)})))
+(defn- set-draft-fx
+  [{:keys [db ds-db]} [_ text]]
+  {:db (update-draft-db db ds-db text)})
 
-(rf/reg-event-fx
- ::capture-snapshot
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} _]
-   (let [snaps (get-in db [:archive :snapshots] [])
-         parent (:snapshot/id (last snaps))
-         raw-lbl (get-in db [:archive :snapshot-label])
-         lbl (if (str/blank? raw-lbl)
-               (str "Snapshot #" (inc (count snaps))) raw-lbl)
-         snap (db/capture-snapshot
-               ds-db {:snapshot/parent parent :snapshot/label lbl
-                      :snapshot/created-at (now-ms)})]
-     {:db (-> db (update-in [:archive :snapshots] (fnil conj []) snap)
-              (assoc-in [:archive :snapshot-label] ""))})))
+(defn- reset-inspector-fx
+  [{:keys [db ds-db]} _]
+  {:db (select-node-db db ds-db (get-in db [:archive :selected-id]))})
 
-(rf/reg-event-fx
- ::restore-snapshot
- (fn [{:keys [db]} [_ snap-id]]
-   (let [snaps (get-in db [:archive :snapshots] [])
-         snap (first (filter #(= snap-id (:snapshot/id %)) snaps))]
-     (if snap {:ds/restore-snapshot snap} {}))))
+(doseq [[ev-k handler]
+        [[::select-node select-node-fx]
+         [::set-inspector-format switch-format-fx]
+         [::set-inspector-draft set-draft-fx]
+         [::save-inspector save-inspector-fx]
+         [::reset-inspector reset-inspector-fx]
+         [::remove-entity remove-entity-fx]
+         [::capture-snapshot
+          (fn [{:keys [db ds-db]} _]
+            (let [snaps (get-in db [:archive :snapshots] [])
+                  raw-lbl (get-in db [:archive :snapshot-label])
+                  lbl (if (str/blank? raw-lbl)
+                        (str "Snapshot #" (inc (count snaps))) raw-lbl)
+                  snap (db/capture-snapshot
+                        ds-db {:snapshot/parent (:snapshot/id (last snaps))
+                               :snapshot/label lbl
+                               :snapshot/created-at (now-ms)})]
+              {:db (-> db (update-in [:archive :snapshots] (fnil conj []) snap)
+                       (assoc-in [:archive :snapshot-label] ""))}))]
+         [::export-sql-json
+          (fn [{:keys [db ds-db]} _]
+            (let [snaps (get-in db [:archive :snapshots] [])
+                  pl (build-sql-export-payload ds-db snaps (now-ms) (iso-now))]
+              {:io/download-file
+               {:io/content (js/JSON.stringify (clj->js pl) nil 2)
+                :io/filename "easy-cv-sql-export.json"
+                :io/mime-type "application/json"}}))]]]
+  (rf/reg-event-fx ev-k [(rf/inject-cofx ::ds-db)] handler))
 
-(rf/reg-event-fx
- ::export-sql-json
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} _]
-   (let [snaps (get-in db [:archive :snapshots] [])
-         payload (build-sql-export-payload ds-db snaps (now-ms) (iso-now))
-         json-str (js/JSON.stringify (clj->js payload) nil 2)]
-     {:io/download-file {:io/content json-str
-                         :io/filename "easy-cv-sql-export.json"
-                         :io/mime-type "application/json"}})))
+(rf/reg-event-db ::reset-selection
+                 (fn [db _]
+                   (-> (clear-inspector-state db)
+                       (assoc-in [:archive :selected-id] nil))))
+(rf/reg-event-fx ::copy-inspector
+                 (fn [{:keys [db]} [_ text]]
+                   {:db (assoc-in db [:archive :inspector-copied?] true)
+                    ::copy-clipboard! text}))
+(rf/reg-event-db ::update-quick-fact
+                 (fn [db [_ f v]] (assoc-in db [:archive :quick-fact f] v)))
+(rf/reg-event-fx ::add-quick-fact
+                 (fn [{:keys [db]} _]
+                   (let [qf (get-in db [:archive :quick-fact])]
+                     (if (str/blank? (:fact/title qf))
+                       {}
+                       {:db (assoc-in db [:archive :quick-fact]
+                                      {:fact/kind (:fact/kind qf :skill)
+                                       :fact/title "" :fact/detail ""
+                                       :fact/tags-text ""})
+                        :ds/transact [(build-quick-fact qf)]}))))
+(rf/reg-event-fx ::load-tier-archive
+                 (fn [{:keys [db]} [_ tier-override]]
+                   (let [tier (or tier-override
+                                  (get-in db [:archive :selected-tier]) :junior)
+                         arch (gen/generate-archive
+                               tier {:seed (mod (now-ms) 100000)})]
+                     {:db (assoc-in db [:archive :selected-tier] tier)
+                      :ds/transact (:archive/tx-data arch)})))
+(rf/reg-event-fx ::restore-snapshot
+                 (fn [{:keys [db]} [_ snap-id]]
+                   (let [snaps (get-in db [:archive :snapshots] [])
+                         snap (first (filter #(= snap-id (:snapshot/id %))
+                                             snaps))]
+                     (if snap {:ds/restore-snapshot snap} {}))))
 
 (rf/reg-sub ::slice (fn [app-db _] (:archive app-db)))
 
@@ -252,6 +329,9 @@
          [::graph-layout :graph-layout :clustered]
          [::inspector-format :inspector-format :edn]
          [::inspector-copied? :inspector-copied? false]
+         [::inspector-draft :inspector-draft nil]
+         [::inspector-diagnostics :inspector-diagnostics []]
+         [::inspector-status :inspector-status nil]
          [::selected-tier :selected-tier :junior]
          [::snapshots :snapshots []]
          [::snapshot-label :snapshot-label ""]
@@ -268,25 +348,19 @@
             (fn [facts _] (frequencies (map fact-kind facts))))
 (rf/reg-sub ::tag-facets :<- [::all-facts]
             (fn [facts _] (ag/extract-tag-facets facts)))
-
-(rf/reg-sub ::filtered-facts
-            :<- [::all-facts] :<- [::filter-type]
+(rf/reg-sub ::filtered-facts :<- [::all-facts] :<- [::filter-type]
             :<- [::filter-tag] :<- [::search-text]
             :<- [::sort-by] :<- [::sort-dir]
-            (fn [[facts type-k tag-q text-q sort-k sort-d] _]
-              (-> (filterv #(matches-filter? % type-k tag-q text-q) facts)
-                  (ag/sort-facts sort-k sort-d))))
-
-(rf/reg-sub ::network-graph
-            :<- [::all-facts] :<- [::cv-configs]
+            (fn [[facts tk tq sq sk sd] _]
+              (-> (filterv #(matches-filter? % tk tq sq) facts)
+                  (ag/sort-facts sk sd))))
+(rf/reg-sub ::network-graph :<- [::all-facts] :<- [::cv-configs]
             :<- [::filter-type] :<- [::selected-id] :<- [::graph-layout]
-            (fn [[facts cfgs type-k sel-id layout] _]
+            (fn [[facts cfgs tk sid lay] _]
               (ag/archive->network-graph
-               facts cfgs
-               {:filter-kind type-k :selected-id sel-id :layout layout})))
-
-(rf/reg-sub ::selected-entity
-            :<- [::all-facts] :<- [::cv-configs] :<- [::selected-id]
+               facts cfgs {:filter-kind tk :selected-id sid :layout lay})))
+(rf/reg-sub ::selected-entity :<- [::all-facts] :<- [::cv-configs]
+            :<- [::selected-id]
             (fn [[facts cfgs sel-id] _]
               (when sel-id
                 (first (filter #(= sel-id (entity-id-str %))
@@ -294,11 +368,8 @@
 
 (defn- with-val [props v] (assoc props (keyword "value") v))
 (defn- select-opt [v lbl] [:option (with-val {:key v} v) lbl])
-
-(defn- labeled-input
-  [lbl placeholder v evt]
-  [:div
-   [common/label lbl]
+(defn- labeled-input [lbl placeholder v evt]
+  [:div [common/label lbl]
    [common/input (with-val {:placeholder placeholder :on-change-event evt} v)]])
 
 (defn- filter-type-select
@@ -306,8 +377,7 @@
   [ft]
   (let [on-type #(rf/dispatch [::set-filter-type
                                (keyword (.. % -target -value))])]
-    [:div
-     [common/label "Fact Type"]
+    [:div [common/label "Fact Type"]
      [common/select
       (with-val {:class "w-full text-sm" :on-change on-type} (subs (str ft) 1))
       (for [k fact-type-options]
@@ -318,107 +388,50 @@
   []
   (let [ft @(rf/subscribe [::filter-type])
         ftag @(rf/subscribe [::filter-tag])
-        fq @(rf/subscribe [::search-text])
-        facets @(rf/subscribe [::tag-facets])]
-    [common/card {:class "mb-4"}
+        fq @(rf/subscribe [::search-text])]
+    [common/card {:class (str "mb-4 !shadow-none " t/bg-card)}
      [:div {:class "grid grid-cols-1 md:grid-cols-3 gap-3"}
       [filter-type-select ft]
       [labeled-input "Tag Filter" "clojure, sql..." ftag [::set-filter-tag]]
       [labeled-input "Search" "Search title or summary..." fq
        [::set-search-text]]]
      [archive-graph-ui/tag-facet-chips
-      {:facets facets :active-tag ftag
+      {:facets @(rf/subscribe [::tag-facets]) :active-tag ftag
        :on-select-tag #(rf/dispatch [::set-filter-tag %])}]]))
 
-(defn- quick-kind-select
-  [kind]
-  (let [on-k #(rf/dispatch [::update-quick-fact
-                            :fact/kind (keyword (.. % -target -value))])]
-    [:div
-     [common/label "Kind"]
-     [common/select
-      (with-val {:class "w-full text-sm" :on-change on-k}
-        (name (or kind :skill)))
-      (for [k [:skill :work :education :project :document :hobby]]
-        (select-opt (name k) (name k)))]]))
-
-(defn- quick-add-card
-  "Render inline form for quickly adding a fact to DataScript."
+(defn- inspector-sidebar-card
   []
-  (let [qf @(rf/subscribe [::quick-fact])]
-    [common/card {:class "mb-4"}
-     [common/section-header "Quick Add Fact"]
-     [:div {:class "grid grid-cols-1 md:grid-cols-4 gap-2 items-end"}
-      [quick-kind-select (:fact/kind qf)]
-      [labeled-input "Title / Name" "Clojure, Dev" (:fact/title qf)
-       [::update-quick-fact :fact/title]]
-      [labeled-input "Details / Category" "Category/summary" (:fact/detail qf)
-       [::update-quick-fact :fact/detail]]
-      [:div {:class "flex gap-2 items-end"}
-       [:div {:class "flex-grow"}
-        [labeled-input "Tags" "clojure, sql" (:fact/tags-text qf)
-         [::update-quick-fact :fact/tags-text]]]
-       [common/button {:variant :primary :size :sm
-                       :on-click #(rf/dispatch [::add-quick-fact])} "Add"]]]]))
-
-(defn- tier-loader-card
-  []
-  (let [tier @(rf/subscribe [::selected-tier])
-        on-t #(rf/dispatch [::set-selected-tier
-                            (keyword (.. % -target -value))])]
-    [common/card {}
-     [common/section-header "Seeded Fake Archives"]
-     [:div {:class "flex gap-2 items-center"}
-      [common/select
-       (with-val {:class "flex-grow text-sm" :on-change on-t} (name tier))
-       (for [t gen/tiers] (select-opt (name t) (name t)))]
-      [common/button {:variant :primary :size :sm
-                      :on-click #(rf/dispatch [::load-tier-archive])}
-       "Load Tier"]]]))
-
-(defn- snapshot-row
-  [snap]
-  [:div {:key (str (:snapshot/id snap))
-         :class "flex items-center justify-between py-1 text-xs"}
-   [:span (:snapshot/label snap)]
-   [common/button {:variant :default :size :xs
-                   :on-click #(rf/dispatch [::restore-snapshot
-                                            (:snapshot/id snap)])}
-    "Restore"]])
-
-(defn- snapshots-card
-  []
-  (let [snaps @(rf/subscribe [::snapshots])
-        lbl @(rf/subscribe [::snapshot-label])]
-    [common/card {}
-     [common/section-header "Epochal Snapshots"]
-     [:div {:class "flex gap-2 mb-3"}
-      [common/input (with-val {:placeholder "Snapshot label..."
-                               :on-change-event [::set-snapshot-label]} lbl)]
-      [common/button {:variant :default :size :sm
-                      :on-click #(rf/dispatch [::capture-snapshot])}
-       "Capture"]]
-     (for [snap (reverse snaps)] (snapshot-row snap))]))
-
-(defn- sql-export-card []
-  [common/card {}
-   [common/section-header "SQLite / JSON Export"]
-   [common/button {:variant :primary :size :sm :class "w-full"
-                   :on-click #(rf/dispatch [::export-sql-json])}
-    "Export SQL Tables JSON"]])
+  [archive-graph-ui/inspector-card
+   {:entity @(rf/subscribe [::selected-entity])
+    :format @(rf/subscribe [::inspector-format])
+    :draft @(rf/subscribe [::inspector-draft])
+    :diagnostics @(rf/subscribe [::inspector-diagnostics])
+    :status @(rf/subscribe [::inspector-status])
+    :copied? @(rf/subscribe [::inspector-copied?])
+    :on-format-change #(rf/dispatch [::set-inspector-format %])
+    :on-copy #(rf/dispatch [::copy-inspector %])
+    :on-draft-change #(rf/dispatch [::set-inspector-draft %])
+    :on-save #(rf/dispatch [::save-inspector])
+    :on-reset #(rf/dispatch [::reset-inspector])
+    :on-remove #(rf/dispatch [::remove-entity %])}])
 
 (defn- sidebar-controls
   "Render Live Inspector and archive management sidebar cards."
   []
-  (let [entity @(rf/subscribe [::selected-entity])
-        fmt @(rf/subscribe [::inspector-format])
-        copied? @(rf/subscribe [::inspector-copied?])]
-    [:div {:class "p-4 space-y-4"}
-     [archive-graph-ui/inspector-card
-      {:entity entity :format fmt :copied? copied?
-       :on-format-change #(rf/dispatch [::set-inspector-format %])
-       :on-copy #(rf/dispatch [::copy-inspector %])}]
-     [tier-loader-card] [snapshots-card] [sql-export-card]]))
+  [:div {:class "p-4 space-y-4"}
+   [inspector-sidebar-card]
+   [archive-graph-ui/tier-loader-card
+    {:tier @(rf/subscribe [::selected-tier]) :tiers gen/tiers
+     :on-tier-change #(rf/dispatch [::set-selected-tier %])
+     :on-load #(rf/dispatch [::load-tier-archive])}]
+   [archive-graph-ui/snapshots-card
+    {:snapshots @(rf/subscribe [::snapshots])
+     :label @(rf/subscribe [::snapshot-label])
+     :on-label-event [::set-snapshot-label]
+     :on-capture #(rf/dispatch [::capture-snapshot])
+     :on-restore #(rf/dispatch [::restore-snapshot %])}]
+   [archive-graph-ui/sql-export-card
+    {:on-export #(rf/dispatch [::export-sql-json])}]])
 
 (defn- network-graph-section
   "Subscribe to graph slice and render network-graph-panel."
@@ -443,11 +456,15 @@
      :on-sort-by #(rf/dispatch [::set-sort-by %])
      :on-toggle-dir #(rf/dispatch [::toggle-sort-dir])}]
    [network-graph-section]
-   [quick-add-card]
+   [archive-graph-ui/quick-add-card
+    {:qf @(rf/subscribe [::quick-fact])
+     :on-kind-change #(rf/dispatch [::update-quick-fact :fact/kind %])
+     :on-add #(rf/dispatch [::add-quick-fact])}]
    [archive-graph-ui/facts-table
     {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
      :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])
-     :on-select #(rf/dispatch [::select-node %])}]])
+     :on-select #(rf/dispatch [::select-node %])
+     :on-remove #(rf/dispatch [::remove-entity %])}]])
 
 (defn- main-archive-pane
   "Render header, filters, sort controls, network graph, quick add, table."

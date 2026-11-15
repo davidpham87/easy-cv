@@ -1,5 +1,8 @@
 (ns easy-cv.core.archive-graph-layout
-  "Pure .cljc deterministic coordinate layout for archive network graphs.")
+  "Pure .cljc coordinate layout, draft restoration, validation, and tx diffs."
+  (:require [clojure.set :as set]
+            [clojure.string :as str]
+            [easy-cv.core.schema :as schema]))
 
 (def cluster-anchors
   "Target [x y] cluster centroids per entity kind in 760x380 viewBox."
@@ -165,3 +168,326 @@
     (filterv #(and (contains? vis-ids (:edge/from %))
                    (contains? vis-ids (:edge/to %)))
              edges)))
+
+(def ^:private uuid-re
+  (re-pattern
+   (str "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+        "[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")))
+
+(def ^:private uuid-attrs
+  #{:item/uuid :snapshot/id :snapshot/parent})
+
+(def ^:private kw-attrs
+  #{:item/type :org/type :history/type :document/type :theme :layout})
+
+(def ^:private kw-set-attrs
+  #{:item/tags :tags-any :tags-all :include-types :exclude-types})
+
+(def ^:private uuid-set-attrs
+  #{:cv/include :cv/exclude})
+
+(def ^:private kw-vec-attrs
+  #{:cv/section-order})
+
+(def ^:private single-ref-attrs
+  #{:history/organization :cv/person})
+
+(def ^:private many-ref-attrs
+  #{:project/skills :cv/history :cv/skills :cv/projects
+    :cv/documents :cv/hobbies})
+
+(def ^:private many-card-attrs
+  (set/union many-ref-attrs
+             #{:item/tags :person/links :history/highlights
+               :document/authors}))
+
+(def ^:private all-ref-attrs
+  (set/union single-ref-attrs many-ref-attrs))
+
+(defn try-parse-uuid
+  "Parse UUID from UUID value or canonical string; return nil otherwise."
+  [v]
+  (let [s (when (string? v) (str/trim v))]
+    (cond
+      (uuid? v) v
+      (and s (re-matches uuid-re s))
+      #?(:clj (java.util.UUID/fromString s)
+         :cljs (uuid s))
+      :else nil)))
+
+(defn- kw-key
+  [k]
+  (if (keyword? k) k (keyword (str k))))
+
+(defn- restore-kw-coll
+  [v]
+  (map #(if (string? %) (keyword %) %) v))
+
+(defn- restore-uuid-coll
+  [v]
+  (map #(or (try-parse-uuid %) %) v))
+
+(declare restore-json-map)
+
+(defn- restore-ref-item
+  "Coerce JSON ref entry back into :db/id map, UUID, or lookup-ref."
+  [x]
+  (cond
+    (uuid? x) x
+    (string? x) (or (try-parse-uuid x) x)
+    (map? x) (restore-json-map x nil)
+    (and (vector? x) (= 2 (count x))
+         (#{"item/uuid" :item/uuid} (first x)))
+    [:item/uuid (or (try-parse-uuid (second x)) (second x))]
+    :else x))
+
+(defn- restore-overrides
+  [v]
+  (into {}
+        (map (fn [[ok ov]]
+               [(or (try-parse-uuid ok) (kw-key ok))
+                (if (map? ov) (restore-json-map ov nil) ov)]))
+        v))
+
+(defn- restore-order-map
+  [v]
+  (into {}
+        (map (fn [[ok ov]]
+               [(kw-key ok)
+                (if (sequential? ov) (mapv #(or (try-parse-uuid %) %) ov) ov)]))
+        v))
+
+(defn- restore-by-old
+  "Fallback JSON value coercion guided by old-v type."
+  [v old-v]
+  (cond
+    (and (map? v) (map? old-v)) (restore-json-map v old-v)
+    (map? v) (restore-json-map v nil)
+    (and (keyword? old-v) (string? v)) (keyword v)
+    (and (uuid? old-v) (string? v)) (or (try-parse-uuid v) v)
+    (and (set? old-v) (sequential? v))
+    (set (if (every? keyword? old-v) (restore-kw-coll v) v))
+    :else v))
+
+(defn- restore-json-val
+  "Restore Clojure types (UUID, keyword, set, ref) for key k from JSON."
+  [k v old-v]
+  (cond
+    (nil? v) nil
+    (contains? uuid-attrs k) (or (try-parse-uuid v) v)
+    (and (= :cv/id k) (string? v)) (or (try-parse-uuid v) (keyword v))
+    (and (contains? kw-attrs k) (string? v)) (keyword v)
+    (and (contains? kw-set-attrs k) (sequential? v)) (set (restore-kw-coll v))
+    (and (contains? uuid-set-attrs k) (sequential? v))
+    (set (restore-uuid-coll v))
+    (and (contains? kw-vec-attrs k) (sequential? v)) (vec (restore-kw-coll v))
+    (contains? single-ref-attrs k) (restore-ref-item v)
+    (and (contains? many-ref-attrs k) (sequential? v))
+    (mapv restore-ref-item v)
+    (and (= :cv/overrides k) (map? v)) (restore-overrides v)
+    (and (= :cv/order k) (map? v)) (restore-order-map v)
+    :else (restore-by-old v old-v)))
+
+(defn restore-json-map
+  "Recursively restore keyword keys and Clojure values from parsed JSON map."
+  [m old-m]
+  (reduce-kv (fn [acc k v]
+               (let [kk (kw-key k)]
+                 (assoc acc kk (restore-json-val kk v (get old-m kk)))))
+             {}
+             m))
+
+(defn restore-identity
+  "Ensure :item/uuid and :cv/id are preserved/coerced relative to old-entity."
+  [parsed old-entity]
+  (let [base (dissoc parsed :db/id)
+        uid (or (try-parse-uuid (:item/uuid base))
+                (:item/uuid old-entity))
+        cid (or (:cv/id base) (:cv/id old-entity))]
+    (cond-> base
+      uid (assoc :item/uuid uid)
+      cid (assoc :cv/id cid))))
+
+(defn- valid-ref-val?
+  [v]
+  (or (uuid? v)
+      (int? (:db/id v))
+      (uuid? (:item/uuid v))
+      (and (vector? v) (= :item/uuid (first v)) (uuid? (second v)))
+      (and (map? v) (boolean (or (:org/name v) (:person/name v)
+                                 (:skill/name v))))))
+
+(defn- check-ref-attrs
+  "Return error diagnostic maps for invalid ref attributes on entity."
+  [entity]
+  (concat
+   (for [k single-ref-attrs
+         :let [v (get entity k)]
+         :when (and (some? v) (not (valid-ref-val? v)))]
+     {:diag/severity :error :diag/message (str k ": invalid ref value")})
+   (for [k many-ref-attrs
+         :let [vs (get entity k)]
+         :when (and (some? vs)
+                    (not (and (sequential? vs)
+                              (every? #(or (valid-ref-val? %) (string? %))
+                                      vs))))]
+     {:diag/severity :error :diag/message (str k ": invalid ref list")})))
+
+(def ^:private dummy-uuid
+  (try-parse-uuid "00000000-0000-0000-0000-000000000001"))
+
+(defn- malli-ready-entity
+  "Replace DataScript ref maps/lookup-refs with dummy UUID for Malli check."
+  [entity]
+  (reduce (fn [acc k]
+            (let [v (get acc k)]
+              (cond
+                (nil? v) acc
+                (contains? single-ref-attrs k)
+                (assoc acc k (if (or (uuid? v) (:org/name v) (:person/name v))
+                               v dummy-uuid))
+                (sequential? v)
+                (assoc acc k (mapv #(if (or (uuid? %) (string? %))
+                                      % dummy-uuid)
+                                   v))
+                :else acc)))
+          entity
+          all-ref-attrs))
+
+(defn- schema-for-kind
+  [kind]
+  (case kind
+    :person schema/Person
+    :org schema/Organization
+    (:work :education :volunteer) schema/HistoryItem
+    :skill schema/Skill
+    :project schema/Project
+    :document schema/Document
+    :hobby schema/Hobby
+    :cv/config schema/CVConfig
+    [:map [:item/uuid :uuid]]))
+
+(defn- collect-entity-errors
+  [kind entity]
+  (let [ref-errs (vec (check-ref-attrs entity))
+        m-errs (schema/explain-human (schema-for-kind kind)
+                                     (malli-ready-entity entity))]
+    (into ref-errs
+          (map (fn [[k msgs]]
+                 {:diag/severity :error
+                  :diag/message (str k ": " (pr-str msgs))}))
+          m-errs)))
+
+(defn validate-entity-with-kind
+  "Validate entity map against Malli schema for kind and ref integrity."
+  [kind entity]
+  (cond
+    (not (map? entity))
+    {:ok? false :errors [{:diag/severity :error
+                          :diag/message "Expected a map or JSON object."}]}
+    (not (or (:item/uuid entity) (:cv/id entity)))
+    {:ok? false :errors [{:diag/severity :error
+                          :diag/message "Missing :item/uuid or :cv/id."}]}
+    :else
+    (let [errs (collect-entity-errors kind entity)]
+      (if (seq errs)
+        {:ok? false :errors errs}
+        {:ok? true :entity entity :errors []}))))
+
+(defn entity-lookup-ref
+  "Return DataScript lookup ref for an entity map, or nil."
+  [e]
+  (cond
+    (:item/uuid e) [:item/uuid (:item/uuid e)]
+    (:cv/id e) [:cv/id (:cv/id e)]
+    (:db/id e) (:db/id e)
+    :else nil))
+
+(defn- ref-datom-val
+  "Normalize ref value to DataScript datom value (id or lookup-ref)."
+  [k v]
+  (cond
+    (not (contains? all-ref-attrs k)) v
+    (map? v) (or (:db/id v) (when-let [u (:item/uuid v)] [:item/uuid u]) v)
+    (uuid? v) [:item/uuid v]
+    (and (string? v) (= :project/skills k)) [:skill/name v]
+    :else v))
+
+(defn- many-attr-tx
+  [lref k old-v new-v]
+  (let [norm #(ref-datom-val k %)
+        os (set (map norm (when (coll? old-v) old-v)))
+        ns (set (map norm (when (coll? new-v) new-v)))
+        rems (map (fn [v] [:db/retract lref k v])
+                  (sort-by str (set/difference os ns)))
+        adds (map (fn [v] [:db/add lref k v])
+                  (sort-by str (set/difference ns os)))]
+    (concat rems adds)))
+
+(defn- one-attr-tx
+  [lref k old-v new-v]
+  (let [ov (when (some? old-v) (ref-datom-val k old-v))
+        nv (when (some? new-v) (ref-datom-val k new-v))]
+    (cond
+      (and (some? ov) (nil? nv)) [[:db/retract lref k ov]]
+      (and (some? nv) (not= ov nv)) [[:db/add lref k nv]]
+      :else [])))
+
+(defn build-entity-update-tx
+  "Generate DataScript retract+add tx datoms updating old-entity->new-entity."
+  [old-entity new-entity]
+  (let [lref (or (entity-lookup-ref old-entity)
+                 (entity-lookup-ref new-entity))]
+    (if-not lref
+      []
+      (let [oc (dissoc old-entity :db/id)
+            nc (dissoc new-entity :db/id)
+            id-k (when (vector? lref) (first lref))
+            ks (sort-by str (distinct (concat (keys oc) (keys nc))))]
+        (vec (mapcat (fn [k]
+                       (let [ov (get oc k) nv (get nc k)]
+                         (cond
+                           (and (= k id-k) (= ov nv)) []
+                           (contains? many-card-attrs k)
+                           (many-attr-tx lref k ov nv)
+                           :else (one-attr-tx lref k ov nv))))
+                     ks))))))
+
+(defn retract-target-ref
+  "Resolve entity map, UUID, keyword, or id string to a DataScript ref."
+  [target]
+  (cond
+    (map? target) (entity-lookup-ref target)
+    (uuid? target) [:item/uuid target]
+    (keyword? target) [:cv/id target]
+    (string? target)
+    (let [s (str/trim target)]
+      (when-not (str/blank? s)
+        (if-let [u (try-parse-uuid s)]
+          [:item/uuid u]
+          [:cv/id (keyword (if (str/starts-with? s ":") (subs s 1) s))])))
+    :else nil))
+
+(defn- cfg-clean-tx
+  [cfg uid]
+  (let [lref (entity-lookup-ref cfg)
+        inc-s (:cv/include cfg)
+        exc-s (:cv/exclude cfg)]
+    (when lref
+      (cond-> []
+        (and (set? inc-s) (contains? inc-s uid))
+        (conj [:db/add lref :cv/include (disj inc-s uid)])
+        (and (set? exc-s) (contains? exc-s uid))
+        (conj [:db/add lref :cv/exclude (disj exc-s uid)])))))
+
+(defn build-retract-tx
+  "Build DataScript retractEntity tx cleaning up entity and CVConfig refs."
+  ([target] (build-retract-tx target nil))
+  ([target cv-configs]
+   (if-let [lref (retract-target-ref target)]
+     (let [uid (when (and (vector? lref) (= :item/uuid (first lref)))
+                 (second lref))
+           cleanups (when uid
+                      (mapcat #(cfg-clean-tx % uid) cv-configs))]
+       (into [[:db.fn/retractEntity lref]] cleanups))
+     [])))
