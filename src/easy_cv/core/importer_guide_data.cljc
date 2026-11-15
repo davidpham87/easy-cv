@@ -8,44 +8,49 @@
     :entity/required [":person/name" ":person/email"]
     :entity/optional [":person/phone" ":person/website" ":person/summary"
                       ":person/location" ":person/links" ":item/uuid"
-                      ":item/tags"]
+                      ":item/tags" ":output/display?"]
     :entity/notes "Owner identity; :person/email is unique in DataScript."}
    {:entity/type :org
     :entity/label "Organization"
     :entity/required [":org/name" ":org/type"]
-    :entity/optional [":org/location" ":org/url" ":item/uuid"]
+    :entity/optional [":org/location" ":org/url" ":item/uuid"
+                      ":output/display?"]
     :entity/notes ":org/type is :company, :school, :lab, or :community."}
    {:entity/type :history
     :entity/label "Timeline Entry (Work / Edu / Volunteer)"
     :entity/required [":history/type" ":history/title" ":history/start-date"]
     :entity/optional [":history/subtitle" ":history/organization"
                       ":history/end-date" ":history/description"
-                      ":history/highlights" ":history/location" ":item/tags"]
-    :entity/notes "Dates use ISO YYYY-MM. :history/type is :work/:education."}
+                      ":history/highlights" ":history/location" ":item/tags"
+                      ":output/display?"]
+    :entity/notes
+    (str "Dates use ISO YYYY-MM. :history/highlights holds"
+         " [{:highlight/text ... :output/display? true}].")}
    {:entity/type :skill
     :entity/label "Skill"
     :entity/required [":skill/name"]
     :entity/optional [":skill/category" ":skill/level" ":skill/description"
-                      ":item/tags"]
+                      ":item/tags" ":output/display?"]
     :entity/notes ":skill/name is unique; group with :skill/category."}
    {:entity/type :project
     :entity/label "Project"
     :entity/required [":project/name"]
     :entity/optional [":project/description" ":project/url"
                       ":project/start-date" ":project/end-date"
-                      ":project/skills" ":item/tags"]
+                      ":project/skills" ":item/tags" ":output/display?"]
     :entity/notes ":project/skills accepts skill UUIDs or names."}
    {:entity/type :document
     :entity/label "Document / Publication"
     :entity/required [":document/name" ":document/type"]
     :entity/optional [":document/url" ":document/date" ":document/citekey"
                       ":document/doi" ":document/venue" ":document/authors"
-                      ":document/bibtex" ":document/csl-json"]
+                      ":document/bibtex" ":document/csl-json"
+                      ":output/display?"]
     :entity/notes ":document/type is :publication/:reference/:diploma/:talk."}
    {:entity/type :hobby
     :entity/label "Hobby / Interest"
     :entity/required [":hobby/name"]
-    :entity/optional [":hobby/description" ":item/tags"]
+    :entity/optional [":hobby/description" ":item/tags" ":output/display?"]
     :entity/notes "Optional personal interests section."}
    {:entity/type :cv
     :entity/label "CV Solver Config"
@@ -77,7 +82,11 @@
        " #uuid \"22222222-2222-4222-8222-222222222222\"\n"
        "  :history/start-date \"2022-03\"\n"
        "  :history/end-date nil\n"
-       "  :history/highlights [\"Led distributed parser rewrite\"]}\n"
+       "  :output/display? true\n"
+       "  :history/highlights\n"
+       "  [{:item/uuid #uuid \"33333333-3333-4333-8333-333333333334\"\n"
+       "    :highlight/text \"Led distributed parser rewrite\"\n"
+       "    :output/display? true}]}\n"
        " {:item/uuid #uuid \"44444444-4444-4444-8444-444444444444\"\n"
        "  :item/type :skill\n"
        "  :skill/name \"Clojure\"\n"
@@ -119,8 +128,11 @@
        "  history/title: \"Staff Engineer\"\n"
        "  history/organization: \"22222222-2222-4222-8222-222222222222\"\n"
        "  history/start-date: \"2022-03\"\n"
+       "  output/display?: true\n"
        "  history/highlights:\n"
-       "    - \"Led distributed parser rewrite\"\n"
+       "    - item/uuid: \"33333333-3333-4333-8333-333333333334\"\n"
+       "      highlight/text: \"Led distributed parser rewrite\"\n"
+       "      output/display?: true\n"
        "- item/uuid: \"44444444-4444-4444-8444-444444444444\"\n"
        "  item/type: skill\n"
        "  skill/name: \"Clojure\"\n"
@@ -249,9 +261,10 @@
                           ":cv/id" ":cv/title" ":cv/section-order"
                           ":cv/style"]
     :guide/optional-keys [":item/uuid" ":item/type" ":item/tags"
-                          ":item/archived?" ":history/organization"
-                          ":history/end-date" ":history/highlights"
-                          ":project/skills" ":cv/rules" ":cv/overrides"]
+                          ":item/archived?" ":output/display?"
+                          ":history/organization" ":history/end-date"
+                          ":history/highlights" ":project/skills"
+                          ":cv/rules" ":cv/overrides"]
     :guide/entities core-entities
     :guide/tips ["Use #uuid \"...\" literals so refs link cleanly."
                  "Dates use ISO YYYY-MM (or YYYY / YYYY-MM-DD)."
@@ -268,8 +281,9 @@
                           "skill/name" "project/name" "document/name"
                           "hobby/name" "cv/id"]
     :guide/optional-keys ["item/uuid" "item/type" "item/tags"
-                          "history/organization" "history/end-date"
-                          "history/highlights" "project/skills"]
+                          "output/display?" "history/organization"
+                          "history/end-date" "history/highlights"
+                          "project/skills"]
     :guide/entities core-entities
     :guide/tips ["Quote dates like \"2022-03\" so YAML keeps strings."
                  "Keywords like item/type: work decode automatically."

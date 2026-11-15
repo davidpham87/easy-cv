@@ -1,6 +1,7 @@
 (ns easy-cv.core.schema
   "DataScript fact schema and Malli boundary contracts for Easy CV."
-  (:require [clojure.test.check.generators :as gen]
+  (:require [clojure.string :as str]
+            [clojure.test.check.generators :as gen]
             [malli.core :as m]
             [malli.error :as me]))
 
@@ -14,6 +15,7 @@
    :item/type            {}
    :item/tags            {:db/cardinality :db.cardinality/many}
    :item/archived?       {}
+   :output/display?      {}
 
    :person/email         {:db/unique :db.unique/identity}
    :person/name          {}
@@ -35,8 +37,11 @@
    :history/start-date   {}
    :history/end-date     {}
    :history/description  {}
-   :history/highlights   {:db/cardinality :db.cardinality/many}
+   :history/highlights   {:db/valueType :db.type/ref
+                          :db/isComponent true
+                          :db/cardinality :db.cardinality/many}
    :history/location     {}
+   :highlight/text       {}
 
    :skill/name           {:db/unique :db.unique/identity}
    :skill/category       {}
@@ -129,6 +134,7 @@
    [:item/uuid {:optional true} :uuid]
    [:item/tags {:optional true} TagColl]
    [:item/archived? {:optional true} :boolean]
+   [:output/display? {:optional true} :boolean]
    [:person/name NonEmptyStr]
    [:person/email NonEmptyStr]
    [:person/phone {:optional true} :string]
@@ -141,10 +147,18 @@
   "Malli schema for a company, university, lab, or community."
   [:map
    [:item/uuid {:optional true} :uuid]
+   [:output/display? {:optional true} :boolean]
    [:org/name NonEmptyStr]
    [:org/type [:enum :company :school :lab :community]]
    [:org/location {:optional true} :string]
    [:org/url {:optional true} :string]])
+
+(def HistoryHighlight
+  "Malli schema for a composed highlight entry inside HistoryItem."
+  [:map
+   [:item/uuid {:optional true} :uuid]
+   [:highlight/text NonEmptyStr]
+   [:output/display? {:optional true} :boolean]])
 
 (def HistoryItem
   "Malli schema for work, education, or volunteer timeline entries."
@@ -152,6 +166,7 @@
    [:item/uuid {:optional true} :uuid]
    [:item/tags {:optional true} TagColl]
    [:item/archived? {:optional true} :boolean]
+   [:output/display? {:optional true} :boolean]
    [:history/type [:enum :work :education :volunteer]]
    [:history/title NonEmptyStr]
    [:history/subtitle {:optional true} :string]
@@ -159,7 +174,7 @@
    [:history/start-date DateISO]
    [:history/end-date {:optional true} [:maybe DateISO]]
    [:history/description {:optional true} :string]
-   [:history/highlights {:optional true} [:vector :string]]
+   [:history/highlights {:optional true} [:vector HistoryHighlight]]
    [:history/location {:optional true} :string]])
 
 (def Skill
@@ -168,6 +183,7 @@
    [:item/uuid {:optional true} :uuid]
    [:item/tags {:optional true} TagColl]
    [:item/archived? {:optional true} :boolean]
+   [:output/display? {:optional true} :boolean]
    [:skill/name NonEmptyStr]
    [:skill/category {:optional true} :string]
    [:skill/level {:optional true} :string]
@@ -179,6 +195,7 @@
    [:item/uuid {:optional true} :uuid]
    [:item/tags {:optional true} TagColl]
    [:item/archived? {:optional true} :boolean]
+   [:output/display? {:optional true} :boolean]
    [:project/name NonEmptyStr]
    [:project/description {:optional true} :string]
    [:project/url {:optional true} :string]
@@ -192,6 +209,7 @@
    [:item/uuid {:optional true} :uuid]
    [:item/tags {:optional true} TagColl]
    [:item/archived? {:optional true} :boolean]
+   [:output/display? {:optional true} :boolean]
    [:document/name NonEmptyStr]
    [:document/url {:optional true} :string]
    [:document/type [:enum :publication :reference :diploma :talk]]
@@ -209,6 +227,7 @@
    [:item/uuid {:optional true} :uuid]
    [:item/tags {:optional true} TagColl]
    [:item/archived? {:optional true} :boolean]
+   [:output/display? {:optional true} :boolean]
    [:hobby/name NonEmptyStr]
    [:hobby/description {:optional true} :string]])
 
@@ -217,6 +236,8 @@
   [:map
    [:theme :keyword]
    [:layout :keyword]
+   [:title-order {:optional true}
+    [:enum :institution-first :position-first]]
    [:font [:map
            [:heading NonEmptyStr]
            [:body NonEmptyStr]
@@ -281,3 +302,63 @@
   (if-let [errors (explain-human schema value)]
     {:schema/valid? false :schema/errors errors}
     {:schema/valid? true :schema/value value}))
+
+(defn displayable?
+  "Return true unless :output/display? is explicitly false."
+  [x]
+  (not (false? (:output/display? x))))
+
+(defn normalize-highlight
+  "Normalize a string or map highlight into a HistoryHighlight map."
+  [x]
+  (if (map? x)
+    (let [disp (if (contains? x :output/display?)
+                 (boolean (:output/display? x))
+                 true)]
+      (cond-> (assoc x :output/display? disp)
+        (nil? (:item/uuid x)) (assoc :item/uuid (random-uuid))
+        (nil? (:highlight/text x)) (assoc :highlight/text "")))
+    {:item/uuid (random-uuid)
+     :highlight/text (str x)
+     :output/display? true}))
+
+(defn normalize-highlights
+  "Normalize a collection of string or map highlights into a vector."
+  [hs]
+  (if (or (sequential? hs) (set? hs))
+    (mapv normalize-highlight hs)
+    []))
+
+(defn visible-highlights
+  "Return vector of displayable highlight strings from a HistoryItem."
+  [item]
+  (->> (:history/highlights item)
+       (filter displayable?)
+       (mapv #(or (:highlight/text %) (str %)))
+       (remove str/blank?)
+       vec))
+
+(defn resolve-title-order
+  "Resolve :title-order from CanonicalCV style and optional opts map."
+  [canonical opts]
+  (or (:title-order opts)
+      (get-in opts [:cv/style :title-order])
+      (get-in canonical [:cv/style :title-order])
+      :institution-first))
+
+(defn history-heading
+  "Return {:primary ... :subtitle ...} for a HistoryItem per title-order."
+  [item title-order]
+  (let [org (:history/organization item)
+        org-name (when (and (map? org) (not (str/blank? (:org/name org))))
+                   (:org/name org))
+        pos-title (str (or (:history/title item) ""))
+        loc (or (:history/location item)
+                (when (map? org) (:org/location org)))
+        inst? (and (not= :position-first title-order) org-name)
+        parts (if inst?
+                [pos-title (:history/subtitle item) loc]
+                [org-name (:history/subtitle item) loc])
+        sub (str/join " · " (remove str/blank? parts))]
+    {:primary (if inst? org-name pos-title)
+     :subtitle (when-not (str/blank? sub) sub)}))

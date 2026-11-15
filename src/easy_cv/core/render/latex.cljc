@@ -1,7 +1,8 @@
 (ns easy-cv.core.render.latex
   "Pure .cljc LaTeX (.tex + .bib) CV renderer with full special-char escaping."
   (:require [clojure.string :as str]
-            [easy-cv.core.bibtex :as bibtex]))
+            [easy-cv.core.bibtex :as bibtex]
+            [easy-cv.core.schema :as schema]))
 
 (def ^:private latex-char-escapes
   {\\ "\\textbackslash{}"
@@ -30,16 +31,26 @@
            (when (or start-date (:project/start-date item))
              (str " -- " (if ed (escape-latex ed) "Present")))))))
 
+(defn- render-highlights-tex
+  "Format visible highlights as a nested LaTeX itemize block."
+  [hls]
+  (when (seq hls)
+    (str "\n  \\begin{itemize}\n"
+         (apply str (map #(str "    \\item " (escape-latex %) "\n") hls))
+         "  \\end{itemize}")))
+
 (defn- render-history-tex
   "Format one work/education/volunteer item as a LaTeX \\item."
-  [item]
-  (let [org (get-in item [:history/organization :org/name])
+  [title-order item]
+  (let [{:keys [primary subtitle]} (schema/history-heading item title-order)
         dates (format-dates item)
-        desc (:history/description item)]
-    (str "\\item \\textbf{" (escape-latex (:history/title item)) "}"
-         (when org (str " --- " (escape-latex org)))
+        desc (:history/description item)
+        hls (schema/visible-highlights item)]
+    (str "\\item \\textbf{" (escape-latex primary) "}"
+         (when (seq subtitle) (str " --- " (escape-latex subtitle)))
          (when dates (str " \\hfill " dates))
          (when desc (str "\\\\\n  " (escape-latex desc)))
+         (render-highlights-tex hls)
          "\n")))
 
 (defn- render-project-tex
@@ -85,10 +96,10 @@
   (str "\\item " (escape-latex (pr-str item)) "\n"))
 
 (defn- section-tex-fn
-  "Select LaTeX item formatter by section id."
-  [sec-id]
+  "Select LaTeX item formatter by section id and title-order."
+  [sec-id title-order]
   (case sec-id
-    (:work :education :volunteer) render-history-tex
+    (:work :education :volunteer) #(render-history-tex title-order %)
     :projects render-project-tex
     :skills render-skill-tex
     :documents render-doc-tex
@@ -97,24 +108,27 @@
 
 (defn- render-section-tex
   "Render one CanonicalCV section as a LaTeX \\section* with itemize."
-  [{:section/keys [id items]}]
-  (if (empty? items)
-    ""
-    (let [heading (-> (clojure.core/name id)
-                      (str/replace "-" " ")
-                      str/capitalize)
-          rf (section-tex-fn id)]
-      (str "\\section*{" (escape-latex heading) "}\n"
-           "\\begin{itemize}\n"
-           (apply str (map rf items))
-           "\\end{itemize}\n\n"))))
+  [title-order {:section/keys [id items] :as sec}]
+  (let [visible (filterv schema/displayable? items)]
+    (if (or (not (schema/displayable? sec)) (empty? visible))
+      ""
+      (let [heading (-> (clojure.core/name id)
+                        (str/replace "-" " ")
+                        str/capitalize)
+            rf (section-tex-fn id title-order)]
+        (str "\\section*{" (escape-latex heading) "}\n"
+             "\\begin{itemize}\n"
+             (apply str (map rf visible))
+             "\\end{itemize}\n\n")))))
 
 (defn render-bib
   "Extract :documents section items and export as a BibTeX string."
   [canonical]
   (let [docs (->> (:cv/sections canonical)
-                  (filter #(= :documents (:section/id %)))
+                  (filter #(and (= :documents (:section/id %))
+                                (schema/displayable? %)))
                   (mapcat :section/items)
+                  (filter schema/displayable?)
                   vec)]
     (if (seq docs)
       (bibtex/facts->bibtex docs)
@@ -132,9 +146,11 @@
 (defn render-tex
   "Render CanonicalCV into a compilable LaTeX .tex string."
   ([canonical] (render-tex canonical {}))
-  ([canonical _opts]
+  ([canonical opts]
    (let [p (:cv/person canonical)
-         body (apply str (map render-section-tex (:cv/sections canonical)))]
+         to (schema/resolve-title-order canonical opts)
+         body (apply str (map #(render-section-tex to %)
+                              (:cv/sections canonical)))]
      (str (render-preamble)
           "\\begin{center}\n"
           "{\\LARGE\\textbf{" (escape-latex (:person/name p)) "}}\\\\\n"

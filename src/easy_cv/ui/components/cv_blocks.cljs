@@ -1,6 +1,7 @@
 (ns easy-cv.ui.components.cv-blocks
   "Polymorphic Reagent CV renderer supporting layouts, themes, and sections."
   (:require [clojure.string :as str]
+            [easy-cv.core.schema :as schema]
             [easy-cv.ui.styles :as styles]))
 
 (def ^:private design-map
@@ -63,17 +64,19 @@
   (let [st (merge (:cv/style canonical-cv) (:cv/style opts))
         design (get design-map (or (:design st) (:theme st)) :modern)
         layout (get layout-map (:layout st) :single-col)
-        font (infer-font-preset (:font st))
-        density (or (:density opts) (:density st) :balanced)
-        chip-style (or (:chip-style opts) (:chip-style st))
         colors (or (:colors opts) (:colors st))
-        overrides (or (:class-overrides opts) (:class-overrides st))]
-    {:layout layout
+        to (or (:title-order opts) (:title-order st) :institution-first)
+        resolved (styles/resolve-cv-classes
+                  {:design design :layout layout
+                   :font (infer-font-preset (:font st))
+                   :density (or (:density opts) (:density st) :balanced)
+                   :chip-style (or (:chip-style opts) (:chip-style st))
+                   :colors colors
+                   :class-overrides (or (:class-overrides opts)
+                                        (:class-overrides st))})]
+    {:layout layout :title-order to
      :colors (when (seq colors) colors)
-     :classes (styles/resolve-cv-classes
-               {:design design :layout layout :font font
-                :density density :chip-style chip-style
-                :colors colors :class-overrides overrides})}))
+     :classes (assoc resolved :cv/title-order to)}))
 
 (defn- compact-style
   "Remove nil values from an inline React style map, returning nil if empty."
@@ -119,14 +122,6 @@
          (when start-date " — ")
          (or end-date (when start-date "Present")))))
 
-(defn- org-line
-  "Format organization map or location string for history entries."
-  [{:history/keys [subtitle organization location]}]
-  (let [org-name (when (map? organization) (:org/name organization))
-        org-loc (or location (when (map? organization)
-                               (:org/location organization)))]
-    (str/join " · " (remove str/blank? [subtitle org-name org-loc]))))
-
 (defn- contact-line
   [person]
   (let [parts (remove str/blank?
@@ -166,30 +161,42 @@
    [:hr {:class (str "border-t mb-2 " (:divider classes))
          :style (compact-style {:borderColor (:accent colors)})}]])
 
+(defn- visible-section-items
+  "Return seq of displayable items if section itself is displayable."
+  [section]
+  (when (schema/displayable? section)
+    (seq (filterv schema/displayable? (:section/items section)))))
+
+(defn- render-highlights-ul
+  "Render visible highlight bullet list for a HistoryItem."
+  [highlights]
+  (when (seq highlights)
+    [:ul {:class "list-disc list-inside mt-1 space-y-0.5"}
+     (for [[idx hl] (map-indexed vector highlights)]
+       [:li {:key idx} hl])]))
+
 (defn- render-history-item
   "Render a single work, education, or volunteer item."
   [item classes]
-  (let [span (date-span (:history/start-date item) (:history/end-date item))
-        sub (org-line item)
-        highlights (:history/highlights item)]
-    [:article {:key (str (:item/uuid item) "-" (:history/title item))
-               :class (:item classes)}
-     [:div {:class "flex items-baseline justify-between gap-2"}
-      [:h3 {:class (:item-title classes)} (:history/title item)]
-      (when span [:span {:class (:muted classes)} span])]
-     (when-not (str/blank? sub)
-       [:div {:class (:muted classes)} sub])
-     (when-not (str/blank? (:history/description item))
-       [:p {:class "mt-1"} (:history/description item)])
-     (when (seq highlights)
-       [:ul {:class "list-disc list-inside mt-1 space-y-0.5"}
-        (for [[idx hl] (map-indexed vector highlights)]
-          [:li {:key idx} hl])])]))
+  (when (schema/displayable? item)
+    (let [to (or (:cv/title-order classes) :institution-first)
+          {:keys [primary subtitle]} (schema/history-heading item to)
+          span (date-span (:history/start-date item) (:history/end-date item))]
+      [:article {:key (str (:item/uuid item) "-" (:history/title item))
+                 :class (:item classes)}
+       [:div {:class "flex items-baseline justify-between gap-2"}
+        [:h3 {:class (:item-title classes)} primary]
+        (when span [:span {:class (:muted classes)} span])]
+       (when-not (str/blank? subtitle)
+         [:div {:class (:muted classes)} subtitle])
+       (when-not (str/blank? (:history/description item))
+         [:p {:class "mt-1"} (:history/description item)])
+       (render-highlights-ul (schema/visible-highlights item))])))
 
 (defn- render-history-section
   "Render a history section (:work, :education, or :volunteer)."
-  [{:section/keys [id items]} classes colors]
-  (when (seq items)
+  [{:section/keys [id] :as section} classes colors]
+  (when-let [items (visible-section-items section)]
     [:section {:key (name id) :class (:section classes)}
      (render-section-heading (get section-titles id "History") classes colors)
      (for [item items]
@@ -252,15 +259,15 @@
   (render-history-section section classes colors))
 
 (defmethod render-section :projects
-  [{:section/keys [items]} classes colors]
-  (when (seq items)
+  [section classes colors]
+  (when-let [items (visible-section-items section)]
     [:section {:key "projects" :class (:section classes)}
      (render-section-heading (:projects section-titles) classes colors)
      (for [item items] (render-project-item item classes colors))]))
 
 (defmethod render-section :skills
-  [{:section/keys [items]} classes colors]
-  (when (seq items)
+  [section classes colors]
+  (when-let [items (visible-section-items section)]
     (let [c-style (chip-inline-style colors)]
       [:section {:key "skills" :class (:section classes)}
        (render-section-heading (:skills section-titles) classes colors)
@@ -274,15 +281,15 @@
                   (str " · " (:skill/level item))))])]])))
 
 (defmethod render-section :documents
-  [{:section/keys [items]} classes colors]
-  (when (seq items)
+  [section classes colors]
+  (when-let [items (visible-section-items section)]
     [:section {:key "documents" :class (:section classes)}
      (render-section-heading (:documents section-titles) classes colors)
      (for [item items] (render-doc-item item classes colors))]))
 
 (defmethod render-section :hobbies
-  [{:section/keys [items]} classes colors]
-  (when (seq items)
+  [section classes colors]
+  (when-let [items (visible-section-items section)]
     [:section {:key "hobbies" :class (:section classes)}
      (render-section-heading (:hobbies section-titles) classes colors)
      [:ul {:class "space-y-1"}
@@ -295,8 +302,8 @@
             (str " — " (:hobby/description item))])])]]))
 
 (defmethod render-section :default
-  [{:section/keys [id items]} classes colors]
-  (when (seq items)
+  [{:section/keys [id] :as section} classes colors]
+  (when-let [items (visible-section-items section)]
     [:section {:key (str id) :class (:section classes)}
      (render-section-heading (if id (name id) "Section") classes colors)
      (for [[idx item] (map-indexed vector items)]
@@ -310,8 +317,7 @@
     {:main (remove #(contains? sidebar-sections (:section/id %)) sections)
      :side (filter #(contains? sidebar-sections (:section/id %)) sections)}
     :two-col
-    (let [indexed (map-indexed vector (filter #(seq (:section/items %))
-                                              sections))]
+    (let [indexed (map-indexed vector (filter visible-section-items sections))]
       {:main (map second (filter (comp even? first) indexed))
        :side (map second (filter (comp odd? first) indexed))})
     {:main sections :side nil}))

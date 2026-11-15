@@ -14,6 +14,7 @@
   "Fallback CVStyle when config omits style properties."
   {:theme :modern-minimal
    :layout :single-column
+   :title-order :institution-first
    :font {:heading "Inter" :body "Inter" :mono "IBM Plex Mono"}})
 
 (defn- as-db
@@ -33,6 +34,7 @@
         font-src (or (:font s) (:cv/font cfg))]
     {:theme (or (:theme s) (:cv/theme cfg) (:theme default-style))
      :layout (or (:layout s) (:cv/layout cfg) (:layout default-style))
+     :title-order (or (:title-order s) (:title-order default-style))
      :font (merge (:font default-style)
                   (when (map? font-src) font-src))}))
 
@@ -127,7 +129,8 @@
        (mapv strip-db-ids)
        (remove #(or (contains? % :cv/id)
                     (contains? % :person/email)
-                    (contains? % :org/name)))
+                    (contains? % :org/name)
+                    (contains? % :highlight/text)))
        vec))
 
 (defn- resolve-person
@@ -237,12 +240,37 @@
       (vec (take limit sorted))
       sorted)))
 
+(defn- resolve-highlight-item
+  "Normalize highlight entry and apply any per-CV highlight override."
+  [hl-overrides global-overrides hl]
+  (let [norm (schema/normalize-highlight hl)
+        uid (:item/uuid norm)
+        hov (merge (get global-overrides uid)
+                   (get hl-overrides uid))]
+    (if (seq hov) (merge norm hov) norm)))
+
+(defn- resolve-highlights
+  "Apply highlight-level overrides and exclude :output/display? false."
+  [item ov global-overrides]
+  (if-not (or (contains? item :history/highlights)
+              (contains? ov :history/highlights))
+    item
+    (let [hl-ovs (or (:highlight/overrides ov) {})
+          hs (or (:history/highlights ov) (:history/highlights item))
+          src (if (map? hs) (:history/highlights item) hs)
+          ovs (if (map? hs) hs hl-ovs)]
+      (assoc item :history/highlights
+             (->> src
+                  (mapv #(resolve-highlight-item ovs global-overrides %))
+                  (filterv schema/displayable?))))))
+
 (defn- apply-overrides
-  "Merge per-CV overrides onto an item without mutating source facts."
+  "Merge per-CV item and highlight overrides without mutating source facts."
   [overrides item]
-  (if-let [ov (get overrides (:item/uuid item))]
-    (merge item ov)
-    item))
+  (let [ov (get overrides (:item/uuid item))]
+    (-> (merge item (dissoc ov :highlight/overrides))
+        (resolve-highlights ov overrides)
+        (dissoc :highlight/overrides))))
 
 (defn- build-sections
   "Group, sort, and budget kept items according to :cv/section-order."
@@ -254,6 +282,17 @@
                              sid (get grouped sid []) cfg)})
           sec-order)))
 
+(defn- kept-items
+  "Filter candidate facts by includes/excludes/rules, overrides, and display?."
+  [dval cfg]
+  (let [inc-set (into (set (:cv/include cfg))
+                      (legacy-included-uuids dval cfg))
+        exc-set (set (:cv/exclude cfg))]
+    (->> (gather-candidates dval)
+         (filter #(keep-item? % inc-set exc-set (:cv/rules cfg)))
+         (map #(apply-overrides (:cv/overrides cfg) %))
+         (filterv schema/displayable?))))
+
 (defn solve-cv
   "Purely solve cv-id against immutable DataScript db into a CanonicalCV."
   [db cv-id]
@@ -262,12 +301,7 @@
     (when-not cfg
       (throw (ex-info "CVConfig not found" {:cv/id cv-id})))
     (let [sec-order (or (seq (:cv/section-order cfg)) default-section-order)
-          inc-set (into (set (:cv/include cfg))
-                        (legacy-included-uuids dval cfg))
-          exc-set (set (:cv/exclude cfg))
-          kept (->> (gather-candidates dval)
-                    (filter #(keep-item? % inc-set exc-set (:cv/rules cfg)))
-                    (mapv #(apply-overrides (:cv/overrides cfg) %)))]
+          kept (kept-items dval cfg)]
       {:cv/id (:cv/id cfg)
        :cv/title (:cv/title cfg)
        :cv/schema-version schema/schema-version

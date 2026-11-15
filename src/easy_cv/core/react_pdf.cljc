@@ -1,6 +1,7 @@
 (ns easy-cv.core.react-pdf
   "Pure .cljc document model mapping CanonicalCV into @react-pdf/renderer data."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [easy-cv.core.schema :as schema]))
 
 (def PdfItemLine
   "Malli schema for one formatted resume entry row."
@@ -9,6 +10,7 @@
    [:pdf/subtitle {:optional true} [:maybe :string]]
    [:pdf/meta {:optional true} [:maybe :string]]
    [:pdf/detail {:optional true} [:maybe :string]]
+   [:pdf/highlights {:optional true} [:vector :string]]
    [:pdf/tags {:optional true} [:vector :string]]])
 
 (def PdfSection
@@ -77,11 +79,14 @@
              (:project/skills item))))
 
 (defn- history-item-line
-  [item]
-  {:pdf/title (str (or (:history/title item) ""))
-   :pdf/subtitle (get-in item [:history/organization :org/name])
-   :pdf/meta (format-dates item)
-   :pdf/detail (:history/description item)})
+  [title-order item]
+  (let [{:keys [primary subtitle]} (schema/history-heading item title-order)
+        hls (schema/visible-highlights item)]
+    (cond-> {:pdf/title (str (or primary ""))
+             :pdf/subtitle subtitle
+             :pdf/meta (format-dates item)
+             :pdf/detail (:history/description item)}
+      (seq hls) (assoc :pdf/highlights hls))))
 
 (defn- doc-item-line
   [item]
@@ -93,27 +98,29 @@
 
 (defn format-item-lines
   "Convert a CanonicalCV section item into a PdfItemLine map."
-  [sec-id item]
-  (case sec-id
-    (:work :education :volunteer) (history-item-line item)
-    :projects {:pdf/title (str (or (:project/name item) ""))
-               :pdf/meta (format-dates item)
-               :pdf/detail (:project/description item)
-               :pdf/tags (project-tags item)}
-    :skills {:pdf/title (str (or (:skill/name item) ""))
-             :pdf/meta (:skill/level item)}
-    :documents (doc-item-line item)
-    :hobbies {:pdf/title (str (or (:hobby/name item) ""))
-              :pdf/detail (:hobby/description item)}
-    {:pdf/title (pr-str item)}))
+  ([sec-id item] (format-item-lines sec-id item :institution-first))
+  ([sec-id item title-order]
+   (case sec-id
+     (:work :education :volunteer) (history-item-line title-order item)
+     :projects {:pdf/title (str (or (:project/name item) ""))
+                :pdf/meta (format-dates item)
+                :pdf/detail (:project/description item)
+                :pdf/tags (project-tags item)}
+     :skills {:pdf/title (str (or (:skill/name item) ""))
+              :pdf/meta (:skill/level item)}
+     :documents (doc-item-line item)
+     :hobbies {:pdf/title (str (or (:hobby/name item) ""))
+               :pdf/detail (:hobby/description item)}
+     {:pdf/title (pr-str item)})))
 
 (defn- section->pdf-section
   "Convert a non-empty CanonicalCV section into a PdfSection map."
-  [{:section/keys [id items]}]
-  (when (seq items)
-    {:pdf/section-id id
-     :pdf/heading (-> (name id) (str/replace "-" " ") str/upper-case)
-     :pdf/items (mapv #(format-item-lines id %) items)}))
+  [title-order {:section/keys [id items] :as sec}]
+  (let [visible (filterv schema/displayable? items)]
+    (when (and (schema/displayable? sec) (seq visible))
+      {:pdf/section-id id
+       :pdf/heading (-> (name id) (str/replace "-" " ") str/upper-case)
+       :pdf/items (mapv #(format-item-lines id % title-order) visible)})))
 
 (defn- contact-summary
   "Build compact single-line header metadata from Person map."
@@ -140,16 +147,16 @@
   (when canonical
     (let [person (:cv/person canonical)
           design (or (:design style-cfg) (get-in canonical [:cv/style :theme]))
-          font (or (:font style-cfg) :sans)
           chip-st (or (:chip-style style-cfg)
-                      (get-in canonical [:cv/style :chip-style])
-                      :pill)
-          secs (->> (:cv/sections canonical) (keep section->pdf-section) vec)]
+                      (get-in canonical [:cv/style :chip-style]) :pill)
+          to (schema/resolve-title-order canonical style-cfg)
+          secs (vec (keep #(section->pdf-section to %)
+                          (:cv/sections canonical)))]
       (merge
        (resolve-pdf-colors canonical style-cfg design)
        {:pdf/page-size (if (= :letter (:page-size style-cfg)) "LETTER" "A4")
         :pdf/chip-style chip-st
-        :pdf/font-family (font->pdf-family font)
+        :pdf/font-family (font->pdf-family (or (:font style-cfg) :sans))
         :pdf/person-name (str (or (:person/name person) "Curriculum Vitae"))
         :pdf/contact-line (contact-summary person)
         :pdf/summary (:person/summary person)
