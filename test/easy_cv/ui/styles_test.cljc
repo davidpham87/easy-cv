@@ -11,6 +11,8 @@
                        [easy-cv.ui.components.layout :as layout]
                        [easy-cv.ui.components.navigation :as nav]
                        [easy-cv.ui.theme :as theme]
+                       [easy-cv.ui.views.preview :as preview]
+                       [easy-cv.ui.views.preview-style :as preview-style]
                        [re-frame.core :as rf]
                        [re-frame.db :as rf-db]])))
 
@@ -105,3 +107,72 @@
          (is (= :span (first bdg)))
          (is (= :div (first split)))
          (is (= :div (first bar)))))))
+
+#?(:cljs
+   (defn- expand-hiccup
+     [node]
+     (cond
+       (and (vector? node) (fn? (first node)))
+       (expand-hiccup (apply (first node) (rest node)))
+       (vector? node) (mapv expand-hiccup node)
+       (seq? node) (map expand-hiccup node)
+       :else node)))
+
+#?(:cljs
+   (defn- find-select-by-testid
+     [node testid]
+     (cond
+       (and (vector? node)
+            (= :select (first node))
+            (= testid (:data-testid (second node))))
+       node
+       (sequential? node)
+       (some #(find-select-by-testid % testid) node)
+       :else nil)))
+
+#?(:cljs
+   (defn- collect-options
+     [node]
+     (cond
+       (and (vector? node) (= :option (first node))) [node]
+       (sequential? node) (mapcat collect-options node)
+       :else nil)))
+
+#?(:cljs
+   (deftest title-order-preview-style-test
+     (testing "Default :title-order and toggle via apply-style-to-canonical"
+       (let [base-cv {:cv/id :test :cv/style {:theme :academic}}
+             def-cv (preview/apply-style-to-canonical base-cv {})
+             pos-cv (preview/apply-style-to-canonical
+                     base-cv {:title-order :position-first})]
+         (is (= :institution-first (:title-order preview/default-style)))
+         (is (= :institution-first (get-in def-cv [:cv/style :title-order])))
+         (is (= :position-first (get-in pos-cv [:cv/style :title-order])))))
+     (testing "Re-frame set-style-opt updates :title-order subscription"
+       (rf-test/run-test-sync
+        (let [sub (rf/subscribe [:easy-cv.ui.views.preview/style-config])
+              evt :easy-cv.ui.views.preview/set-style-opt]
+          (is (= :institution-first (:title-order @sub)))
+          (rf/dispatch [evt :title-order :position-first])
+          (is (= :position-first (:title-order @sub)))
+          (rf/dispatch [evt :title-order :institution-first])
+          (is (= :institution-first (:title-order @sub))))))))
+
+#?(:cljs
+   (deftest style-customizer-title-order-hiccup-test
+     (testing "Style customizer renders title-order select & handles change"
+       (rf-test/run-test-sync
+        (let [sub (rf/subscribe [:easy-cv.ui.views.preview/style-config])
+              h1 (expand-hiccup (preview-style/style-customizer-panel {}))
+              s1 (find-select-by-testid h1 "cv-title-order-select")
+              opts (map #(:value (second %)) (collect-options s1))
+              h2 (expand-hiccup (preview-style/style-customizer-panel
+                                 {:title-order :position-first}))
+              s2 (find-select-by-testid h2 "cv-title-order-select")]
+          (is (some? s1))
+          (is (= "institution-first" (:value (second s1))))
+          (is (= ["institution-first" "position-first"] opts))
+          (is (= "position-first" (:value (second s2))))
+          ((:on-change (second s1))
+           #js {:target #js {:value "position-first"}})
+          (is (= :position-first (:title-order @sub))))))))

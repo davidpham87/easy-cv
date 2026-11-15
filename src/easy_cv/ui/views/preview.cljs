@@ -22,7 +22,8 @@
    :layout :single-col
    :font :sans
    :density :balanced
-   :chip-style :pill})
+   :chip-style :pill
+   :title-order :institution-first})
 
 (def source-tabs
   "Output format tabs displayed in the source inspector."
@@ -45,7 +46,7 @@
   "Merges [:render :style] selections onto a solved CanonicalCV."
   [canonical style-cfg]
   (when canonical
-    (let [{:keys [design layout font chip-style palette colors]}
+    (let [{:keys [design layout font chip-style palette colors title-order]}
           (merge default-style style-cfg)
           base {:theme design
                 :layout layout
@@ -53,6 +54,7 @@
       (update canonical :cv/style merge
               (cond-> base
                 chip-style (assoc :chip-style chip-style)
+                title-order (assoc :title-order title-order)
                 palette (assoc :palette palette)
                 (seq colors) (assoc :colors colors))))))
 
@@ -347,6 +349,7 @@
     canonical
     {:density (:density style-cfg)
      :chip-style (:chip-style style-cfg)
+     :title-order (:title-order style-cfg)
      :colors (:colors style-cfg)
      :class-overrides {:sheet "print:shadow-none print:border-0"}}]])
 
