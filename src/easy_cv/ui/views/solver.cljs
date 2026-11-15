@@ -1,6 +1,7 @@
 (ns easy-cv.ui.views.solver
   "Multi-CV solver view: grouped facts, bounded list, and node editor."
   (:require [clojure.string :as str]
+            [easy-cv.core.cv-targets :as cv-targets]
             [easy-cv.core.db :as db]
             [easy-cv.core.solver :as solver]
             [easy-cv.fx.datascript :as fx-ds]
@@ -9,6 +10,7 @@
             [easy-cv.ui.components.layout :as layout]
             [easy-cv.ui.theme :as t]
             [easy-cv.ui.views.solver-editor :as solver-ed]
+            [easy-cv.ui.views.solver-targets :as solver-targets]
             [re-frame.core :as rf]))
 
 (def override-field-options
@@ -24,9 +26,15 @@
   "Human-readable labels for solver type navigation pills and headers."
   solver-ed/kind-labels)
 
+(def ^:private empty-person-draft
+  {:name "" :email "" :location "" :cv-title "" :summary ""})
+
 (def ^:private default-slice
   {:active-cv-id nil
+   :selected-person-id nil
    :new-cv-title ""
+   :new-person-open? false
+   :person-draft empty-person-draft
    :show-preview? false
    :active-type :all
    :max-visible-nodes 12
@@ -34,14 +42,6 @@
    :override-draft {:override/uuid nil
                     :override/field :history/title
                     :override/text ""}})
-
-(defn- slug->cv-id
-  "Convert a human CV title string into a keyword :cv/id."
-  [title]
-  (let [cleaned (-> (str/lower-case (str title))
-                    (str/replace #"[^a-z0-9]+" "-")
-                    (str/replace #"^-|-$" ""))]
-    (keyword (if (str/blank? cleaned) "custom-cv" cleaned))))
 
 (defn item-label
   "Return human-readable label for any archive fact."
@@ -76,22 +76,6 @@
     (contains? (set (:cv/include cfg)) item-uuid) :included
     :else :auto))
 
-(defn- swap-section-order
-  "Move sec-id one slot :up or :down inside order-vec."
-  [order-vec sec-id dir]
-  (let [v (vec (or (seq order-vec) solver/default-section-order))
-        idx (first (keep-indexed #(when (= %2 sec-id) %1) v))
-        target (when idx (if (= dir :up) (dec idx) (inc idx)))]
-    (if (and idx target (<= 0 target) (< target (count v)))
-      (assoc v idx (nth v target) target sec-id)
-      v)))
-
-(defn- candidate-item?
-  "True for career fact entities selectable by the solver."
-  [fact]
-  (boolean (or (:history/title fact) (:project/name fact) (:skill/name fact)
-               (:document/name fact) (:hobby/name fact))))
-
 (defn- update-ed
   "Merge fields into [:solver :node-editor] in app-db."
   [db m]
@@ -124,27 +108,6 @@
     {:ds/transact [(merge {:db/id [:cv/id cv-id]} (f cfg))]}
     {}))
 
-(defn- toggle-membership
-  "Return updated :cv/include and :cv/exclude sets for membership change."
-  [cfg item-uuid mode]
-  (let [inc-s (set (:cv/include cfg))
-        exc-s (set (:cv/exclude cfg))]
-    (case mode
-      :include {:cv/include (conj inc-s item-uuid)
-                :cv/exclude (disj exc-s item-uuid)}
-      :exclude {:cv/exclude (conj exc-s item-uuid)}
-      :reset {:cv/include (disj inc-s item-uuid)
-              :cv/exclude (disj exc-s item-uuid)})))
-
-(defn- apply-legacy-override
-  "Return updated :cv/overrides map for legacy per-CV field override."
-  [cfg item-uuid field text]
-  (let [ov (or (:cv/overrides cfg) {})
-        cur (get ov item-uuid {})
-        nxt (if (str/blank? text) (dissoc cur field) (assoc cur field text))]
-    {:cv/overrides (if (empty? nxt) (dissoc ov item-uuid)
-                       (assoc ov item-uuid nxt))}))
-
 (rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
 
 (rf/reg-event-db
@@ -159,6 +122,7 @@
 
 (doseq [[ev-k field xform]
         [[::select-cv :active-cv-id identity]
+         [::select-person :selected-person-id identity]
          [::set-new-cv-title :new-cv-title identity]
          [::set-active-type :active-type keyword]
          [::set-max-visible-nodes :max-visible-nodes #(max 1 (long %))]
@@ -166,6 +130,14 @@
           (constantly solver-ed/default-editor)]]]
   (rf/reg-event-db ev-k
                    (fn [db [_ v]] (assoc-in db [:solver field] (xform v)))))
+
+(rf/reg-event-db ::toggle-new-person
+                 (fn [db _] (update-in db [:solver :new-person-open?] not)))
+(rf/reg-event-db ::open-new-person
+                 (fn [db _] (assoc-in db [:solver :new-person-open?] true)))
+(rf/reg-event-db ::set-person-draft
+                 (fn [db [_ field val]]
+                   (assoc-in db [:solver :person-draft field] val)))
 
 (rf/reg-event-db
  ::set-override-draft
@@ -200,35 +172,70 @@
  ::create-cv-target
  [(rf/inject-cofx ::ds-db)]
  (fn [{:keys [db ds-db]} _]
-   (let [title (str/trim (get-in db [:solver :new-cv-title] ""))]
-     (if (str/blank? title)
-       {}
-       (let [cv-id (slug->cv-id title)
-             pid (some :item/uuid (db/facts-by-type ds-db :person))
-             cfg (cond-> {:item/uuid (random-uuid) :cv/id cv-id
-                          :cv/title title :cv/include #{} :cv/exclude #{}
-                          :cv/overrides {}
-                          :cv/section-order solver/default-section-order
-                          :cv/style solver/default-style}
-                   pid (assoc :cv/person pid))]
-         {:db (-> db
-                  (assoc-in [:solver :active-cv-id] cv-id)
-                  (assoc-in [:solver :new-cv-title] ""))
-          :ds/transact [cfg]})))))
+   (let [title (str/trim (get-in db [:solver :new-cv-title] ""))
+         pid (get-in db [:solver :selected-person-id])
+         res (cv-targets/build-default-config-tx
+              ds-db {:title title :person-uuid pid})]
+     {:db (-> db
+              (assoc-in [:solver :active-cv-id] (:cv/id res))
+              (assoc-in [:solver :new-cv-title] ""))
+      :ds/transact (:tx res)})))
+
+(rf/reg-event-fx
+ ::create-default-config
+ [(rf/inject-cofx ::ds-db)]
+ (fn [{:keys [db ds-db]} [_ person-uuid]]
+   (let [pid (or person-uuid (get-in db [:solver :selected-person-id]))
+         res (cv-targets/build-default-config-tx ds-db {:person-uuid pid})]
+     {:db (assoc-in db [:solver :active-cv-id] (:cv/id res))
+      :ds/transact (:tx res)})))
+
+(rf/reg-event-fx
+ ::create-person-and-cv
+ [(rf/inject-cofx ::ds-db)]
+ (fn [{:keys [db ds-db]} _]
+   (let [draft (get-in db [:solver :person-draft] empty-person-draft)
+         res (cv-targets/build-new-person-cv-tx ds-db draft)]
+     {:db (-> db
+              (assoc-in [:solver :active-cv-id] (:cv/id res))
+              (assoc-in [:solver :selected-person-id]
+                        (get-in res [:person :item/uuid]))
+              (assoc-in [:solver :new-person-open?] false)
+              (assoc-in [:solver :person-draft] empty-person-draft))
+      :ds/transact (:tx res)})))
+
+(rf/reg-event-fx
+ ::create-person-only
+ (fn [{:keys [db]} _]
+   (let [{:keys [name email location summary]}
+         (get-in db [:solver :person-draft] empty-person-draft)
+         person (cv-targets/build-person-entity
+                 #:person{:name name :email email
+                          :location location :summary summary})]
+     {:db (-> db
+              (assoc-in [:solver :selected-person-id] (:item/uuid person))
+              (assoc-in [:solver :new-person-open?] false)
+              (assoc-in [:solver :person-draft] empty-person-draft))
+      :ds/transact [person]})))
 
 (doseq [[ev-k handler]
-        [[::include-fact (fn [cfg [uid]] (toggle-membership cfg uid :include))]
-         [::exclude-fact (fn [cfg [uid]] (toggle-membership cfg uid :exclude))]
-         [::reset-fact (fn [cfg [uid]] (toggle-membership cfg uid :reset))]
+        [[::include-fact
+          (fn [cfg [uid]] (cv-targets/toggle-membership cfg uid :include))]
+         [::exclude-fact
+          (fn [cfg [uid]] (cv-targets/toggle-membership cfg uid :exclude))]
+         [::reset-fact
+          (fn [cfg [uid]] (cv-targets/toggle-membership cfg uid :reset))]
          [::set-override
-          (fn [cfg [uid fld txt]] (apply-legacy-override cfg uid fld txt))]
+          (fn [cfg [uid fld txt]]
+            (cv-targets/apply-legacy-override cfg uid fld txt))]
          [::clear-override
           (fn [cfg [uid]]
             {:cv/overrides (dissoc (or (:cv/overrides cfg) {}) uid)})]
          [::move-section
           (fn [cfg [sec-id dir]]
             {:cv/section-order
-             (swap-section-order (:cv/section-order cfg) sec-id dir)})]]]
+             (cv-targets/swap-section-order
+              (:cv/section-order cfg) sec-id dir)})]]]
   (rf/reg-event-fx ev-k [(rf/inject-cofx ::ds-db)]
                    (fn [{:keys [ds-db]} [_ cv-id & args]]
                      (update-config-tx ds-db cv-id #(handler % args)))))
@@ -281,12 +288,22 @@
          [::node-editor :node-editor solver-ed/default-editor]
          [::override-draft :override-draft
           {:override/uuid nil :override/field :history/title
-           :override/text ""}]]]
+           :override/text ""}]
+         [::new-person-open? :new-person-open? false]
+         [::person-draft :person-draft empty-person-draft]]]
   (rf/reg-sub sub-k :<- [::slice]
               (fn [s _] (let [v (get s k)] (if (nil? v) default v)))))
 
 (rf/reg-sub ::configs :<- [:easy-cv.fx.datascript/db]
             (fn [ds-db _] (db/list-cv-configs ds-db)))
+(rf/reg-sub ::persons :<- [:easy-cv.fx.datascript/db]
+            (fn [ds-db _] (db/facts-by-type ds-db :person)))
+(rf/reg-sub ::selected-person-id :<- [::slice] :<- [::persons]
+            (fn [[s ps] _]
+              (let [chosen (:selected-person-id s)]
+                (if (some #(= chosen (:item/uuid %)) ps)
+                  chosen
+                  (:item/uuid (first ps))))))
 (rf/reg-sub ::active-cv-id :<- [::slice] :<- [::configs]
             (fn [[s cfgs] _]
               (let [chosen (:active-cv-id s)]
@@ -296,11 +313,13 @@
 (rf/reg-sub ::active-config :<- [::configs] :<- [::active-cv-id]
             (fn [[cfgs cv-id] _] (first (filter #(= cv-id (:cv/id %)) cfgs))))
 (rf/reg-sub ::candidate-items :<- [:easy-cv.fx.datascript/db]
-            (fn [ds-db _] (filterv candidate-item? (db/all-facts ds-db))))
+            (fn [ds-db _]
+              (filterv cv-targets/candidate-item? (db/all-facts ds-db))))
 (rf/reg-sub ::solved-cv :<- [:easy-cv.fx.datascript/db] :<- [::active-cv-id]
             (fn [[ds-db cv-id] _]
               (when (and ds-db cv-id (db/find-cv-config ds-db cv-id))
-                (solver/solve-cv ds-db cv-id))))
+                (try (solver/solve-cv ds-db cv-id)
+                     (catch :default _ nil)))))
 (rf/reg-sub ::section-counts :<- [::solved-cv]
             (fn [solved _]
               (mapv #(hash-map :section/id (:section/id %)
@@ -312,29 +331,24 @@
 (defn- btn [props lbl evt]
   [common/button (assoc props :size :xs :on-click #(rf/dispatch evt)) lbl])
 
-(defn- find-cv-id [configs s]
-  (some #(when (= s (str (:cv/id %))) (:cv/id %)) configs))
-
-(defn- target-selector-card
-  "Render CV target switcher and new target creation input."
-  [configs active-id]
-  (let [new-t @(rf/subscribe [::new-cv-title])
-        on-sel #(when-let [id (find-cv-id configs (.. % -target -value))]
-                  (rf/dispatch [::select-cv id]))]
-    [common/card {:class "mb-4"}
-     [:div {:class "grid grid-cols-1 md:grid-cols-2 gap-3 items-end"}
-      [:div [common/label "Active CV Target"]
-       [common/select (with-val {:class "w-full text-sm" :on-change on-sel}
-                        (if active-id (str active-id) ""))
-        (for [c configs]
-          (select-opt (str (:cv/id c)) (str (or (:cv/title c) (:cv/id c)))))]]
-      [:div {:class "flex gap-2 items-end"}
-       [:div {:class "flex-grow"} [common/label "New CV Target"]
-        [common/input (with-val {:placeholder "Staff Backend CV"
-                                 :on-change-event [::set-new-cv-title]} new-t)]]
-       [common/button {:variant :primary :size :sm
-                       :on-click #(rf/dispatch [::create-cv-target])}
-        "Create"]]]]))
+(defn- target-selector-props
+  [configs cfg]
+  {:configs configs
+   :active-id (:cv/id cfg)
+   :persons @(rf/subscribe [::persons])
+   :selected-person-id @(rf/subscribe [::selected-person-id])
+   :new-cv-title @(rf/subscribe [::new-cv-title])
+   :new-person-open? @(rf/subscribe [::new-person-open?])
+   :person-draft @(rf/subscribe [::person-draft])
+   :on-select-cv #(rf/dispatch [::select-cv %])
+   :on-select-person #(rf/dispatch [::select-person %])
+   :on-title-event [::set-new-cv-title]
+   :on-create-target #(rf/dispatch [::create-cv-target])
+   :on-create-default #(rf/dispatch [::create-default-config])
+   :on-toggle-person #(rf/dispatch [::toggle-new-person])
+   :on-draft-event (fn [k] [::set-person-draft k])
+   :on-create-person-cv #(rf/dispatch [::create-person-and-cv])
+   :on-create-person-only #(rf/dispatch [::create-person-only])})
 
 (defn- type-nav-bar
   "Render semantic kind filter pills with item counts."
@@ -450,6 +464,19 @@
    :on-save-override #(rf/dispatch [::save-node-override])
    :on-save-archive #(rf/dispatch [::save-node-archive])})
 
+(defn- solver-left-pane
+  [configs cfg items]
+  [:div {:class "p-4"}
+   [common/page-header "Multi-CV Solver"
+    [:span {:class (str "text-sm " t/text-muted)}
+     "Configure targets, rules & overrides"]]
+   [solver-targets/target-selector-card (target-selector-props configs cfg)]
+   (if cfg
+     [fact-inclusion-card cfg items]
+     [solver-targets/no-config-empty-card
+      {:on-create-default #(rf/dispatch [::create-default-config])
+       :on-open-new-person #(rf/dispatch [::open-new-person])}])])
+
 (defn view
   "Main Multi-CV Solver Reagent view component."
   []
@@ -458,12 +485,7 @@
               [::configs ::active-config ::candidate-items ::solved-cv
                ::section-counts ::node-editor])]
     [layout/split-view {:ratio :1-1}
-     [:div {:class "p-4"}
-      [common/page-header "Multi-CV Solver"
-       [:span {:class (str "text-sm " t/text-muted)}
-        "Configure targets, rules & overrides"]]
-      [target-selector-card configs (:cv/id cfg)]
-      (when cfg [fact-inclusion-card cfg items])]
+     [solver-left-pane configs cfg items]
      [:div {:class "p-4"}
       [solver-ed/node-editor-panel ed editor-callbacks]
       (when cfg [section-order-card cfg counts])

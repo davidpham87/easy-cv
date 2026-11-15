@@ -2,6 +2,7 @@
   "Fact archive view: filtering, sorting, graph, live inspector, snapshots."
   (:require [clojure.string :as str]
             [easy-cv.core.archive-graph :as ag]
+            [easy-cv.core.cv-targets :as cv-targets]
             [easy-cv.core.db :as db]
             [easy-cv.core.generators :as gen]
             [easy-cv.core.honeysql :as honeysql]
@@ -19,15 +20,6 @@
 
 (defn- now-ms [] (.now js/Date))
 (defn- iso-now [] (.toISOString (js/Date.)))
-
-(defn- parse-tags
-  "Parse comma-separated tags string into a set of keywords."
-  [s]
-  (->> (str/split (str s) #",")
-       (map (comp str/lower-case str/trim))
-       (remove str/blank?)
-       (map keyword)
-       set))
 
 (defn fact-kind [fact] (ag/fact-kind fact))
 (defn fact-label [fact] (ag/fact-label fact))
@@ -67,23 +59,8 @@
 
 (defn build-quick-fact
   "Build a schema-compatible DataScript fact map from quick-entry fields."
-  [{:fact/keys [kind title detail tags-text]}]
-  (let [uid (random-uuid)
-        tags (parse-tags tags-text)
-        base (cond-> {:item/uuid uid}
-               (seq tags) (assoc :item/tags tags))]
-    (case kind
-      :skill (assoc base :skill/name title :skill/category
-                    (if (str/blank? detail) "General" detail))
-      :project (assoc base :project/name title :project/description detail)
-      :hobby (assoc base :hobby/name title :hobby/description detail)
-      :document (assoc base :document/name title :document/type :publication
-                       :document/venue detail)
-      :education (assoc base :history/type :education :history/title title
-                        :history/start-date "2024-01"
-                        :history/description detail)
-      (assoc base :history/type :work :history/title title
-             :history/start-date "2024-01" :history/description detail))))
+  [qf]
+  (cv-targets/build-quick-fact qf))
 
 (defn- fact-sql-row [f ts]
   {:uuid (str (:item/uuid f)) :entity_type (name (fact-kind f))
@@ -280,18 +257,16 @@
                            (:archive/configs arch))]
     (into tx extra-cfgs)))
 
-(rf/reg-event-db
- ::reset-selection
- (fn [db _]
-   (-> (clear-inspector-state db) (assoc-in [:archive :selected-id] nil))))
-(rf/reg-event-fx
- ::copy-inspector
- (fn [{:keys [db]} [_ text]]
-   {:db (assoc-in db [:archive :inspector-copied?] true)
-    ::copy-clipboard! text}))
-(rf/reg-event-db
- ::update-quick-fact
- (fn [db [_ f v]] (assoc-in db [:archive :quick-fact f] v)))
+(rf/reg-event-db ::reset-selection
+                 (fn [db _]
+                   (-> (clear-inspector-state db)
+                       (assoc-in [:archive :selected-id] nil))))
+(rf/reg-event-fx ::copy-inspector
+                 (fn [{:keys [db]} [_ text]]
+                   {:db (assoc-in db [:archive :inspector-copied?] true)
+                    ::copy-clipboard! text}))
+(rf/reg-event-db ::update-quick-fact
+                 (fn [db [_ f v]] (assoc-in db [:archive :quick-fact f] v)))
 (rf/reg-event-fx
  ::add-quick-fact
  (fn [{:keys [db]} _]
@@ -302,6 +277,24 @@
                       {:fact/kind (:fact/kind qf :skill)
                        :fact/title "" :fact/detail "" :fact/tags-text ""})
         :ds/transact [(build-quick-fact qf)]}))))
+(rf/reg-event-fx
+ ::add-quick-person-cv
+ [(rf/inject-cofx ::ds-db)]
+ (fn [{:keys [db ds-db]} _]
+   (let [qf (get-in db [:archive :quick-fact])
+         res (cv-targets/build-new-person-cv-tx
+              ds-db {:name (:fact/title qf)
+                     :email (when (str/includes? (str (:fact/detail qf)) "@")
+                              (:fact/detail qf))
+                     :location (when-not (str/includes?
+                                          (str (:fact/detail qf)) "@")
+                                 (:fact/detail qf))})]
+     {:db (-> db
+              (assoc-in [:solver :active-cv-id] (:cv/id res))
+              (assoc-in [:archive :quick-fact]
+                        {:fact/kind :person :fact/title ""
+                         :fact/detail "" :fact/tags-text ""}))
+      :ds/transact (:tx res)})))
 (rf/reg-event-fx
  ::load-tier-archive
  (fn [{:keys [db]} [_ tier-override]]
@@ -457,6 +450,16 @@
       :on-toggle-layout #(rf/dispatch [::set-graph-layout %])
       :on-reset #(rf/dispatch [::reset-selection])}]))
 
+(defn- quick-add-props
+  []
+  {:qf @(rf/subscribe [::quick-fact])
+   :has-configs? (boolean (seq @(rf/subscribe [::cv-configs])))
+   :on-kind-change #(rf/dispatch [::update-quick-fact :fact/kind %])
+   :on-add #(rf/dispatch [::add-quick-fact])
+   :on-add-person-cv #(rf/dispatch [::add-quick-person-cv])
+   :on-create-default #(rf/dispatch
+                        [:easy-cv.ui.views.solver/create-default-config])})
+
 (defn- sort-and-table-section
   "Render sort controls, network graph, quick add, and facts table."
   [shown sort-k sort-d sel-id]
@@ -466,10 +469,7 @@
      :on-sort-by #(rf/dispatch [::set-sort-by %])
      :on-toggle-dir #(rf/dispatch [::toggle-sort-dir])}]
    [network-graph-section]
-   [archive-graph-ui/quick-add-card
-    {:qf @(rf/subscribe [::quick-fact])
-     :on-kind-change #(rf/dispatch [::update-quick-fact :fact/kind %])
-     :on-add #(rf/dispatch [::add-quick-fact])}]
+   [archive-graph-ui/quick-add-card (quick-add-props)]
    [archive-graph-ui/facts-table
     {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
      :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])

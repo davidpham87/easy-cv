@@ -418,7 +418,6 @@
          (fact-row fact (id-fn fact) selected-id on-select on-remove)))]]])
 
 (defn- opt-el [v lbl] [:option (assoc {:key v} (keyword "value") v) lbl])
-
 (defn tier-loader-card
   "Render seeded fake archive tier loader card."
   [{:keys [tier tiers on-tier-change on-load]}]
@@ -430,16 +429,14 @@
              :on-change #(on-tier-change (keyword (.. % -target -value)))}
             (keyword "value") (name (or tier :junior)))
      (for [tk tiers] (opt-el (name tk) (name tk)))]
-    [common/button {:variant :primary :size :sm :on-click on-load}
-     "Load Tier"]]])
-
+    [common/button {:variant :primary :size :sm
+                    :on-click on-load} "Load Tier"]]])
 (defn- snapshot-row [snap on-restore]
   [:div {:key (str (:snapshot/id snap))
          :class "flex items-center justify-between py-1 text-xs"}
    [:span (:snapshot/label snap)]
    [common/button {:variant :default :size :xs
                    :on-click #(on-restore (:snapshot/id snap))} "Restore"]])
-
 (defn snapshots-card
   "Render epochal snapshots capture and restore card."
   [{:keys [snapshots label on-label-event on-capture on-restore]}]
@@ -449,10 +446,9 @@
     [common/input (assoc {:placeholder "Snapshot label..."
                           :on-change-event on-label-event}
                          (keyword "value") (or label ""))]
-    [common/button {:variant :default :size :sm :on-click on-capture}
-     "Capture"]]
+    [common/button {:variant :default :size :sm
+                    :on-click on-capture} "Capture"]]
    (for [snap (reverse snapshots)] (snapshot-row snap on-restore))])
-
 (defn sql-export-card
   "Render SQLite/JSON export action card."
   [{:keys [on-export]}]
@@ -465,29 +461,38 @@
   [:div [common/label lbl]
    [common/input (assoc {:placeholder placeholder :on-change-event evt}
                         (keyword "value") (or val ""))]])
-
 (defn- qf-kind-select [kind on-kind-change]
   [:div [common/label "Kind"]
    [common/select
-    (assoc {:class "w-full text-sm"
+    (assoc {:class "w-full text-sm" :data-testid "quick-add-kind-select"
             :on-change #(on-kind-change (keyword (.. % -target -value)))}
            (keyword "value") (name (or kind :skill)))
-    (for [k [:skill :work :education :project :document :hobby]]
+    (for [k [:skill :work :education :project :document :hobby :person]]
       (opt-el (name k) (name k)))]])
-
+(defn- quick-add-actions [qf on-add on-add-person-cv]
+  [:div {:class "flex gap-1.5 items-end"}
+   [:div {:class "flex-grow"}
+    [qf-input "Tags" "clojure, sql" (:fact/tags-text qf)
+     [:easy-cv.ui.views.archive/update-quick-fact :fact/tags-text]]]
+   [common/button {:variant :primary :size :sm :on-click on-add
+                   :data-testid "quick-add-btn"} "Add"]
+   (when (and (= :person (:fact/kind qf)) on-add-person-cv)
+     [common/button {:variant :tonal :size :sm :on-click on-add-person-cv
+                     :data-testid "quick-add-person-cv-btn"} "Add + CV"])])
 (defn quick-add-card
   "Render inline form for quickly adding a fact to DataScript."
-  [{:keys [qf on-kind-change on-add]}]
+  [{:keys [qf has-configs? on-kind-change on-add on-add-person-cv
+           on-create-default]}]
   [common/card {:class (str "mb-4 !shadow-none " t/bg-card)}
-   [common/section-header "Quick Add Fact"]
+   [common/section-header "Quick Add Fact"
+    (when (and (false? has-configs?) on-create-default)
+      [common/button {:variant :tonal :size :xs :on-click on-create-default
+                      :data-testid "archive-create-default-config-btn"}
+       "New Default Config"])]
    [:div {:class "grid grid-cols-1 md:grid-cols-4 gap-2 items-end"}
     [qf-kind-select (:fact/kind qf) on-kind-change]
     [qf-input "Title / Name" "Clojure, Dev" (:fact/title qf)
      [:easy-cv.ui.views.archive/update-quick-fact :fact/title]]
-    [qf-input "Details / Category" "Category/summary" (:fact/detail qf)
+    [qf-input "Details / Category" "Category/email/role" (:fact/detail qf)
      [:easy-cv.ui.views.archive/update-quick-fact :fact/detail]]
-    [:div {:class "flex gap-2 items-end"}
-     [:div {:class "flex-grow"}
-      [qf-input "Tags" "clojure, sql" (:fact/tags-text qf)
-       [:easy-cv.ui.views.archive/update-quick-fact :fact/tags-text]]]
-     [common/button {:variant :primary :size :sm :on-click on-add} "Add"]]]])
+    [quick-add-actions qf on-add on-add-person-cv]]])

@@ -394,6 +394,25 @@
                         :on-click #(rf/dispatch [::set-source-tab key])}
          label])])])
 
+(defn- no-canonical-card
+  "Render empty-config recovery card with one-click default config creation."
+  []
+  [common/card {:data-testid "preview-empty-config-card"}
+   [:p {:class (str "text-sm mb-3 " t/text-muted)}
+    (str "No CVConfig found in DataScript archive. Create a default config "
+         "or add a new person & CV in Multi-CV Solver.")]
+   [:div {:class "flex flex-wrap gap-2"}
+    [common/button
+     {:variant :primary :size :sm
+      :data-testid "preview-create-default-config-btn"
+      :on-click #(rf/dispatch [:easy-cv.ui.views.solver/create-default-config])}
+     "New Default Config"]
+    [:a {:href "#/solver"
+         :on-click #(rf/dispatch [:easy-cv.ui.views.solver/open-new-person])}
+     [common/button {:variant :tonal :size :sm
+                     :data-testid "preview-new-person-link"}
+      "+ New Person & CV"]]]])
+
 (defn- preview-pane
   [canonical style-cfg outputs mode tab latex-state]
   [:div {:class "p-4 overflow-auto h-full"}
@@ -403,7 +422,7 @@
        :source [common/pre-block {:content (format-source-text outputs tab)}]
        :pdf [compiled-pdf-pane latex-state]
        [live-sheet-preview canonical style-cfg])
-     [common/card {} "No CVConfig found in DataScript archive."])])
+     [no-canonical-card])])
 
 (defn view
   "Style Customizer, live preview, and multi-format export view."
