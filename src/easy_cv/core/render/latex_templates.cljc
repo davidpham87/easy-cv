@@ -6,7 +6,7 @@
 (def latex-template-options
   "Ordered vector of selectable LaTeX formatter templates."
   [{:tpl/key :editorial-two-col
-    :tpl/label "Editorial Two-Col (DavidPham)"}
+    :tpl/label "Editorial Two-Col"}
    {:tpl/key :classic-academic
     :tpl/label "Classic Academic"}
    {:tpl/key :moderncv-banking
