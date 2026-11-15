@@ -146,11 +146,13 @@
   (let [exp-pri (if (= :position-first title-order)
                   "Principal Engineer" "Analytical Labs")
         exp-sub (if (= :position-first title-order)
-                  "Analytical Labs" "Principal Engineer")]
+                  "Analytical Labs" "Principal Engineer")
+        exp-htm (str "<div class=\"cv-item-title\"><strong>" exp-pri
+                     "</strong></div><div class=\"cv-item-sub\">"
+                     "<em class=\"cv-subtitle\">" exp-sub "</em>")]
     (and (= exp-pri (:pdf/title pdf-it))
          (= exp-sub (:pdf/subtitle pdf-it))
-         (str/includes? htm (str "<strong>" exp-pri "</strong> &mdash; "
-                                 exp-sub))
+         (str/includes? htm exp-htm)
          (str/includes? tex (str "\\cventry{" exp-pri "}{" exp-sub "}"))
          (str/includes? md (str "- **" exp-pri "** - " exp-sub)))))
 
@@ -200,3 +202,18 @@
                           (subs alt (doc-idx alt)))
                        (= (count-occurrences tex "\\begin{cvhighlights}")
                           (count-occurrences tex "\\end{cvhighlights}"))))))
+
+(defspec html-two-col-and-subrow-pbt 30
+  (prop/for-all [ly (gen/elements [nil :two-col :single-col])
+                 bundle (gens/gen-cv-bundle :junior)]
+                (let [cv (assoc-in (:cv/canonical bundle)
+                                   [:cv/style :layout] ly)
+                      htm (html/render-html cv)
+                      t-idx (str/index-of htm "class=\"cv-item-title\"")
+                      s-idx (str/index-of htm "class=\"cv-item-sub\"")]
+                  (and (html-balanced? htm)
+                       (= (not= ly :single-col)
+                          (str/includes? htm "class=\"cv-columns\""))
+                       (number? t-idx)
+                       (number? s-idx)
+                       (< t-idx s-idx)))))

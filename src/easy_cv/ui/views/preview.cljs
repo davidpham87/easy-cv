@@ -19,7 +19,7 @@
 (def default-style
   "Default visual style selection for live CV preview."
   {:design :academic
-   :layout :single-col
+   :layout :two-col
    :font :sans
    :density :balanced
    :chip-style :pill

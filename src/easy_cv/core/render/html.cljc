@@ -41,6 +41,24 @@
          (apply str (map #(str "<li>" (escape-html %) "</li>") hls))
          "</ul>")))
 
+(defn- render-item-heading
+  "Render title on line 1, then subtitle - period on a new line."
+  [title subtitle period]
+  (let [has-sub? (not (str/blank? subtitle))
+        has-per? (not (str/blank? period))]
+    (str "<div class=\"cv-item-title\"><strong>" (escape-html title)
+         "</strong></div>"
+         (when (or has-sub? has-per?)
+           (str "<div class=\"cv-item-sub\">"
+                (when has-sub?
+                  (str "<em class=\"cv-subtitle\">"
+                       (escape-html subtitle) "</em>"))
+                (when (and has-sub? has-per?)
+                  "<span class=\"cv-sub-sep\" aria-hidden=\"true\"> - </span>")
+                (when has-per?
+                  (str "<span class=\"cv-dates\">" period "</span>"))
+                "</div>")))))
+
 (defn- render-history-li
   "Render one work, education, or volunteer HistoryItem as HTML."
   [title-order item]
@@ -49,11 +67,7 @@
         desc (:history/description item)
         hls (schema/visible-highlights item)]
     (str "<li class=\"cv-item\">"
-         "<div class=\"cv-item-head\"><strong>"
-         (escape-html primary) "</strong>"
-         (when (seq subtitle) (str " &mdash; " (escape-html subtitle)))
-         (when dates (str "<span class=\"cv-dates\">" dates "</span>"))
-         "</div>"
+         (render-item-heading primary subtitle dates)
          (when desc (str "<p>" (escape-html desc) "</p>"))
          (render-highlights-ul hls)
          "</li>")))
@@ -73,11 +87,7 @@
   (let [skills (mapv #(if (map? %) (:skill/name %) (str %))
                      (:project/skills item))]
     (str "<li class=\"cv-item\">"
-         "<div class=\"cv-item-head\"><strong>"
-         (escape-html (:project/name item)) "</strong>"
-         (when-let [d (format-dates item)]
-           (str "<span class=\"cv-dates\">" d "</span>"))
-         "</div>"
+         (render-item-heading (:project/name item) nil (format-dates item))
          (when-let [d (:project/description item)]
            (str "<p>" (escape-html d) "</p>"))
          (render-project-tags skills)
@@ -95,16 +105,13 @@
 (defn- render-doc-li
   "Render one Document/Publication item as HTML."
   [item]
-  (str "<li class=\"cv-item\"><strong>"
-       (escape-html (:document/name item)) "</strong>"
-       (when (seq (:document/authors item))
-         (str " &mdash; "
-              (escape-html (str/join ", " (:document/authors item)))))
-       (when-let [v (:document/venue item)]
-         (str " <em>" (escape-html v) "</em>"))
-       (when-let [d (:document/date item)]
-         (str " (" (escape-html d) ")"))
-       "</li>"))
+  (let [authors (when (seq (:document/authors item))
+                  (str/join ", " (:document/authors item)))
+        sub (str/join " · "
+                      (remove str/blank? [authors (:document/venue item)]))]
+    (str "<li class=\"cv-item\">"
+         (render-item-heading (:document/name item) sub (:document/date item))
+         "</li>")))
 
 (defn- render-hobby-li
   "Render one Hobby item as HTML."
@@ -191,21 +198,70 @@
          "background:var(--cv-chip-bg);color:var(--cv-chip-fg);"
          "border:1px solid var(--cv-chip-border)}")))
 
+(defn- layout-and-item-css
+  []
+  (str ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;"
+       "gap:1.5rem;align-items:start}"
+       ".cv-col-main,.cv-col-side{min-width:0}"
+       ".cv-section>ul{list-style:none;padding-left:0;margin:.35rem 0 .9rem}"
+       ".cv-item{margin-bottom:.65rem}"
+       ".cv-item-title strong{color:#1e3a8a}"
+       ".cv-item-sub{display:flex;justify-content:space-between;"
+       "align-items:baseline;gap:.5rem;margin-top:.1rem}"
+       ".cv-subtitle{font-style:italic;color:#334155}"
+       ".cv-sub-sep{display:none}"
+       ".cv-dates{color:#1e293b;font-size:.88em;font-weight:600;"
+       "white-space:nowrap;margin-left:auto}"
+       ".cv-item ul{list-style:disc;padding-left:1.15rem;margin:.25rem 0}"
+       "@media (max-width:640px){.cv-columns{grid-template-columns:1fr}}"))
+
 (defn render-css
   "Generate self-contained CSS rules from CVStyle."
   [style]
   (str (css-vars-block style)
-       "body{font-family:var(--cv-font-body);max-width:820px;"
-       "margin:2rem auto;padding:1.5rem;color:#111;line-height:1.5;"
+       "body{font-family:var(--cv-font-body);max-width:960px;"
+       "margin:1.5rem auto;padding:1.5rem;color:#111;line-height:1.45;"
        "background:var(--cv-sheet-bg)}"
        "h1,h2{font-family:var(--cv-font-head)}"
        "h2{color:var(--cv-accent);"
-       "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.25rem}"
-       ".cv-dates{float:right;color:#475569;font-size:.9em}"
+       "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.2rem}"
+       (layout-and-item-css)
        (header-and-chip-css style)
        "@media print{@page{size:A4;margin:0}"
-       "html,body{margin:0;padding:14mm;max-width:none;background:#fff}"
+       "html,body,#cv-sheet{margin:0;padding:0;max-width:none;background:#fff}"
+       ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;gap:1.25rem}"
        "nav,header.app-header,.no-print{display:none!important}}"))
+
+(def ^:private single-col-layouts
+  #{:single-col :single-column :header-banner})
+
+(def ^:private side-section-ids
+  #{:education :documents :skills :hobbies})
+
+(defn- displayable-nonempty-sections
+  [sections]
+  (filterv #(and (schema/displayable? %)
+                 (seq (filter schema/displayable? (:section/items %))))
+           sections))
+
+(defn partition-html-sections
+  "Partition displayable sections into {:two-col? :main :side} for HTML."
+  [sections style opts]
+  (let [vis (displayable-nonempty-sections sections)
+        ly (or (:layout opts) (:layout style))
+        two-col? (and (not (contains? single-col-layouts ly))
+                      (> (count vis) 1))]
+    (if-not two-col?
+      {:two-col? false :main vis :side nil}
+      (let [main0 (filterv #(not (contains? side-section-ids (:section/id %)))
+                           vis)
+            side0 (filterv #(contains? side-section-ids (:section/id %)) vis)]
+        (if (and (seq main0) (seq side0))
+          {:two-col? true :main main0 :side side0}
+          (let [indexed (map-indexed vector vis)]
+            {:two-col? true
+             :main (mapv second (filter (comp even? first) indexed))
+             :side (mapv second (filter (comp odd? first) indexed))}))))))
 
 (defn- visible-canonical
   "Filter out hidden sections and items before JSON-LD serialization."
@@ -238,6 +294,19 @@
          (str "<p class=\"cv-summary\">" (escape-html sum) "</p>"))
        "</header>"))
 
+(defn- render-body-html
+  [canonical to opts]
+  (let [{:keys [two-col? main side]}
+        (partition-html-sections (:cv/sections canonical)
+                                 (:cv/style canonical) opts)
+        ren #(apply str (map (fn [s] (render-section-html s {:title-order to}))
+                             %))]
+    (if two-col?
+      (str "<div class=\"cv-columns\">"
+           "<div class=\"cv-col-main\">" (ren main) "</div>"
+           "<aside class=\"cv-col-side\">" (ren side) "</aside></div>")
+      (ren main))))
+
 (defn render-html
   "Render a CanonicalCV map into a standalone HTML5 string."
   ([canonical] (render-html canonical {}))
@@ -245,8 +314,7 @@
    (let [p (:cv/person canonical)
          css (or (:css opts) (render-css (:cv/style canonical)))
          to (schema/resolve-title-order canonical opts)
-         body (apply str (map #(render-section-html % {:title-order to})
-                              (:cv/sections canonical)))]
+         body (render-body-html canonical to opts)]
      (str "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
           "<title>" (escape-html (:cv/title canonical)) "</title>"
           "<style>" css "</style>"

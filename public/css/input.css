@@ -187,9 +187,10 @@ textarea:focus-visible {
     padding: 0 !important;
     background: #ffffff !important;
   }
-  #cv-sheet {
-    padding: 14mm !important;
-    margin: 0 auto !important;
+  #cv-sheet,
+  #cv-sheet > article {
+    padding: 0 !important;
+    margin: 0 !important;
     border: none !important;
     box-shadow: none !important;
   }

@@ -160,13 +160,15 @@
     :main-col "w-full"
     :side-col "w-full"}
    :two-col
-   {:body "grid grid-cols-1 md:grid-cols-2 gap-6"
-    :main-col "col-span-1"
-    :side-col "col-span-1"}
+   {:body "grid grid-cols-1 md:grid-cols-12 print:grid-cols-12 gap-6"
+    :main-col "md:col-span-7 print:col-span-7 min-w-0"
+    :side-col "md:col-span-5 print:col-span-5 min-w-0"}
    :sidebar
-   {:body "grid grid-cols-1 md:grid-cols-3 gap-6"
-    :main-col "md:col-span-2"
-    :side-col "md:col-span-1 border-t md:border-t-0 md:border-l md:pl-5"}
+   {:body "grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-6"
+    :main-col "md:col-span-2 print:col-span-2 min-w-0"
+    :side-col (str "md:col-span-1 print:col-span-1 border-t md:border-t-0 "
+                   "print:border-t-0 md:border-l print:border-l "
+                   "md:pl-5 print:pl-5 min-w-0")}
    :header-banner
    {:body "flex flex-col gap-5"
     :main-col "w-full"

@@ -137,10 +137,14 @@
    #(open-popup-and-read! page res)))
 
 (deftest html-frame-and-print-window-e2e-test
-  (testing "Standalone HTML opens in frame/window with headerless print CSS"
+  (testing "Two-col HTML opens in frame/window with title/sub-period lines"
     (async done
            (run-e2e! done html-frame-and-popup-flow!
                      (fn [{:keys [srcdoc popup-html]} errs]
                        (is (str/includes? srcdoc "@page{size:A4;margin:0}"))
+                       (is (str/includes? srcdoc "padding:0;max-width:none"))
+                       (is (str/includes? srcdoc "class=\"cv-columns\""))
+                       (is (str/includes? srcdoc "class=\"cv-item-title\""))
+                       (is (str/includes? srcdoc "class=\"cv-item-sub\""))
                        (is (str/includes? popup-html "id=\"cv-sheet\""))
                        (is (empty? errs)))))))

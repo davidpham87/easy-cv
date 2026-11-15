@@ -40,6 +40,9 @@
    :documents "Publications & Documents"
    :hobbies "Interests & Hobbies"})
 
+(def ^:private two-col-side-sections
+  #{:education :skills :hobbies :documents})
+
 (def ^:private sidebar-sections
   #{:skills :hobbies :documents})
 
@@ -175,6 +178,24 @@
      (for [[idx hl] (map-indexed vector highlights)]
        [:li {:key idx} hl])]))
 
+(defn- render-item-heading
+  "Render title on line 1 and subtitle - period on a new line below."
+  [title subtitle period classes & [badge]]
+  (let [has-sub? (not (str/blank? subtitle))
+        has-per? (not (str/blank? period))]
+    [:<>
+     [:div {:class "flex items-baseline justify-between gap-2"}
+      [:h3 {:class (str (:item-title classes) " break-words")} title]
+      badge]
+     (when (or has-sub? has-per?)
+       [:div {:class "flex items-baseline justify-between gap-2 mt-0.5"}
+        (when has-sub?
+          [:span {:class (str "italic " (:muted classes))} subtitle])
+        (when has-per?
+          [:span {:class (str "font-semibold shrink-0 ml-auto "
+                              (:muted classes))}
+           period])])]))
+
 (defn- render-history-item
   "Render a single work, education, or volunteer item."
   [item classes]
@@ -184,11 +205,7 @@
           span (date-span (:history/start-date item) (:history/end-date item))]
       [:article {:key (str (:item/uuid item) "-" (:history/title item))
                  :class (:item classes)}
-       [:div {:class "flex items-baseline justify-between gap-2"}
-        [:h3 {:class (:item-title classes)} primary]
-        (when span [:span {:class (:muted classes)} span])]
-       (when-not (str/blank? subtitle)
-         [:div {:class (:muted classes)} subtitle])
+       (render-item-heading primary subtitle span classes)
        (when-not (str/blank? (:history/description item))
          [:p {:class "mt-1"} (:history/description item)])
        (render-highlights-ul (schema/visible-highlights item))])))
@@ -211,9 +228,7 @@
         c-style (chip-inline-style colors)]
     [:article {:key (str (:item/uuid item) "-" (:project/name item))
                :class (:item classes)}
-     [:div {:class "flex items-baseline justify-between gap-2"}
-      [:h3 {:class (:item-title classes)} (:project/name item)]
-      (when span [:span {:class (:muted classes)} span])]
+     (render-item-heading (:project/name item) nil span classes)
      (when-not (str/blank? (:project/description item))
        [:p {:class "mt-1"} (:project/description item)])
      (when (seq skills)
@@ -225,22 +240,15 @@
   "Render a single publication, talk, diploma, or reference."
   [item classes colors]
   (let [authors (str/join ", " (:document/authors item))
-        meta-line (str/join " · "
-                            (remove str/blank?
-                                    [(:document/venue item)
-                                     (:document/date item)
-                                     (:document/doi item)]))
-        c-style (chip-inline-style colors)]
+        sub (str/join " · "
+                      (remove str/blank? [authors (:document/venue item)]))
+        per (or (:document/date item) (:document/doi item))
+        c-style (chip-inline-style colors)
+        badge (when-let [dt (:document/type item)]
+                [:span {:class (:badge classes) :style c-style} (name dt)])]
     [:article {:key (str (:item/uuid item) "-" (:document/name item))
                :class (:item classes)}
-     [:div {:class "flex items-baseline justify-between gap-2"}
-      [:h3 {:class (:item-title classes)} (:document/name item)]
-      (when-let [dt (:document/type item)]
-        [:span {:class (:badge classes) :style c-style} (name dt)])]
-     (when-not (str/blank? authors)
-       [:div {:class (:muted classes)} authors])
-     (when-not (str/blank? meta-line)
-       [:div {:class (:muted classes)} meta-line])]))
+     (render-item-heading (:document/name item) sub per classes badge)]))
 
 (defmulti render-section
   "Polymorphic Reagent renderer dispatching on :section/id."
@@ -309,6 +317,17 @@
      (for [[idx item] (map-indexed vector items)]
        [:div {:key idx :class (:item classes)} (pr-str item)])]))
 
+(defn- partition-two-col
+  [sections]
+  (let [vis (filter visible-section-items sections)
+        main0 (remove #(contains? two-col-side-sections (:section/id %)) vis)
+        side0 (filter #(contains? two-col-side-sections (:section/id %)) vis)]
+    (if (and (seq main0) (seq side0))
+      {:main main0 :side side0}
+      (let [indexed (map-indexed vector vis)]
+        {:main (map second (filter (comp even? first) indexed))
+         :side (map second (filter (comp odd? first) indexed))}))))
+
 (defn- partition-sections
   "Split sections into {:main [...] :side [...]} according to layout."
   [layout sections]
@@ -316,10 +335,7 @@
     (:sidebar :compact-grid)
     {:main (remove #(contains? sidebar-sections (:section/id %)) sections)
      :side (filter #(contains? sidebar-sections (:section/id %)) sections)}
-    :two-col
-    (let [indexed (map-indexed vector (filter visible-section-items sections))]
-      {:main (map second (filter (comp even? first) indexed))
-       :side (map second (filter (comp odd? first) indexed))})
+    :two-col (partition-two-col sections)
     {:main sections :side nil}))
 
 (defn- render-body
