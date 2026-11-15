@@ -1,18 +1,22 @@
 (ns easy-cv.ui.views-core-test
   "Re-frame slice isolation, solver workflow, and cv-blocks render tests."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.edn :as edn]
+            [clojure.test :refer [deftest is testing]]
             [clojure.test.check.clojure-test :refer [defspec]]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
             [datascript.core :as d]
             [day8.re-frame.test :as rf-test]
+            [easy-cv.core.db :as db]
             [easy-cv.core.generators :as cv-gen]
             [easy-cv.core.honeysql :as honeysql]
             [easy-cv.core.schema :as schema]
+            [easy-cv.core.solver :as core-solver]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.ui.components.cv-blocks :as cv-blocks]
             [easy-cv.ui.views.archive :as archive]
             [easy-cv.ui.views.solver :as solver]
+            [easy-cv.ui.views.solver-editor :as solver-ed]
             [malli.core :as m]
             [re-frame.core :as rf]
             [re-frame.db :as rf-db]))
@@ -180,3 +184,217 @@
      (and (m/validate schema/CanonicalCV cv)
           (= :article (first hiccup))
           (honeysql/valid-export? export-map)))))
+
+(defn- find-by-testid
+  "Find first Hiccup element vector having matching :data-testid."
+  [node tid]
+  (cond
+    (and (vector? node) (map? (second node))
+         (= tid (:data-testid (second node)))) node
+    (vector? node) (some #(find-by-testid % tid) (rest node))
+    (seq? node) (some #(find-by-testid % tid) node)))
+
+(defn- seed-solver!
+  "Reset DataScript conn and load tier archive with solver initialized."
+  [tier]
+  (reset-test-conn!)
+  (rf/dispatch [::archive/init])
+  (rf/dispatch [::solver/init])
+  (rf/dispatch [::archive/load-tier-archive tier]))
+
+(deftest solver-grouping-and-type-nav-test
+  (testing "Facts group by semantic kind and quick-nav filters cleanly"
+    (rf-test/run-test-sync
+     (seed-solver! :senior)
+     (let [items @(rf/subscribe [::solver/candidate-items])
+           grps (solver/group-by-kind items)
+           cnts (solver/type-counts items)]
+       (is (= (count items) (:count (first cnts))))
+       (is (= (count items) (reduce + 0 (map (comp count :items) grps))))
+       (rf/dispatch [::solver/set-active-type :skill])
+       (is (= :skill @(rf/subscribe [::solver/active-type])))
+       (let [tree (expand-hiccup [solver/view])]
+         (is (some? (find-by-testid tree "solver-type-nav")))
+         (is (some? (find-by-testid tree "solver-type-pill-skill")))
+         (is (some? (find-by-testid tree "solver-group-skill")))
+         (is (nil? (find-by-testid tree "solver-group-work"))))))))
+
+(deftest solver-bounded-display-and-show-more-test
+  (testing "Max visible nodes defaults to 12 and supports Show More (+12)"
+    (rf-test/run-test-sync
+     (seed-solver! :senior)
+     (let [items @(rf/subscribe [::solver/candidate-items])]
+       (is (> (count items) 12))
+       (is (= 12 @(rf/subscribe [::solver/max-visible-nodes])))
+       (let [tree (expand-hiccup [solver/view])
+             banner (find-by-testid tree "solver-count-banner")]
+         (is (some? (find-by-testid tree "solver-show-more-btn")))
+         (is (some? (find-by-testid tree "solver-max-nodes-select")))
+         (is (= (str "Showing 12 of " (count items)) (nth banner 2))))
+       (rf/dispatch [::solver/show-more-nodes])
+       (is (= 24 @(rf/subscribe [::solver/max-visible-nodes])))
+       (rf/dispatch [::solver/set-max-visible-nodes 48])
+       (is (= 48 @(rf/subscribe [::solver/max-visible-nodes])))
+       (rf/dispatch [::solver/set-max-visible-nodes 5])
+       (is (= 5 @(rf/subscribe [::solver/max-visible-nodes])))))))
+
+(defn- synthetic-item
+  "Create minimal synthetic candidate item for property-based tests."
+  [idx k]
+  (let [u (random-uuid)]
+    (case k
+      :work {:item/uuid u :history/type :work :history/title (str "Job " idx)}
+      :project {:item/uuid u :project/name (str "Proj " idx)}
+      {:item/uuid u :skill/name (str "Skill " idx)})))
+
+(defspec solver-max-visible-nodes-cap-invariant 30
+  (prop/for-all
+   [n (gen/choose 0 35)
+    max-n (gen/choose 1 30)
+    type-k (gen/elements [:all :work :skill :project])]
+   (let [kinds [:work :skill :project]
+         items (mapv #(synthetic-item % (nth kinds (mod % 3))) (range n))
+         res (solver/visible-fact-slice items type-k max-n)
+         grp-cnt (reduce + 0 (map (comp count :items) (:groups res)))]
+     (and (<= (:visible-count res) max-n)
+          (<= (:visible-count res) (:filtered-count res))
+          (= (:visible-count res) (count (:visible-items res)))
+          (= (:visible-count res) grp-cnt)))))
+
+(defn- editor-data
+  "Parse current solver node editor EDN text into a Clojure map."
+  []
+  (:data (solver-ed/parse-node-edn
+          (:text @(rf/subscribe [::solver/node-editor])))))
+
+(defn- has-db-id?
+  "True if any nested map inside form contains :db/id."
+  [form]
+  (cond
+    (map? form) (or (contains? form :db/id)
+                    (boolean (some has-db-id? (vals form))))
+    (coll? form) (boolean (some has-db-id? form))
+    :else false))
+
+(deftest solver-node-editor-edn-and-highlights-test
+  (testing "Node editor handles EDN validation, children, and display toggles"
+    (is (false? (:ok? (solver-ed/parse-node-edn "{"))))
+    (is (false? (:ok? (solver-ed/parse-node-edn "[1 2]"))))
+    (is (false? (:ok? (solver-ed/parse-node-edn "{:output/display? 1}"))))
+    (is (false? (:ok? (solver-ed/parse-node-edn "{:history/highlights [1]}"))))
+    (rf-test/run-test-sync
+     (seed-solver! :junior)
+     (let [w (first (filter #(= :work (solver/item-kind %))
+                            @(rf/subscribe [::solver/candidate-items])))]
+       (rf/dispatch [::solver/open-node-editor (:item/uuid w)])
+       (let [ed @(rf/subscribe [::solver/node-editor])
+             parsed (edn/read-string (:text ed))
+             tree (expand-hiccup [solver/view])]
+         (is (:open? ed))
+         (is (not (has-db-id? parsed)))
+         (is (some? (find-by-testid tree "solver-node-editor")))
+         (is (some? (find-by-testid tree "solver-apply-override-btn")))
+         (is (some? (find-by-testid tree "solver-save-fact-btn")))
+         (is (some? (find-by-testid tree "solver-toggle-item-display-btn")))
+         (rf/dispatch [::solver/toggle-node-display])
+         (is (false? (:output/display? (editor-data))))
+         (when (seq (:history/highlights parsed))
+           (rf/dispatch [::solver/toggle-highlight-display 0])
+           (is (false? (:output/display?
+                        (first (:history/highlights (editor-data)))))))
+         (rf/dispatch [::solver/close-node-editor])
+         (is (false? (:open? @(rf/subscribe [::solver/node-editor])))))))))
+
+(defn- solved-work-items
+  "Extract :work section items from solved CanonicalCV."
+  [cv-id]
+  (->> (:cv/sections (core-solver/solve-cv @fx-ds/conn cv-id))
+       (filter #(= :work (:section/id %)))
+       first
+       :section/items))
+
+(deftest solver-override-vs-archive-save-test
+  (testing "Override isolates to active CV; Save Archive mutates DataScript"
+    (rf-test/run-test-sync
+     (seed-solver! :junior)
+     (let [first-id @(rf/subscribe [::solver/active-cv-id])
+           w (first (filter #(= :work (solver/item-kind %))
+                            @(rf/subscribe [::solver/candidate-items])))
+           uid (:item/uuid w)]
+       (rf/dispatch [::solver/set-new-cv-title "Tailored CV"])
+       (rf/dispatch [::solver/create-cv-target])
+       (rf/dispatch [::solver/open-node-editor uid])
+       (let [d (editor-data)
+             hl-off (assoc d :history/title "CV2 Role" :output/display? true
+                           :history/highlights
+                           [{:item/uuid (random-uuid)
+                             :highlight/text "Hidden bullet"
+                             :output/display? false}])]
+         (rf/dispatch [::solver/set-node-editor-text
+                       (solver-ed/pretty-edn hl-off)])
+         (rf/dispatch [::solver/save-node-override])
+         (is (= "CV2 Role"
+                (get-in (db/find-cv-config @fx-ds/conn :tailored-cv)
+                        [:cv/overrides uid :history/title])))
+         (is (nil? (get-in (db/find-cv-config @fx-ds/conn first-id)
+                           [:cv/overrides uid])))
+         (let [w2 (first (filter #(= uid (:item/uuid %))
+                                 (solved-work-items :tailored-cv)))
+               w1 (first (filter #(= uid (:item/uuid %))
+                                 (solved-work-items first-id)))]
+           (is (= "CV2 Role" (:history/title w2)))
+           (is (empty? (:history/highlights w2)))
+           (is (not= "CV2 Role" (:history/title w1))))
+         (rf/dispatch [::solver/set-node-editor-text
+                       (solver-ed/pretty-edn
+                        (assoc d :history/title "Archived Role"
+                               :output/display? true
+                               :history/highlights
+                               [{:highlight/text "Shipped v2"
+                                 :output/display? false}]))])
+         (rf/dispatch [::solver/save-node-archive])
+         (let [ent (d/entity @fx-ds/conn [:item/uuid uid])
+               pulled (solver-ed/pull-node-with-children @fx-ds/conn nil uid)]
+           (is (= "Archived Role" (:history/title ent)))
+           (is (false? (:output/display?
+                        (first (:history/highlights pulled)))))))))))
+
+(deftest solver-node-archive-tx-children-test
+  (testing "Pull and archive tx round-trip highlights and project skills"
+    (let [conn (d/create-conn schema/ds-schema)
+          p-uid (random-uuid)
+          s-uid (random-uuid)]
+      (d/transact! conn [{:item/uuid s-uid :skill/name "Clojure"}
+                         {:item/uuid p-uid :project/name "Solver"
+                          :project/skills [[:item/uuid s-uid]]
+                          :output/display? true}])
+      (let [pulled (solver-ed/pull-node-with-children @conn nil p-uid)
+            edited (assoc pulled :project/name "Solver v2"
+                          :project/skills [{:item/uuid s-uid
+                                            :skill/name "ClojureScript"}])
+            tx (solver-ed/build-archive-tx @conn p-uid edited)]
+        (is (= "Clojure" (get-in pulled [:project/skills 0 :skill/name])))
+        (d/transact! conn tx)
+        (let [after (solver-ed/pull-node-with-children @conn nil p-uid)]
+          (is (= "Solver v2" (:project/name after)))
+          (is (= "ClojureScript"
+                 (get-in after [:project/skills 0 :skill/name]))))))))
+
+(defspec node-edn-roundtrip-and-display-toggle-invariant 25
+  (prop/for-all
+   [title (gen/not-empty gen/string-alphanumeric)
+    disp? gen/boolean
+    hls (gen/vector (gen/tuple (gen/not-empty gen/string-alphanumeric)
+                               gen/boolean) 1 5)]
+   (let [m {:item/uuid (random-uuid) :history/type :work :history/title title
+            :output/display? disp?
+            :history/highlights (mapv (fn [[t b]] {:highlight/text t
+                                                   :output/display? b}) hls)}
+         parsed (:data (solver-ed/parse-node-edn (solver-ed/pretty-edn m)))
+         flipped (solver-ed/toggle-item-display-in-map parsed)
+         hl-flipped (solver-ed/toggle-hl-display-in-map parsed 0)]
+     (and (= m parsed)
+          (= (not disp?) (:output/display? flipped))
+          (= disp? (:output/display? hl-flipped))
+          (= (not (second (first hls)))
+             (:output/display? (first (:history/highlights hl-flipped))))))))
