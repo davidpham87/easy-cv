@@ -29,7 +29,7 @@
                  :disabled (empty? configs)}
         (if active-id (str active-id) ""))
       (if (empty? configs)
-        [(select-opt "" "No CV configs created yet")]
+        (select-opt "" "No CV configs created yet")
         (for [c configs]
           (select-opt (str (:cv/id c))
                       (str (or (:cv/title c) (:cv/id c))))))]]))
@@ -45,7 +45,7 @@
                  :data-testid "solver-person-select"}
         (if selected-person-id (str selected-person-id) ""))
       (if (empty? persons)
-        [(select-opt "" "Auto: New Candidate")]
+        (select-opt "" "Auto: New Candidate")
         (for [p persons]
           (select-opt (str (:item/uuid p)) (person-label p))))]]))
 

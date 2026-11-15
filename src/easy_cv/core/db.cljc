@@ -157,6 +157,12 @@
        (sort-by (comp str :cv/id))
        vec))
 
+(defn all-entities
+  "Query all facts plus CVConfig entities without duplicating UUID items."
+  [db]
+  (vec (concat (all-facts db)
+               (remove :item/uuid (list-cv-configs db)))))
+
 (defn find-cv-config
   "Lookup a CVConfig entity by :cv/id or :item/uuid, returning nil if absent."
   [db cv-id]

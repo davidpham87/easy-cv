@@ -34,8 +34,7 @@
   [ds-db id-str]
   (when (and ds-db id-str)
     (first (filter #(= id-str (ag/entity-id-str %))
-                   (concat (db/all-facts ds-db)
-                           (db/list-cv-configs ds-db))))))
+                   (db/all-entities ds-db)))))
 
 (defn- entity-draft
   [entity fmt]
@@ -329,7 +328,7 @@
   (rf/reg-sub sub-k :<- [::slice]
               (fn [s _] (let [v (get s field)] (if (some? v) v default-v)))))
 (rf/reg-sub ::all-facts :<- [:easy-cv.fx.datascript/db]
-            (fn [ds-db _] (db/all-facts ds-db)))
+            (fn [ds-db _] (db/all-entities ds-db)))
 (rf/reg-sub ::cv-configs :<- [:easy-cv.fx.datascript/db]
             (fn [ds-db _] (db/list-cv-configs ds-db)))
 (rf/reg-sub ::fact-counts :<- [::all-facts]
@@ -367,7 +366,8 @@
                                (keyword (.. % -target -value))])]
     [:div [common/label "Fact Type"]
      [common/select
-      (with-val {:class "w-full text-sm" :on-change on-type} (subs (str ft) 1))
+      (with-val {:class "w-full text-sm" :data-testid "archive-filter-type"
+                 :on-change on-type} (subs (str ft) 1))
       (for [k fact-type-options]
         (let [s (subs (str k) 1)] (select-opt s s)))]]))
 

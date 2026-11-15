@@ -12,26 +12,54 @@
 (def ^:private default-preload-packages
   #js ["/core/busytex/texlive-recommended.js"])
 
+(defn- resolve-base-path
+  "Resolve BusyTeX asset base path cleanly for root or subpath hosting."
+  [base-path]
+  (or base-path
+      (if (and (exists? js/window) (exists? (.-location js/window)))
+        (let [u (js/URL. "core/busytex" (.. js/window -location -href))]
+          (.-pathname u))
+        default-base-path)))
+
+(defn- resolve-preload-pkgs
+  "Resolve preload TeX data package URLs under resolved base-path."
+  [bp preload-pkgs]
+  (or preload-pkgs
+      (if (= bp default-base-path)
+        default-preload-packages
+        #js [(str bp "/texlive-recommended.js")])))
+
 (defn- make-runner
-  "Instantiate BusyTexRunner configured to load assets under /core/busytex."
+  "Instantiate BusyTexRunner configured to load assets under base-path."
   [base-path preload-pkgs]
-  (let [pkgs (or preload-pkgs default-preload-packages)]
+  (let [bp (resolve-base-path base-path)
+        pkgs (resolve-preload-pkgs bp preload-pkgs)]
     (BusyTexRunner.
-     #js {"busytexBasePath" (or base-path default-base-path)
+     #js {"busytexBasePath" bp
           "verbose" false
           "engineMode" "combined"
           "preloadDataPackages" pkgs
           "catalogDataPackages" pkgs})))
 
+(defn- init-runner-with-fallback!
+  "Try Web Worker BusyTeX first; fall back to direct script mode if blocked."
+  [base-path preload-pkgs]
+  (let [^js w-runner (make-runner base-path preload-pkgs)]
+    (-> (.initialize w-runner true)
+        (.then (fn [_] w-runner))
+        (.catch (fn [_]
+                  (when (.-terminate w-runner) (.terminate w-runner))
+                  (let [^js d-runner (make-runner base-path preload-pkgs)]
+                    (-> (.initialize d-runner false)
+                        (.then (fn [_] d-runner)))))))))
+
 (defn ensure-runner!
-  "Lazily initialize and cache a Web Worker BusyTexRunner Promise."
-  ([] (ensure-runner! default-base-path default-preload-packages))
+  "Lazily initialize and cache a BusyTexRunner Promise (worker or direct)."
+  ([] (ensure-runner! nil nil))
   ([base-path preload-pkgs]
    (if-let [p @runner-atom]
      p
-     (let [^js runner (make-runner base-path preload-pkgs)
-           p (-> (.initialize runner true)
-                 (.then (fn [_] runner))
+     (let [p (-> (init-runner-with-fallback! base-path preload-pkgs)
                  (.catch (fn [^js err]
                            (reset! runner-atom nil)
                            (throw err))))]
