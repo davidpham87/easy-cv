@@ -100,7 +100,8 @@
     [layout/page-container {}
      [layout/flex-col {:class "w-full h-full overflow-hidden"}
       [:div {:class "print:hidden"}
-       [nav/top-bar {:active-label "Easy CV"}]]
+       [nav/top-bar {:active-label "Easy CV"
+                     :active-route route-kw}]]
       [nav/portal-to-top-bar [theme-toggle]]
       [layout/main {}
        [view route-kw]]]]))

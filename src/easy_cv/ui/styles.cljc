@@ -27,6 +27,7 @@
    [:density {:optional true} :keyword]
    [:chip-style {:optional true} :keyword]
    [:palette {:optional true} :keyword]
+   [:title-order {:optional true} [:enum :institution-first :position-first]]
    [:colors {:optional true} ColorMap]
    [:class-overrides {:optional true} [:map-of :keyword :string]]])
 
@@ -52,7 +53,7 @@
 (def design-presets
   "Visual design presets for rendered CV sheets."
   {:academic
-   {:sheet "bg-white text-stone-900 p-8 shadow-sm border border-stone-200"
+   {:sheet "bg-white text-stone-900 p-8 border border-stone-200"
     :header "pb-4 mb-5 border-b-2 border-stone-800"
     :title "text-3xl font-bold tracking-tight text-stone-950"
     :subtitle "text-sm text-stone-600 mt-1"
@@ -74,7 +75,9 @@
     :muted "text-neutral-500 text-xs"
     :divider "border-neutral-200"}
    :modern
-   {:sheet "bg-white text-slate-900 p-8 shadow-md border-t-4 border-indigo-600"
+   {:sheet
+    (str "bg-white text-slate-900 p-8 border border-slate-200 "
+         "border-t-4 border-t-indigo-600")
     :header "pb-4 mb-5 border-b border-slate-200"
     :title "text-3xl font-extrabold tracking-tight text-slate-950"
     :subtitle "text-sm font-medium text-indigo-700 mt-1"
@@ -97,7 +100,7 @@
     :divider "border-gray-300"}
    :material-tonal
    {:sheet
-    (str "bg-slate-50 text-slate-900 p-8 rounded-2xl shadow-md "
+    (str "bg-slate-50 text-slate-900 p-8 rounded-2xl "
          "border border-indigo-100")
     :header "bg-indigo-50 text-indigo-950 p-5 rounded-xl mb-5"
     :title "text-3xl font-bold tracking-tight text-indigo-950"
@@ -112,7 +115,7 @@
    :zenburn-cv
    {:sheet
     (str "bg-[#3f3f3f] text-[#dcdccc] p-8 rounded-lg "
-         "border border-[#5f5f5f] shadow-md")
+         "border border-[#5f5f5f]")
     :header "pb-4 mb-5 border-b border-[#6f6f6f]"
     :title "text-3xl font-bold tracking-tight text-[#f0dfaf]"
     :subtitle "text-sm text-[#8cd0d3] mt-1"
@@ -124,7 +127,7 @@
     :muted "text-[#9fc59f] text-xs"
     :divider "border-[#5f5f5f]"}
    :nordic-slate
-   {:sheet "bg-slate-50 text-slate-900 p-8 border border-slate-300 shadow-sm"
+   {:sheet "bg-slate-50 text-slate-900 p-8 border border-slate-300"
     :header "pb-4 mb-5 border-b-2 border-slate-700"
     :title "text-3xl font-bold tracking-tight text-slate-900"
     :subtitle "text-sm font-medium text-sky-800 mt-1"
@@ -136,7 +139,9 @@
     :muted "text-slate-600 text-xs"
     :divider "border-slate-300"}
    :swiss-editorial
-   {:sheet "bg-white text-neutral-950 p-8 border-t-8 border-red-600 shadow-sm"
+   {:sheet
+    (str "bg-white text-neutral-950 p-8 border border-neutral-200 "
+         "border-t-8 border-t-red-600")
     :header "pb-4 mb-6 border-b-2 border-neutral-950"
     :title "text-4xl font-black tracking-tight text-neutral-950"
     :subtitle "text-sm font-medium text-red-700 mt-1"
@@ -199,6 +204,11 @@
    :airy
    {:section "mb-6"
     :item "py-2 text-base leading-relaxed"}})
+
+(def title-order-presets
+  "Display order options for CV history item headings."
+  {:institution-first "Institution first"
+   :position-first "Position / degree first"})
 
 (def chip-presets
   "Badge and skill chip shape/style Tailwind v4 presets."

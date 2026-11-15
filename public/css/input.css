@@ -2,15 +2,9 @@
 @source "../../src";
 
 :root {
-  --md-elevation-1:
-    0 1px 2px rgba(0, 0, 0, 0.12),
-    0 1px 3px 1px rgba(0, 0, 0, 0.08);
-  --md-elevation-2:
-    0 2px 6px 2px rgba(0, 0, 0, 0.12),
-    0 1px 2px rgba(0, 0, 0, 0.16);
-  --md-elevation-3:
-    0 4px 12px 3px rgba(0, 0, 0, 0.14),
-    0 2px 4px rgba(0, 0, 0, 0.18);
+  --md-elevation-1: none;
+  --md-elevation-2: none;
+  --md-elevation-3: none;
   --md-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --md-ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
 }
@@ -18,21 +12,22 @@
 @layer components {
   .m3-tonal-surface {
     background-color: var(--md-surface-container, var(--bg-card));
-    box-shadow: var(--md-elevation-1);
+    box-shadow: none;
   }
 
   .m3-card-elevated {
     background-color: var(--md-surface-container, var(--bg-card));
-    box-shadow: var(--md-elevation-1);
+    box-shadow: none;
   }
 
   .m3-card-elevated:hover {
-    box-shadow: var(--md-elevation-2);
+    border-color: var(--md-outline, var(--border-hover));
+    box-shadow: none;
   }
 
   .m3-menu-surface {
     background-color: var(--md-surface-container-high, var(--bg-card));
-    box-shadow: var(--md-elevation-3);
+    box-shadow: none;
   }
 }
 
@@ -69,6 +64,24 @@
   }
 }
 
+@keyframes m3-drawer-enter {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes m3-scrim-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   body {
     transition:
@@ -86,6 +99,15 @@
     will-change: transform, opacity;
   }
 
+  .m3-drawer-enter {
+    animation: m3-drawer-enter 220ms var(--md-ease-decelerate) both;
+    will-change: transform;
+  }
+
+  .m3-scrim-enter {
+    animation: m3-scrim-enter 180ms var(--md-ease-standard) both;
+  }
+
   .m3-menu-enter {
     animation: m3-menu-enter 180ms var(--md-ease-decelerate) both;
     transform-origin: top left;
@@ -101,32 +123,23 @@
 
   .m3-hover-lift {
     transition:
-      transform 200ms var(--md-ease-standard),
-      box-shadow 200ms var(--md-ease-standard),
       background-color 180ms ease,
-      border-color 180ms ease;
-    will-change: transform;
+      border-color 180ms ease,
+      color 180ms ease;
+    box-shadow: none;
   }
 
   .m3-hover-lift:hover {
-    transform: translate3d(0, -1px, 0);
-  }
-
-  .m3-hover-lift:active {
-    transform: translate3d(0, 0, 0) scale(0.985);
+    border-color: var(--md-outline, var(--border-hover));
+    box-shadow: none;
   }
 
   .m3-interactive {
     transition:
-      transform 160ms var(--md-ease-standard),
       background-color 160ms ease,
       border-color 160ms ease,
-      box-shadow 180ms ease;
-    will-change: transform;
-  }
-
-  .m3-interactive:active {
-    transform: scale(0.97);
+      color 160ms ease;
+    box-shadow: none;
   }
 }
 

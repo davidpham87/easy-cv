@@ -49,6 +49,18 @@
        :else [])))
 
 #?(:cljs
+   (defn- find-by-testid
+     "Finds the first Hiccup element matching :data-testid."
+     [node testid]
+     (cond
+       (and (vector? node) (map? (second node))
+            (= testid (:data-testid (second node))))
+       node
+       (vector? node) (some #(find-by-testid % testid) (rest node))
+       (seq? node) (some #(find-by-testid % testid) node)
+       :else nil)))
+
+#?(:cljs
    (deftest all-twelve-themes-and-dark-bg-test
      (testing "All 12 themes exist and :dark preserves #2e3440 bg"
        (is (= expected-themes (set (keys theme/theme-presets))))
@@ -60,7 +72,7 @@
 
 #?(:cljs
    (defspec all-themes-resolve-md3-vars-pbt 36
-     (testing "Every theme resolves standard and MD3 CSS vars cleanly"
+     (testing "Every theme resolves standard and flat MD3 CSS vars cleanly"
        (prop/for-all
         [k (gen/elements (vec expected-themes))]
         (let [palette (theme/theme-by-id k)
@@ -68,8 +80,11 @@
               req ["--bg-page" "--bg-card" "--text-primary" "--md-surface"
                    "--md-surface-container" "--md-surface-container-high"
                    "--md-primary" "--md-on-primary" "--md-secondary-container"
-                   "--md-outline" "--md-elevation-1" "--md-elevation-2"]]
+                   "--md-outline"]]
           (and (map? palette)
+               (= "none" (get vars "--md-elevation-1"))
+               (= "none" (get vars "--md-elevation-2"))
+               (= "none" (get vars "--md-elevation-3"))
                (every? #(not (str/blank? (get vars %))) req)))))))
 
 #?(:cljs
@@ -102,16 +117,63 @@
 
 #?(:cljs
    (deftest md3-primitives-and-e2e-selectors-test
-     (testing "MD3 corners/surfaces and E2E navigation selectors preserved"
+     (testing "Flat MD3 surfaces and E2E navigation selectors preserved"
        (let [btn (common/button {:variant :primary :size :sm} "Save")
              card (common/card {} "Body")
-             bar (expand-hiccup [nav/top-bar {:active-label "Easy CV"}])
+             bar (expand-hiccup [nav/top-bar {:active-label "Easy CV"
+                                              :active-route :archive}])
              menu (expand-hiccup [nav/menu-button])
              nav-btn (first (collect-tags menu :button))
              split (layout/split-view {:ratio :1-2} [:div "L"] [:div "R"])]
          (is (str/includes? (get-in btn [1 :class]) "rounded-full"))
+         (is (not (str/includes? (get-in btn [1 :class]) "shadow-")))
          (is (str/includes? (get-in card [1 :class]) "rounded-2xl"))
+         (is (str/includes? (get-in split [1 :class]) theme/bg-page))
          (is (= :div (first bar)))
          (is (= :div (first split)))
          (is (= "Navigation" (get-in nav-btn [1 :title])))
          (is (some #(= "CV Solver" (:nav/label %)) nav/nav-items))))))
+
+#?(:cljs
+   (deftest m3-drawer-reframe-isolation-test
+     (testing "Drawer toggle/close isolates [:ui :navigation :drawer-open?]"
+       (rf-test/run-test-sync
+        (rf/reg-event-db ::seed-nav
+                         (fn [_ _] {:archive {:ok true}
+                                    :ui {:theme :dark}}))
+        (rf/dispatch [::seed-nav])
+        (let [open-sub (rf/subscribe
+                        [:easy-cv.ui.components.navigation/drawer-open?])]
+          (is (false? @open-sub))
+          (rf/dispatch [:easy-cv.ui.components.navigation/toggle-drawer])
+          (is (true? @open-sub))
+          (is (= {:ok true} (:archive @rf-db/app-db)))
+          (is (= :dark (get-in @rf-db/app-db [:ui :theme])))
+          (rf/dispatch [:easy-cv.ui.components.navigation/close-drawer])
+          (is (false? @open-sub)))))))
+
+#?(:cljs
+   (deftest m3-drawer-hiccup-and-active-pill-test
+     (testing "Open drawer renders scrim, panel, close btn, and active pill"
+       (rf-test/run-test-sync
+        (let [closed (expand-hiccup [nav/top-bar {:active-route :solver}])]
+          (is (nil? (find-by-testid closed "m3-navigation-drawer")))
+          (rf/dispatch [:easy-cv.ui.components.navigation/toggle-drawer])
+          (let [open (expand-hiccup [nav/top-bar {:active-route :solver}])
+                drawer (find-by-testid open "m3-navigation-drawer")
+                scrim (find-by-testid open "m3-drawer-scrim")
+                close-b (find-by-testid open "close-drawer-btn")
+                links (collect-tags drawer :a)
+                solver-a (first (filter #(= "CV Solver" (last %)) links))]
+            (is (some? drawer))
+            (is (some? scrim))
+            (is (some? close-b))
+            (is (str/includes? (get-in drawer [1 :class]) "w-72"))
+            (is (not (str/includes? (get-in drawer [1 :class]) "shadow-")))
+            (is (= "page" (get-in solver-a [1 :aria-current])))
+            (is (str/includes? (get-in solver-a [1 :class])
+                               theme/md-secondary-container))
+            ((get-in scrim [1 :on-click]))
+            (let [sub (rf/subscribe
+                       [:easy-cv.ui.components.navigation/drawer-open?])]
+              (is (false? @sub)))))))))

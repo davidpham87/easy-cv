@@ -11,10 +11,10 @@
 (def ^:private button-sizes
   {:xs (cls "text-xs px-3 py-1 rounded-full font-medium m3-interactive"
             t/bg-button-xs t/bg-button-xs-hover t/text-button)
-   :sm (cls "py-1.5 px-4 text-sm font-medium rounded-full shadow-sm"
-            "hover:shadow m3-interactive")
-   :md (cls "py-2 px-5 text-sm font-semibold rounded-full shadow-sm"
-            "hover:shadow-md m3-interactive")})
+   :sm (cls "py-1.5 px-4 text-sm font-medium rounded-full border"
+            t/md-outline-variant "m3-interactive")
+   :md (cls "py-2 px-5 text-sm font-semibold rounded-full border"
+            t/md-outline-variant "m3-interactive")})
 
 (def ^:private button-variants
   {:primary (cls t/bg-button-primary t/bg-button-primary-hover
@@ -226,7 +226,7 @@
                       "m3-interactive"
                       (if (= tid active-tab-id)
                         (cls t/bg-card t/border-default t/text-accent
-                             "-mb-px pb-2.5 z-10 shadow-sm")
+                             "-mb-px pb-2.5 z-10")
                         (cls t/bg-input "border-transparent"
                              t/text-secondary "pb-2 opacity-75")))]
     [:div {:class item-cls :on-click #(when on-change (on-change tid))}
@@ -267,7 +267,7 @@
                         "m3-interactive"
                         (if active?
                           (cls t/md-secondary-container
-                               t/md-on-secondary-container "shadow-sm")
+                               t/md-on-secondary-container)
                           (cls "bg-transparent opacity-80 hover:opacity-100"
                                t/text-secondary)))]
        ^{:key (str tid)}

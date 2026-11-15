@@ -352,12 +352,9 @@
   (get theme-presets theme-key (:light theme-presets)))
 
 (def ^:private md3-elevations
-  {"--md-elevation-1"
-   "0 1px 2px rgba(0,0,0,0.12), 0 1px 3px 1px rgba(0,0,0,0.08)"
-   "--md-elevation-2"
-   "0 2px 6px 2px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.16)"
-   "--md-elevation-3"
-   "0 4px 12px 3px rgba(0,0,0,0.14), 0 2px 4px rgba(0,0,0,0.18)"})
+  {"--md-elevation-1" "none"
+   "--md-elevation-2" "none"
+   "--md-elevation-3" "none"})
 
 (defn- mix-srgb
   [a pct b]
