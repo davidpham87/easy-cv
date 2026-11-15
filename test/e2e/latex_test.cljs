@@ -89,12 +89,22 @@
   (testing "BusyTeX WASM compiles rendered Easy CV LaTeX into a valid PDF"
     (async done
            (-> (support/with-app-page
-                 (fn [page url errors]
-                   (-> (trigger-compile-flow! page url)
-                       (.then (fn [res]
-                                (assert-valid-pdf-result!
-                                 res "default-pdflatex")
-                                (is (empty? @errors)))))))
+                 (fn [^js page url errors]
+                   (let [tpl-sel "[data-testid='cv-latex-template-select']"
+                         cmp-sel "[data-testid='compile-latex-pdf-btn']"
+                         ^js tsel (.locator page tpl-sel)
+                         ^js btn (.locator page cmp-sel)]
+                     (-> (trigger-compile-flow! page url)
+                         (.then (fn [res]
+                                  (assert-valid-pdf-result!
+                                   res "editorial-two-col")
+                                  (.selectOption tsel "moderncv-banking")))
+                         (.then #(wait-compile-cycle! page btn 90000))
+                         (.then #(read-compile-result! page))
+                         (.then (fn [res]
+                                  (assert-valid-pdf-result!
+                                   res "moderncv-banking")
+                                  (is (empty? @errors))))))))
                (.catch (fn [err] (is (nil? err))))
                (.finally done)))))
 

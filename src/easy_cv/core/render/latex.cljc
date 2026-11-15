@@ -2,6 +2,7 @@
   "Pure .cljc LaTeX (.tex + .bib) CV renderer with full special-char escaping."
   (:require [clojure.string :as str]
             [easy-cv.core.bibtex :as bibtex]
+            [easy-cv.core.render.latex-templates :as tpl]
             [easy-cv.core.schema :as schema]))
 
 (def ^:private latex-char-escapes
@@ -58,100 +59,6 @@
            (when-not (str/blank? (or start-date (:project/start-date item)))
              (str " -- " (if (str/blank? ed) "Present" (escape-latex ed))))))))
 
-(defn- render-highlights-tex
-  "Format visible non-blank highlights as a nested LaTeX itemize block."
-  [hls]
-  (let [clean (remove str/blank? hls)]
-    (when (seq clean)
-      (str "\n  \\begin{itemize}\n"
-           (apply str (map #(str "    \\item " (escape-latex %) "\n") clean))
-           "  \\end{itemize}"))))
-
-(defn- render-history-tex
-  "Format one work/education/volunteer item as a LaTeX \\item."
-  [title-order item]
-  (let [{:keys [primary subtitle]} (schema/history-heading item title-order)
-        dates (format-dates item)
-        desc (:history/description item)
-        hls (schema/visible-highlights item)]
-    (str "\\item \\textbf{" (escape-latex primary) "}"
-         (when-not (str/blank? subtitle)
-           (str " --- " (escape-latex subtitle)))
-         (when dates (str " \\hfill " dates))
-         (when-not (str/blank? desc) (str "\\\\\n  " (escape-latex desc)))
-         (render-highlights-tex hls)
-         "\n")))
-
-(defn- render-project-tex
-  "Format one Project item as a LaTeX \\item."
-  [item]
-  (let [desc (:project/description item)]
-    (str "\\item \\textbf{" (escape-latex (:project/name item)) "}"
-         (when-let [d (format-dates item)] (str " \\hfill " d))
-         (when-not (str/blank? desc) (str "\\\\\n  " (escape-latex desc)))
-         "\n")))
-
-(defn- render-skill-tex
-  "Format one Skill item as a LaTeX \\item."
-  [item]
-  (let [lvl (:skill/level item)]
-    (str "\\item \\textbf{" (escape-latex (:skill/name item)) "}"
-         (when-not (str/blank? lvl) (str " (" (escape-latex lvl) ")"))
-         "\n")))
-
-(defn- render-doc-tex
-  "Format one Document item as a LaTeX \\item."
-  [item]
-  (let [authors (remove str/blank? (:document/authors item))
-        venue (:document/venue item)
-        d (:document/date item)]
-    (str "\\item \\textbf{" (escape-latex (:document/name item)) "}"
-         (when (seq authors)
-           (str " --- " (escape-latex (str/join ", " authors))))
-         (when-not (str/blank? venue)
-           (str " \\textit{" (escape-latex venue) "}"))
-         (when-not (str/blank? d) (str " (" (escape-latex d) ")"))
-         "\n")))
-
-(defn- render-hobby-tex
-  "Format one Hobby item as a LaTeX \\item."
-  [item]
-  (let [d (:hobby/description item)]
-    (str "\\item \\textbf{" (escape-latex (:hobby/name item)) "}"
-         (when-not (str/blank? d) (str ": " (escape-latex d)))
-         "\n")))
-
-(defn- render-generic-tex
-  "Fallback LaTeX item formatter for custom section entries."
-  [item]
-  (str "\\item " (escape-latex (pr-str item)) "\n"))
-
-(defn- section-tex-fn
-  "Select LaTeX item formatter by section id and title-order."
-  [sec-id title-order]
-  (case sec-id
-    (:work :education :volunteer) #(render-history-tex title-order %)
-    :projects render-project-tex
-    :skills render-skill-tex
-    :documents render-doc-tex
-    :hobbies render-hobby-tex
-    render-generic-tex))
-
-(defn- render-section-tex
-  "Render one CanonicalCV section as a LaTeX \\section* with itemize."
-  [title-order {:section/keys [id items] :as sec}]
-  (let [visible (filterv schema/displayable? items)]
-    (if (or (not (schema/displayable? sec)) (empty? visible))
-      ""
-      (let [heading (-> (clojure.core/name id)
-                        (str/replace "-" " ")
-                        str/capitalize)
-            rf (section-tex-fn id title-order)]
-        (str "\\section*{" (escape-latex heading) "}\n"
-             "\\begin{itemize}\n"
-             (apply str (map rf visible))
-             "\\end{itemize}\n\n")))))
-
 (defn render-bib
   "Extract :documents section items and export as a BibTeX string."
   [canonical]
@@ -187,42 +94,50 @@
         "\\usepackage[margin=18mm]{geometry}\n"
         "\\begin{document}\n\n")))
 
-(defn- render-header-tex
-  "Format centered person name, contact line, and optional summary."
-  [{:person/keys [name email location summary]}]
-  (let [contact (->> [email location]
-                     (remove str/blank?)
-                     (map escape-latex)
-                     (str/join " \\textbar{} "))]
-    (str "\\begin{center}\n"
-         "{\\LARGE\\textbf{" (escape-latex name) "}}"
-         (when-not (str/blank? contact) (str "\\\\\n" contact))
-         "\n\\end{center}\n\n"
-         (when-not (str/blank? summary)
-           (str (escape-latex summary) "\n\n")))))
-
 (defn- render-bib-block
   "Emit BibTeX directives when :bibliography? is true and bib is non-blank."
   [canonical opts]
   (when (and (:bibliography? opts) (not (str/blank? (render-bib canonical))))
     "\\nocite{*}\n\\bibliographystyle{plain}\n\\bibliography{references}\n\n"))
 
+(defn- active-sections
+  [canonical bib-block]
+  (if bib-block
+    (remove #(= :documents (:section/id %)) (:cv/sections canonical))
+    (:cv/sections canonical)))
+
+(defn resolve-template-key
+  "Resolve active LaTeX formatter template from opts or CanonicalCV style."
+  [canonical opts]
+  (or (:latex-template opts)
+      (get-in canonical [:cv/style :latex-template])
+      :classic-academic))
+
+(defmulti render-latex-template
+  "Polymorphic LaTeX theme preamble renderer dispatching on template keyword."
+  (fn [tpl-key _ctx] tpl-key))
+
+(defmethod render-latex-template :default
+  [tpl-key ctx]
+  (str (tpl/build-theme-preamble (assoc ctx :template-key tpl-key))
+       (tpl/render-core-body ctx)))
+
 (defn render-tex
   "Render CanonicalCV into a compilable LaTeX .tex string."
   ([canonical] (render-tex canonical {}))
   ([canonical opts]
-   (let [to (schema/resolve-title-order canonical opts)
-         bib-block (render-bib-block canonical opts)
-         secs (if bib-block
-                (remove #(= :documents (:section/id %))
-                        (:cv/sections canonical))
-                (:cv/sections canonical))
-         body (apply str (map #(render-section-tex to %) secs))]
-     (str (render-preamble opts)
-          (render-header-tex (:cv/person canonical))
-          body
-          bib-block
-          "\\end{document}\n"))))
+   (let [bib-block (render-bib-block canonical opts)
+         secs (active-sections canonical bib-block)
+         tpl-key (resolve-template-key canonical opts)]
+     (render-latex-template
+      tpl-key
+      {:canonical canonical
+       :opts opts
+       :sections secs
+       :bib-block bib-block
+       :engine-pkgs (engine-preamble-pkgs (:engine opts))
+       :esc-fn escape-latex
+       :date-fn format-dates}))))
 
 (defn render-latex
   "Render CanonicalCV into {:tex <string> :bib <string>}."

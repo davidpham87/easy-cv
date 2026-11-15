@@ -27,6 +27,7 @@
    [:density {:optional true} :keyword]
    [:chip-style {:optional true} :keyword]
    [:palette {:optional true} :keyword]
+   [:latex-template {:optional true} :keyword]
    [:title-order {:optional true} [:enum :institution-first :position-first]]
    [:colors {:optional true} ColorMap]
    [:class-overrides {:optional true} [:map-of :keyword :string]]])

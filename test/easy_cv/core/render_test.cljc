@@ -151,7 +151,7 @@
          (= exp-sub (:pdf/subtitle pdf-it))
          (str/includes? htm (str "<strong>" exp-pri "</strong> &mdash; "
                                  exp-sub))
-         (str/includes? tex (str "\\textbf{" exp-pri "} --- " exp-sub))
+         (str/includes? tex (str "\\cventry{" exp-pri "}{" exp-sub "}"))
          (str/includes? md (str "- **" exp-pri "** - " exp-sub)))))
 
 (defn- renders-respect-visibility-and-order?
@@ -183,3 +183,20 @@
                  (str "HiddenSecret" suffix)
                  (str "HiddenRole" suffix)
                  title-order)))
+
+(defspec all-latex-templates-valid-pbt 40
+  (prop/for-all [tpl (gen/elements [:editorial-two-col :classic-academic
+                                    :moderncv-banking :awesome-accent
+                                    :jake-ats])
+                 adv (gen/elements adversarial-strings)
+                 bundle (gens/gen-cv-bundle :junior)]
+                (let [cv (inject-adversarial (:cv/canonical bundle) adv)
+                      tex (latex/render-tex cv {:latex-template tpl})
+                      alt (latex/render-tex cv {:latex-template
+                                                :classic-academic})
+                      doc-idx #(str/index-of % "\\cvheader{")]
+                  (and (latex-balanced? tex)
+                       (= (subs tex (doc-idx tex))
+                          (subs alt (doc-idx alt)))
+                       (= (count-occurrences tex "\\begin{cvhighlights}")
+                          (count-occurrences tex "\\end{cvhighlights}"))))))
