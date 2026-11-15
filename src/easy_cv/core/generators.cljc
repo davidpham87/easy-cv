@@ -3,11 +3,21 @@
   (:require [clojure.string :as str]
             [clojure.test.check.generators :as gen]
             [easy-cv.core.schema :as schema]
+            [easy-cv.core.web-profiles :as wp]
             [malli.generator :as mg]))
 
 (def tiers
   "Supported career stage tiers ordered from entry to executive."
   [:student :junior :mid :senior :vp :exec])
+
+(def all-tiers
+  "All supported career tiers including web-inspired multi-role profiles."
+  (into tiers wp/web-tiers))
+
+(defn tier-label
+  "Return human-readable display label for career or web profile tier."
+  [k]
+  (get wp/web-tier-labels k (name k)))
 
 (def tier-profiles
   "Counts, titles, and defaults characterizing each career tier."
@@ -363,8 +373,10 @@
 (defn generate-archive
   "Deterministically generate an archive for tier given {:seed n :size s}."
   ([tier] (generate-archive tier {}))
-  ([tier {:keys [seed size] :or {seed 42 size 20}}]
-   (gen/generate (gen-archive tier) size seed)))
+  ([tier {:keys [seed size] :or {seed 42 size 20} :as opts}]
+   (if (wp/web-profile-tier? tier)
+     (wp/generate-web-archive tier (merge {:seed seed} opts))
+     (gen/generate (gen-archive tier) size seed))))
 
 (defn generate-cv
   "Deterministically generate a CanonicalCV for tier."

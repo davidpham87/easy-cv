@@ -336,3 +336,74 @@
           (is (= (dec (count facts))
                  (count
                   @(rf/subscribe [:easy-cv.ui.views.archive/all-facts])))))))))
+
+(defn- roundtrip-raw-ok?
+  [ent]
+  (let [{:keys [edn json]} (ag/inspect-entity->formats ent)
+        r-edn (ag/parse-and-validate-entity :edn edn ent)
+        r-json (ag/parse-and-validate-entity :json json ent)]
+    (and (:ok? r-edn) (:ok? r-json)
+         (= (dissoc ent :db/id) (:entity r-edn))
+         (= (dissoc ent :db/id) (:entity r-json)))))
+
+(defn- roundtrip-pulled-ok?
+  [ent]
+  (let [{:keys [edn json]} (ag/inspect-entity->formats ent)
+        r-edn (ag/parse-and-validate-entity :edn edn ent)
+        r-json (ag/parse-and-validate-entity :json json ent)]
+    (and (:ok? r-edn) (:ok? r-json)
+         (empty? (ag/build-entity-update-tx ent (:entity r-edn)))
+         (empty? (ag/build-entity-update-tx ent (:entity r-json))))))
+
+(defn- assert-highlights-edit!
+  [store work]
+  (let [hl0 (first (:history/highlights work))
+        hl-new {:item/uuid (random-uuid) :highlight/text "Added bullet"
+                :output/display? true}
+        edited (assoc work :history/highlights
+                      [(assoc hl0 :highlight/text "Updated bullet"
+                              :output/display? false)
+                       hl-new])
+        tx (ag/build-entity-update-tx work edited)
+        s2 (d/db-with store tx)
+        after (d/pull s2 '[*] [:item/uuid (:item/uuid work)])
+        texts (set (map :highlight/text (:history/highlights after)))]
+    (is (= #{"Updated bullet" "Added bullet"} texts))
+    (is (false? (:output/display?
+                 (first (filter #(= (:item/uuid hl0) (:item/uuid %))
+                                (:history/highlights after))))))))
+
+(deftest web-profile-roundtrip-and-highlights-edit-test
+  (testing "Web profile tiers roundtrip and highlight updates apply cleanly"
+    (let [arch (gens/generate-archive :academic-prof {:seed 42})
+          store (db/create-db (:archive/tx-data arch))
+          raw-all (concat (:archive/tx-data arch) (:archive/configs arch))
+          pulled (concat (db/all-facts store) (db/list-cv-configs store))
+          work (first (filter #(and (= :work (:history/type %))
+                                    (seq (:history/highlights %)))
+                              (db/all-facts store)))
+          raw-work (d/pull store '[*] [:item/uuid (:item/uuid work)])]
+      (is (some #{:academic-prof} gens/all-tiers))
+      (is (= "Academic Professor (Multi-Rank Tenure)"
+             (gens/tier-label :academic-prof)))
+      (is (every? roundtrip-raw-ok? raw-all))
+      (is (every? roundtrip-pulled-ok? pulled))
+      (is (roundtrip-pulled-ok? raw-work))
+      (assert-highlights-edit! store work))))
+
+#?(:cljs
+   (deftest web-profile-archive-ui-load-test
+     (testing "Archive UI loads web profiles and renders tier labels"
+       (d/reset-conn! fx-ds/conn @(d/create-conn schema/ds-schema))
+       (rf-test/run-test-sync
+        (rf/dispatch [:easy-cv.ui.views.archive/init])
+        (rf/dispatch
+         [:easy-cv.ui.views.archive/load-tier-archive :academic-prof])
+        (let [facts @(rf/subscribe [:easy-cv.ui.views.archive/all-facts])
+              cfgs @(rf/subscribe [:easy-cv.ui.views.archive/cv-configs])
+              tree (expand-hiccup [easy-cv.ui.views.archive/view])]
+          (is (pos? (count facts)))
+          (is (= #{:academic-full :industry-advisory}
+                 (set (map :cv/id cfgs))))
+          (is (hiccup-contains-str?
+               tree "Academic Professor (Multi-Rank Tenure)")))))))

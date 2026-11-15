@@ -6,23 +6,14 @@
 
 (def cluster-anchors
   "Target [x y] cluster centroids per entity kind in 760x380 viewBox."
-  {:person [380.0 190.0]
-   :cv/config [135.0 90.0]
-   :education [135.0 215.0]
-   :volunteer [135.0 315.0]
-   :work [255.0 275.0]
-   :org [390.0 320.0]
-   :hobby [380.0 66.0]
-   :project [545.0 105.0]
-   :skill [650.0 200.0]
-   :document [555.0 295.0]
-   :other [655.0 325.0]})
+  {:person [380.0 190.0] :cv/config [135.0 90.0] :education [135.0 215.0]
+   :volunteer [135.0 315.0] :work [255.0 275.0] :org [390.0 320.0]
+   :hobby [380.0 66.0] :project [545.0 105.0] :skill [650.0 200.0]
+   :document [555.0 295.0] :other [655.0 325.0]})
 
 (def radial-rings
   "Concentric kind rings from center outward for :radial layout."
-  [#{:person}
-   #{:cv/config :org}
-   #{:work :education :volunteer :project}
+  [#{:person} #{:cv/config :org} #{:work :education :volunteer :project}
    #{:skill :document :hobby :other}])
 
 (defn node-radius
@@ -52,17 +43,16 @@
 (defn init-clustered-coords
   "Compute initial clustered coordinates keyed by :node/id."
   [nodes]
-  (let [grouped (group-by :node/kind nodes)]
-    (into {}
-          (mapcat (fn [[k grp]]
-                    (let [sgrp (sort-by :node/id grp)
-                          tot (count sgrp)
-                          anchor (get cluster-anchors k [380.0 190.0])]
-                      (map-indexed
-                       (fn [i n]
-                         [(:node/id n) (init-cluster-pos i tot anchor)])
-                       sgrp)))
-                  grouped))))
+  (into {}
+        (mapcat
+         (fn [[k grp]]
+           (let [sgrp (sort-by :node/id grp)
+                 tot (count sgrp)
+                 anchor (get cluster-anchors k [380.0 190.0])]
+             (map-indexed
+              (fn [i n] [(:node/id n) (init-cluster-pos i tot anchor)])
+              sgrp)))
+         (group-by :node/kind nodes))))
 
 (defn repulse-step
   "Compute deterministic pairwise repulsion force on node id at pos."
@@ -71,16 +61,13 @@
    (fn [[fx fy] oid [ox oy]]
      (if (= nid oid)
        [fx fy]
-       (let [dx (- x ox)
-             dy (- y oy)
-             d2 (+ (* dx dx) (* dy dy))
-             d (Math/sqrt (max d2 1.0))]
+       (let [dx (- x ox) dy (- y oy)
+             d (Math/sqrt (max (+ (* dx dx) (* dy dy)) 1.0))]
          (if (< d 46.0)
            (let [push (/ (* 0.45 (- 46.0 d)) d)]
              [(+ fx (* dx push)) (+ fy (* dy push))])
            [fx fy]))))
-   [0.0 0.0]
-   coords))
+   [0.0 0.0] coords))
 
 (defn relax-step
   "Apply one repulsion and anchor-pull step over coords map."
@@ -88,10 +75,9 @@
   (into {}
         (map (fn [[nid [x y]]]
                (let [[rx ry] (repulse-step nid [x y] coords)
-                     [ax ay] (get anchors nid [380.0 190.0])
-                     nx (+ x rx (* 0.08 (- ax x)))
-                     ny (+ y ry (* 0.08 (- ay y)))]
-                 [nid [(clamp nx 42.0 718.0) (clamp ny 38.0 342.0)]]))
+                     [ax ay] (get anchors nid [380.0 190.0])]
+                 [nid [(clamp (+ x rx (* 0.08 (- ax x))) 42.0 718.0)
+                       (clamp (+ y ry (* 0.08 (- ay y))) 38.0 342.0)]]))
              coords)))
 
 (defn relax-coords
@@ -109,16 +95,14 @@
   [ring-idx grp]
   (let [sgrp (sort-by :node/id grp)
         cnt (count sgrp)
-        rx (* ring-idx 98.0)
-        ry (* ring-idx 48.0)]
+        rx (* ring-idx 98.0) ry (* ring-idx 48.0)]
     (map-indexed
      (fn [i n]
        (let [ang (if (zero? ring-idx)
-                   0.0
-                   (+ (* 0.4 ring-idx) (/ (* 2.0 Math/PI i) (max cnt 1))))
-             r-fac (if (and (zero? ring-idx) (> cnt 1)) 24.0 1.0)
-             x (+ 380.0 (* (if (zero? ring-idx) r-fac rx) (Math/cos ang)))
-             y (+ 190.0 (* (if (zero? ring-idx) r-fac ry) (Math/sin ang)))]
+                   0.0 (+ (* 0.4 ring-idx) (/ (* 2.0 Math/PI i) (max cnt 1))))
+             rf (if (and (zero? ring-idx) (> cnt 1)) 24.0 1.0)
+             x (+ 380.0 (* (if (zero? ring-idx) rf rx) (Math/cos ang)))
+             y (+ 190.0 (* (if (zero? ring-idx) rf ry) (Math/sin ang)))]
          [(:node/id n) [(clamp x 42.0 718.0) (clamp y 38.0 342.0)]]))
      sgrp)))
 
@@ -127,10 +111,9 @@
   [nodes layout]
   (if (= :radial layout)
     (into {}
-          (mapcat (fn [[idx kind-set]]
-                    (let [grp (filter #(contains? kind-set (:node/kind %))
-                                      nodes)]
-                      (radial-ring-coords idx grp)))
+          (mapcat (fn [[idx kset]]
+                    (radial-ring-coords
+                     idx (filter #(contains? kset (:node/kind %)) nodes)))
                   (map-indexed vector radial-rings)))
     (relax-coords nodes (init-clustered-coords nodes))))
 
@@ -141,8 +124,7 @@
        (mapv (fn [n]
                (let [[x y] (get coords (:node/id n) [380.0 190.0])]
                  (assoc n :node/x (double x) :node/y (double y)))))
-       (sort-by :node/id)
-       vec))
+       (sort-by :node/id) vec))
 
 (defn attach-edge-coords
   "Attach endpoint coordinates and :edge/highlighted? onto edges."
@@ -150,15 +132,11 @@
   (mapv (fn [e]
           (let [a (get node-map (:edge/from e))
                 b (get node-map (:edge/to e))]
-            (assoc e
-                   :edge/x1 (double (:node/x a))
-                   :edge/y1 (double (:node/y a))
-                   :edge/x2 (double (:node/x b))
-                   :edge/y2 (double (:node/y b))
+            (assoc e :edge/x1 (double (:node/x a)) :edge/y1 (double (:node/y a))
+                   :edge/x2 (double (:node/x b)) :edge/y2 (double (:node/y b))
                    :edge/highlighted?
-                   (boolean (and sel-str
-                                 (or (= sel-str (:edge/from e))
-                                     (= sel-str (:edge/to e))))))))
+                   (boolean (and sel-str (or (= sel-str (:edge/from e))
+                                             (= sel-str (:edge/to e))))))))
         edges))
 
 (defn filter-visible-edges
@@ -178,31 +156,20 @@
   #{:item/uuid :snapshot/id :snapshot/parent})
 
 (def ^:private kw-attrs
-  #{:item/type :org/type :history/type :document/type :theme :layout})
+  #{:item/type :org/type :history/type :document/type
+    :theme :layout :title-order})
 
 (def ^:private kw-set-attrs
   #{:item/tags :tags-any :tags-all :include-types :exclude-types})
-
-(def ^:private uuid-set-attrs
-  #{:cv/include :cv/exclude})
-
-(def ^:private kw-vec-attrs
-  #{:cv/section-order})
-
-(def ^:private single-ref-attrs
-  #{:history/organization :cv/person})
-
+(def ^:private uuid-set-attrs #{:cv/include :cv/exclude})
+(def ^:private kw-vec-attrs #{:cv/section-order})
+(def ^:private single-ref-attrs #{:history/organization :cv/person})
 (def ^:private many-ref-attrs
-  #{:project/skills :cv/history :cv/skills :cv/projects
+  #{:project/skills :history/highlights :cv/history :cv/skills :cv/projects
     :cv/documents :cv/hobbies})
-
 (def ^:private many-card-attrs
-  (set/union many-ref-attrs
-             #{:item/tags :person/links :history/highlights
-               :document/authors}))
-
-(def ^:private all-ref-attrs
-  (set/union single-ref-attrs many-ref-attrs))
+  (set/union many-ref-attrs #{:item/tags :person/links :document/authors}))
+(def ^:private all-ref-attrs (set/union single-ref-attrs many-ref-attrs))
 
 (defn try-parse-uuid
   "Parse UUID from UUID value or canonical string; return nil otherwise."
@@ -210,22 +177,13 @@
   (let [s (when (string? v) (str/trim v))]
     (cond
       (uuid? v) v
-      (and s (re-matches uuid-re s))
-      #?(:clj (java.util.UUID/fromString s)
-         :cljs (uuid s))
+      (and s (re-matches uuid-re s)) #?(:clj (java.util.UUID/fromString s)
+                                        :cljs (uuid s))
       :else nil)))
 
-(defn- kw-key
-  [k]
-  (if (keyword? k) k (keyword (str k))))
-
-(defn- restore-kw-coll
-  [v]
-  (map #(if (string? %) (keyword %) %) v))
-
-(defn- restore-uuid-coll
-  [v]
-  (map #(or (try-parse-uuid %) %) v))
+(defn- kw-key [k] (if (keyword? k) k (keyword (str k))))
+(defn- restore-kw-coll [v] (map #(if (string? %) (keyword %) %) v))
+(defn- restore-uuid-coll [v] (map #(or (try-parse-uuid %) %) v))
 
 (declare restore-json-map)
 
@@ -236,25 +194,23 @@
     (uuid? x) x
     (string? x) (or (try-parse-uuid x) x)
     (map? x) (restore-json-map x nil)
-    (and (vector? x) (= 2 (count x))
-         (#{"item/uuid" :item/uuid} (first x)))
+    (and (vector? x) (= 2 (count x)) (#{"item/uuid" :item/uuid} (first x)))
     [:item/uuid (or (try-parse-uuid (second x)) (second x))]
     :else x))
 
 (defn- restore-overrides
   [v]
-  (into {}
-        (map (fn [[ok ov]]
-               [(or (try-parse-uuid ok) (kw-key ok))
-                (if (map? ov) (restore-json-map ov nil) ov)]))
+  (into {} (map (fn [[ok ov]]
+                  [(or (try-parse-uuid ok) (kw-key ok))
+                   (if (map? ov) (restore-json-map ov nil) ov)]))
         v))
 
 (defn- restore-order-map
   [v]
-  (into {}
-        (map (fn [[ok ov]]
-               [(kw-key ok)
-                (if (sequential? ov) (mapv #(or (try-parse-uuid %) %) ov) ov)]))
+  (into {} (map (fn [[ok ov]]
+                  [(kw-key ok)
+                   (if (sequential? ov) (mapv #(or (try-parse-uuid %) %) ov)
+                       ov)]))
         v))
 
 (defn- restore-by-old
@@ -310,12 +266,17 @@
 
 (defn- valid-ref-val?
   [v]
-  (or (uuid? v)
-      (int? (:db/id v))
-      (uuid? (:item/uuid v))
+  (or (uuid? v) (int? (:db/id v)) (uuid? (:item/uuid v))
       (and (vector? v) (= :item/uuid (first v)) (uuid? (second v)))
       (and (map? v) (boolean (or (:org/name v) (:person/name v)
-                                 (:skill/name v))))))
+                                 (:skill/name v) (:highlight/text v)
+                                 (empty? v))))))
+
+(defn- valid-many-ref-item?
+  [k v]
+  (if (= :history/highlights k)
+    (and (valid-ref-val? v) (not (and (map? v) (empty? v))))
+    (or (valid-ref-val? v) (string? v))))
 
 (defn- check-ref-attrs
   "Return error diagnostic maps for invalid ref attributes on entity."
@@ -329,12 +290,19 @@
          :let [vs (get entity k)]
          :when (and (some? vs)
                     (not (and (sequential? vs)
-                              (every? #(or (valid-ref-val? %) (string? %))
-                                      vs))))]
+                              (every? #(valid-many-ref-item? k %) vs))))]
      {:diag/severity :error :diag/message (str k ": invalid ref list")})))
 
 (def ^:private dummy-uuid
   (try-parse-uuid "00000000-0000-0000-0000-000000000001"))
+
+(defn- malli-ready-highlight
+  [v]
+  (cond
+    (and (map? v) (contains? v :highlight/text)) (dissoc v :db/id)
+    (and (map? v) (or (int? (:db/id v)) (uuid? (:item/uuid v))))
+    (-> (dissoc v :db/id) (assoc :highlight/text "ref"))
+    :else {:item/uuid (if (uuid? v) v dummy-uuid) :highlight/text "ref"}))
 
 (defn- malli-ready-entity
   "Replace DataScript ref maps/lookup-refs with dummy UUID for Malli check."
@@ -346,26 +314,23 @@
                 (contains? single-ref-attrs k)
                 (assoc acc k (if (or (uuid? v) (:org/name v) (:person/name v))
                                v dummy-uuid))
+                (= :history/highlights k)
+                (cond-> acc
+                  (sequential? v) (assoc k (mapv malli-ready-highlight v)))
                 (sequential? v)
                 (assoc acc k (mapv #(if (or (uuid? %) (string? %))
                                       % dummy-uuid)
                                    v))
                 :else acc)))
-          entity
-          all-ref-attrs))
+          entity all-ref-attrs))
 
 (defn- schema-for-kind
   [kind]
   (case kind
-    :person schema/Person
-    :org schema/Organization
+    :person schema/Person :org schema/Organization
     (:work :education :volunteer) schema/HistoryItem
-    :skill schema/Skill
-    :project schema/Project
-    :document schema/Document
-    :hobby schema/Hobby
-    :cv/config schema/CVConfig
-    [:map [:item/uuid :uuid]]))
+    :skill schema/Skill :project schema/Project :document schema/Document
+    :hobby schema/Hobby :cv/config schema/CVConfig [:map [:item/uuid :uuid]]))
 
 (defn- collect-entity-errors
   [kind entity]
@@ -373,9 +338,8 @@
         m-errs (schema/explain-human (schema-for-kind kind)
                                      (malli-ready-entity entity))]
     (into ref-errs
-          (map (fn [[k msgs]]
-                 {:diag/severity :error
-                  :diag/message (str k ": " (pr-str msgs))}))
+          (map (fn [[k msgs]] {:diag/severity :error
+                               :diag/message (str k ": " (pr-str msgs))}))
           m-errs)))
 
 (defn validate-entity-with-kind
@@ -408,10 +372,40 @@
   [k v]
   (cond
     (not (contains? all-ref-attrs k)) v
+    (= :history/highlights k)
+    (cond (map? v) (dissoc v :db/id) (uuid? v) [:item/uuid v] :else v)
     (map? v) (or (:db/id v) (when-let [u (:item/uuid v)] [:item/uuid u]) v)
     (uuid? v) [:item/uuid v]
     (and (string? v) (= :project/skills k)) [:skill/name v]
     :else v))
+
+(defn- highlight-ref
+  [v]
+  (cond
+    (and (map? v) (uuid? (:item/uuid v))) [:item/uuid (:item/uuid v)]
+    (and (map? v) (int? (:db/id v))) (:db/id v)
+    (uuid? v) [:item/uuid v]
+    (and (vector? v) (= :item/uuid (first v))) v
+    :else nil))
+
+(defn- highlights-attr-tx
+  [lref old-v new-v]
+  (let [os (mapv #(ref-datom-val :history/highlights %) old-v)
+        ns (mapv #(ref-datom-val :history/highlights %) new-v)]
+    (if (= (set os) (set ns))
+      []
+      (let [new-refs (set (keep highlight-ref new-v))
+            rems (keep #(when-let [r (highlight-ref %)]
+                          (when-not (contains? new-refs r)
+                            [:db.fn/retractEntity r]))
+                       old-v)
+            adds (remove (set os) ns)
+            m-adds (filterv map? adds)
+            r-adds (mapv #(vector :db/add lref :history/highlights %)
+                         (remove map? adds))]
+        (cond-> (vec rems)
+          (seq m-adds) (conj {:db/id lref :history/highlights m-adds})
+          (seq r-adds) (into r-adds))))))
 
 (defn- many-attr-tx
   [lref k old-v new-v]
@@ -436,22 +430,22 @@
 (defn build-entity-update-tx
   "Generate DataScript retract+add tx datoms updating old-entity->new-entity."
   [old-entity new-entity]
-  (let [lref (or (entity-lookup-ref old-entity)
-                 (entity-lookup-ref new-entity))]
-    (if-not lref
-      []
-      (let [oc (dissoc old-entity :db/id)
-            nc (dissoc new-entity :db/id)
-            id-k (when (vector? lref) (first lref))
-            ks (sort-by str (distinct (concat (keys oc) (keys nc))))]
-        (vec (mapcat (fn [k]
-                       (let [ov (get oc k) nv (get nc k)]
-                         (cond
-                           (and (= k id-k) (= ov nv)) []
-                           (contains? many-card-attrs k)
-                           (many-attr-tx lref k ov nv)
-                           :else (one-attr-tx lref k ov nv))))
-                     ks))))))
+  (if-let [lref (or (entity-lookup-ref old-entity)
+                    (entity-lookup-ref new-entity))]
+    (let [oc (dissoc old-entity :db/id) nc (dissoc new-entity :db/id)
+          id-k (when (vector? lref) (first lref))
+          ks (sort-by str (distinct (concat (keys oc) (keys nc))))]
+      (vec (mapcat (fn [k]
+                     (let [ov (get oc k) nv (get nc k)]
+                       (cond
+                         (and (= k id-k) (= ov nv)) []
+                         (= :history/highlights k)
+                         (highlights-attr-tx lref ov nv)
+                         (contains? many-card-attrs k)
+                         (many-attr-tx lref k ov nv)
+                         :else (one-attr-tx lref k ov nv))))
+                   ks)))
+    []))
 
 (defn retract-target-ref
   "Resolve entity map, UUID, keyword, or id string to a DataScript ref."
