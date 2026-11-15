@@ -7,6 +7,26 @@
   --md-elevation-3: none;
   --md-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --md-ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --syntax-keyword: #1d4ed8;
+  --syntax-key: #1e40af;
+  --syntax-string: #b91c1c;
+  --syntax-number: #7c3aed;
+  --syntax-boolean: #2563eb;
+  --syntax-comment: #64748b;
+  --syntax-tag: #0f766e;
+  --syntax-bracket: #475569;
+}
+
+.code-overlay-ta {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--text-primary);
+}
+
+.code-overlay-ta::selection {
+  background-color: color-mix(in srgb, var(--md-primary, #2563eb) 28%, transparent);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 
 @layer components {

@@ -1,6 +1,7 @@
 (ns easy-cv.ui.components.editor
   "Polymorphic code editor component with line numbers and diagnostics."
   (:require [clojure.string :as str]
+            [easy-cv.ui.components.code-colors :as code-colors]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.theme :as t]))
 
@@ -74,20 +75,20 @@
     (or (:editor/engine props) :textarea)))
 
 (defmethod render-editor :default
-  [{:editor/keys [text on-change diagnostics read-only?] :as props}]
+  [{:editor/keys [format text on-change diagnostics read-only?] :as props}]
   [:div {:class (cls "flex flex-col border rounded overflow-hidden"
                      t/bg-input t/border-default)}
    [editor-toolbar props]
-   [:div {:class "flex flex-1 min-h-64 overflow-auto"}
+   [:div {:class "flex flex-1 min-h-64 max-h-[32rem] overflow-auto"}
     [line-numbers-gutter text]
-    [:textarea (assoc {:class (cls "w-full p-3 font-mono text-xs leading-6"
-                                   "resize-y focus:outline-none"
-                                   t/bg-input t/text-primary)
-                       :readOnly (boolean read-only?)
-                       :spellCheck false
-                       :on-change #(when on-change
-                                     (on-change (.. % -target -value)))}
-                      :value (or text ""))]]
+    [code-colors/highlighted-textarea
+     {:format (or format :edn)
+      :value text
+      :on-change on-change
+      :read-only? read-only?
+      :pad-cls "p-3"
+      :min-h-cls "min-h-64"
+      :bg-cls t/bg-input}]]
    [diagnostics-bar diagnostics]])
 
 (defn editor-panel

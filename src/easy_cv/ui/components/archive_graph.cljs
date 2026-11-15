@@ -2,6 +2,7 @@
   "MD3 Network Graph SVG, Data Structure Inspector, filter/sort chips, table."
   (:require [clojure.string :as str]
             [easy-cv.core.archive-graph :as ag]
+            [easy-cv.ui.components.code-colors :as code-colors]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.theme :as t]))
 
@@ -254,21 +255,17 @@
        ^{:key idx} [:div (:diag/message d)])]))
 
 (defn- inspector-code-window
-  "Render line-numbered code editor textarea and diagnostics inside border."
-  [text diagnostics on-draft-change]
+  "Render syntax-colored line-numbered code editor and diagnostics."
+  [fmt text diagnostics on-draft-change]
   [:div {:class (str "rounded-xl border overflow-hidden "
                      t/bg-page " " t/md-outline-variant)
          :data-testid "inspector-editor-window"}
    [:div {:class "flex max-h-64 overflow-auto"}
     [line-gutter text]
-    [:textarea {:data-testid "inspector-code-editor"
-                :spellCheck false
-                :class (str "w-full p-2.5 font-mono text-xs leading-6 "
-                            "resize-y min-h-40 focus:outline-none "
-                            t/bg-page " " t/text-primary)
-                :value (or text "")
-                :on-change #(when on-draft-change
-                              (on-draft-change (.. % -target -value)))}]]
+    [code-colors/highlighted-textarea
+     {:format fmt :value text :on-change on-draft-change
+      :testid "inspector-code-editor" :pad-cls "p-2.5"
+      :min-h-cls "min-h-40" :bg-cls t/bg-page}]]
    [inspector-diagnostics-bar diagnostics]])
 
 (defn- status-text-and-cls
@@ -320,7 +317,7 @@
 
 (defn- inspector-body
   "Render live code editor inspector body or empty selection hint."
-  [{:keys [entity text diagnostics status
+  [{:keys [entity format text diagnostics status
            on-draft-change on-save on-reset on-remove]}]
   (if entity
     [:div {:class "space-y-2"}
@@ -328,7 +325,7 @@
       [common/badge {} (kind-name (ag/fact-kind entity))]
       [:span {:class (str "font-semibold truncate " t/text-primary)}
        (ag/fact-label entity)]]
-     [inspector-code-window text diagnostics on-draft-change]
+     [inspector-code-window format text diagnostics on-draft-change]
      [inspector-action-bar
       {:entity entity :diagnostics diagnostics :status status
        :on-save on-save :on-reset on-reset :on-remove on-remove}]]
@@ -351,8 +348,8 @@
       [inspector-header-actions
        fmt entity text copied? on-format-change on-copy]]
      [inspector-body
-      {:entity entity :text text :diagnostics diagnostics :status status
-       :on-draft-change on-draft-change :on-save on-save
+      {:entity entity :format fmt :text text :diagnostics diagnostics
+       :status status :on-draft-change on-draft-change :on-save on-save
        :on-reset on-reset :on-remove on-remove}]]))
 
 (defn- sort-th

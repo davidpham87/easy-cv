@@ -360,24 +360,41 @@
   [a pct b]
   (str "color-mix(in srgb, " a " " pct "%, " b ")"))
 
+(defn- syntax-css-vars
+  "Derive theme-aware syntax highlighting vars from Portal palette keys."
+  [{:portal.colors/keys [keyword string uri number boolean tag namespace
+                         symbol border]
+    :or {keyword "#1d4ed8" number "#7c3aed" boolean "#2563eb"
+         tag "#1e40af" symbol "#334155" border "#64748b"}}]
+  {"--syntax-keyword" keyword
+   "--syntax-key" (or tag keyword)
+   "--syntax-string" (or string uri "#b91c1c")
+   "--syntax-number" number
+   "--syntax-boolean" boolean
+   "--syntax-comment" (or namespace border)
+   "--syntax-tag" (or uri tag boolean)
+   "--syntax-bracket" (or namespace symbol)})
+
 (defn derive-md3-vars
-  "Derives Material Design 3 surface, container, and elevation CSS vars."
+  "Derives Material Design 3 surface, container, elevation, and syntax vars."
   [{:portal.colors/keys [background background2 boolean namespace text border]
     :or {background "#f8fafc" boolean "#2563eb" text "#0f172a"
-         border "#cbd5e1"}}]
+         border "#cbd5e1"}
+    :as palette}]
   (let [bg2 (or background2 background)
         ns-col (or namespace boolean)]
-    (assoc md3-elevations
-           "--md-surface" background
-           "--md-surface-container" bg2
-           "--md-surface-container-high" (mix-srgb bg2 88 (str boolean " 12%"))
-           "--md-primary" boolean
-           "--md-on-primary" background
-           "--md-secondary-container" (mix-srgb bg2 82 (str ns-col " 18%"))
-           "--md-on-secondary-container" text
-           "--md-outline" border
-           "--md-outline-variant" (mix-srgb border 65 "transparent")
-           "--md-state-hover" (mix-srgb text 8 "transparent"))))
+    (merge md3-elevations
+           (syntax-css-vars palette)
+           {"--md-surface" background
+            "--md-surface-container" bg2
+            "--md-surface-container-high" (mix-srgb bg2 88 (str boolean " 12%"))
+            "--md-primary" boolean
+            "--md-on-primary" background
+            "--md-secondary-container" (mix-srgb bg2 82 (str ns-col " 18%"))
+            "--md-on-secondary-container" text
+            "--md-outline" border
+            "--md-outline-variant" (mix-srgb border 65 "transparent")
+            "--md-state-hover" (mix-srgb text 8 "transparent")})))
 
 (defn resolve-theme-colors
   "Maps a palette into {--css-var value} pairs including MD3 tokens."
