@@ -62,10 +62,11 @@
   (if (m/validate EngineKey engine) engine :pdflatex))
 
 (defn has-bibliography?
-  "Return true when TeX source invokes \\bibliography or \\addbibresource."
+  "Return true when active TeX invokes \\bibliography or \\addbibresource."
   [tex]
   (boolean
-   (re-find #"\\(bibliography|addbibresource)\{" (or tex ""))))
+   (re-find #"(?m)^[^%\n]*\\(?:bibliography|addbibresource)\s*\{"
+            (or tex ""))))
 
 (defn- bib-additional-files
   "Attach references.bib virtual file when non-blank BibTeX text exists."
@@ -80,9 +81,9 @@
   (let [{:keys [tex bib engine bibtex? main-tex-path]} req
         clean-tex (str (or tex ""))
         files (bib-additional-files bib)
-        run-bib? (boolean (or bibtex?
-                              (and (seq files)
-                                   (has-bibliography? clean-tex))))]
+        run-bib? (boolean (and (seq files)
+                               (has-bibliography? clean-tex)
+                               (not (false? bibtex?))))]
     {:driver (normalize-engine engine)
      :input clean-tex
      :main-tex-path (or main-tex-path "main.tex")
@@ -99,11 +100,44 @@
   (and (>= (count bs) 5)
        (= pdf-magic (mapv #(bit-and (int %) 0xff) (take 5 bs)))))
 
+(def ^:private error-line-re
+  (re-pattern
+   (str "(?i)^!|fatal error|emergency stop|"
+        "engine mismatch|i found no|no pages of output")))
+
+(defn- emscripten-noise?
+  "Return true for harmless Emscripten keepRuntimeAlive stderr lines."
+  [line]
+  (let [s (str/trim (or line ""))]
+    (or (str/blank? s)
+        (str/includes? s "keepRuntimeAlive() is set")
+        (str/includes? s "stdio streams had content"))))
+
+(defn extract-error-summary
+  "Extract concise TeX/stderr error lines from BusyTeX compile logs."
+  [{:keys [exit-code log stderr error]}]
+  (or (not-empty (str/trim (str (or error ""))))
+      (let [err-lines (->> (str/split-lines (str (or stderr "")))
+                           (remove emscripten-noise?))
+            log-lines (->> (str/split-lines (str (or log "")))
+                           (filter #(re-find error-line-re %))
+                           (map str/trim))
+            picks (take 4 (distinct (concat log-lines err-lines)))]
+        (if (seq picks)
+          (str/join " | " picks)
+          (str "LaTeX compilation failed (exit code "
+               (or exit-code 1) ")")))))
+
 (defn summarize-result
   "Normalize raw compile outcome map into a CompileOutcome value."
-  [{:keys [success exit-code log pdf-bytes error]}]
-  (cond-> {:success (boolean success)
-           :exit-code (int (or exit-code (if success 0 1)))
-           :log (str (or log ""))}
-    (some? pdf-bytes) (assoc :pdf-bytes (int pdf-bytes))
-    (some? error) (assoc :error (str error))))
+  [{:keys [success exit-code log pdf-bytes error stderr]}]
+  (let [ok? (boolean success)
+        code (int (or exit-code (if ok? 0 1)))
+        log-str (str (or log ""))
+        err-str (when-not ok?
+                  (extract-error-summary
+                   {:exit-code code :log log-str
+                    :stderr stderr :error error}))]
+    (cond-> {:success ok? :exit-code code :log log-str}
+      (some? pdf-bytes) (assoc :pdf-bytes (int pdf-bytes))
+      (some? err-str) (assoc :error err-str))))
