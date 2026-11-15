@@ -1,6 +1,9 @@
 # Datascript Schema Design for Easy CV
 
-This document outlines the Datascript schema design for the Easy CV project. The goal is to store CV data as a collection of facts (Experience, Education, Skills, etc.) and allow constructing specific CVs by selecting relevant facts.
+This document outlines the Datascript schema design for the Easy CV
+project. The goal is to store CV data as a collection of facts (Experience,
+Education, Skills, etc.) and allow constructing specific CVs by selecting
+relevant facts.
 
 ## Schema Definition
 

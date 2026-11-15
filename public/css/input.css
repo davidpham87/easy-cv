@@ -173,6 +173,26 @@ textarea:focus-visible {
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+  html,
+  body,
+  #app,
+  main {
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+  #cv-sheet {
+    padding: 14mm !important;
+    margin: 0 auto !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
   .m3-enter,
   .m3-panel-enter,
   .m3-menu-enter {

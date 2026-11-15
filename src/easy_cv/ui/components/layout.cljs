@@ -67,16 +67,17 @@
 
 (defn split-view
   "Renders a two-pane MD3 split view (:ratio :1-1/:2-1/:1-2/:1-3)."
-  [{:keys [ratio] :or {ratio :1-2}} left right]
+  [{:keys [ratio left-class right-class] :or {ratio :1-2}} left right]
   (let [[left-w right-w] (get split-ratios ratio (:1-2 split-ratios))]
     [:div {:class (cls "flex flex-col md:flex-row h-full w-full"
-                       "overflow-hidden" t/bg-page)}
+                       "overflow-hidden print:block print:h-auto"
+                       "print:overflow-visible" t/bg-page)}
      [:div {:class (cls "h-1/2 md:h-full overflow-auto border-b"
                         "md:border-b-0 md:border-r m3-panel-enter"
-                        t/bg-page t/md-outline-variant left-w)}
+                        t/bg-page t/md-outline-variant left-w left-class)}
       left]
      [:div {:class (cls "h-1/2 md:h-full overflow-auto m3-panel-enter"
-                        t/bg-page right-w)}
+                        t/bg-page right-w right-class)}
       right]]))
 
 (defn create-panel

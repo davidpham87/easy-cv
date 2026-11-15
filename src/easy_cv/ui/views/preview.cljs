@@ -23,6 +23,7 @@
    :font :sans
    :density :balanced
    :chip-style :pill
+   :latex-template :editorial-two-col
    :title-order :institution-first})
 
 (def source-tabs
@@ -46,7 +47,8 @@
   "Merges [:render :style] selections onto a solved CanonicalCV."
   [canonical style-cfg]
   (when canonical
-    (let [{:keys [design layout font chip-style palette colors title-order]}
+    (let [{:keys [design layout font chip-style palette colors
+                  latex-template title-order]}
           (merge default-style style-cfg)
           base {:theme design
                 :layout layout
@@ -54,6 +56,7 @@
       (update canonical :cv/style merge
               (cond-> base
                 chip-style (assoc :chip-style chip-style)
+                latex-template (assoc :latex-template latex-template)
                 title-order (assoc :title-order title-order)
                 palette (assoc :palette palette)
                 (seq colors) (assoc :colors colors))))))
@@ -96,6 +99,24 @@
  (fn [_]
    (when (exists? js/window)
      (.print js/window))))
+
+(rf/reg-fx
+ :render/open-html-window!
+ (fn [html-str]
+   (when (and (exists? js/Blob) (exists? js/URL) (exists? js/window)
+              (not (str/blank? html-str)))
+     (let [blob (js/Blob. #js [html-str] #js {"type" "text/html;charset=utf-8"})
+           url (js/URL.createObjectURL blob)]
+       (js/window.open url "_blank" "noopener")))))
+
+(rf/reg-fx
+ :render/print-html-frame!
+ (fn [_]
+   (when (exists? js/document)
+     (when-let [^js frm (js/document.querySelector "#html-print-frame")]
+       (when-let [^js cw (.-contentWindow frm)]
+         (.focus cw)
+         (.print cw))))))
 
 (rf/reg-event-db
  ::set-style-opt
@@ -170,6 +191,16 @@
  ::print-pdf
  (fn [_ _]
    {:render/print! true}))
+
+(rf/reg-event-fx
+ ::open-html-window
+ (fn [_ [_ html-str]]
+   {:render/open-html-window! html-str}))
+
+(rf/reg-event-fx
+ ::print-html-frame
+ (fn [_ _]
+   {:render/print-html-frame! true}))
 
 (rf/reg-event-db
  ::set-latex-engine
@@ -326,23 +357,14 @@
 
 (defn- export-buttons-panel
   [outputs export-msg]
-  [common/card {:class "p-4 space-y-2"}
-   [:h3 {:class "text-sm font-bold"} "Export & Print"]
-   [:div {:class "flex flex-wrap gap-2"}
-    [common/button {:size :xs :variant :primary
-                    :on-click #(rf/dispatch [::print-pdf])}
-     "Print / PDF"]
-    (for [{:export/keys [label file mime content]} (export-specs outputs)]
-      ^{:key label}
-      [common/button
-       {:size :xs
-        :on-click #(rf/dispatch [::download-export file mime content])}
-       label])
-    [common/button
-     {:size :xs :on-click #(rf/dispatch [::export-sql-json])}
-     "SQL JSON"]]
-   (when export-msg
-     [:p {:class (cls "text-xs" t/text-muted)} export-msg])])
+  [preview-style/export-buttons-panel
+   {:specs (export-specs outputs)
+    :html-str (:html outputs)
+    :export-msg export-msg
+    :on-print #(rf/dispatch [::print-pdf])
+    :on-open-window #(rf/dispatch [::open-html-window %])
+    :on-download #(rf/dispatch [::download-export %1 %2 %3])
+    :on-sql #(rf/dispatch [::export-sql-json])}])
 
 (defn- live-sheet-preview
   [canonical style-cfg]
@@ -374,18 +396,22 @@
       [:summary {:class "cursor-pointer font-semibold"} "LaTeX Log"]
       [common/pre-block {:content log}]])])
 
+(def ^:private preview-modes
+  [[:sheet "Live Sheet"]
+   [:html-frame "HTML Frame"]
+   [:source "Source Inspector"]
+   [:pdf "Compiled PDF"]])
+
 (defn- preview-toolbar
   [mode tab]
   [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
                      "pb-3 mb-4 border-b print:hidden" t/border-subtle)}
-   [:div {:class "flex gap-2"}
-    (for [[m lbl] [[:sheet "Live Sheet"]
-                   [:source "Source Inspector"]
-                   [:pdf "Compiled PDF"]]]
+   [:div {:class "flex flex-wrap gap-2"}
+    (for [[m lbl] preview-modes]
       ^{:key m}
       [common/button {:size :sm :variant (when (= mode m) :primary)
-                      :on-click #(rf/dispatch [::set-preview-mode m])}
-       lbl])]
+                      :data-testid (str "preview-mode-" (name m))
+                      :on-click #(rf/dispatch [::set-preview-mode m])} lbl])]
    (when (= mode :source)
      [:div {:class "flex flex-wrap gap-1.5"}
       (for [{:fmt/keys [key label]} source-tabs]
@@ -415,11 +441,16 @@
 
 (defn- preview-pane
   [canonical style-cfg outputs mode tab latex-state]
-  [:div {:class "p-4 overflow-auto h-full"}
+  [:div {:class "p-4 print:p-0 overflow-auto print:overflow-visible h-full"}
    [preview-toolbar mode tab]
    (if canonical
      (case mode
        :source [common/pre-block {:content (format-source-text outputs tab)}]
+       :html-frame [preview-style/html-frame-pane
+                    {:html-str (:html outputs)
+                     :on-print #(rf/dispatch [::print-html-frame])
+                     :on-open-window #(rf/dispatch [::open-html-window
+                                                    (:html outputs)])}]
        :pdf [compiled-pdf-pane latex-state]
        [live-sheet-preview canonical style-cfg])
      [no-canonical-card])])
@@ -427,14 +458,14 @@
 (defn view
   "Style Customizer, live preview, and multi-format export view."
   []
-  (let [style-cfg @(rf/subscribe [::style-config])
-        mode @(rf/subscribe [::preview-mode])
-        tab @(rf/subscribe [::source-tab])
-        canonical @(rf/subscribe [::resolved-cv])
-        outputs @(rf/subscribe [::rendered-outputs])
-        export-msg @(rf/subscribe [::export-msg])
-        latex-state @(rf/subscribe [::latex-wasm])]
-    [layout/split-view {:ratio :1-2}
+  (let [[style-cfg mode tab canonical export-msg latex-state]
+        (mapv #(deref (rf/subscribe [%]))
+              [::style-config ::preview-mode ::source-tab
+               ::resolved-cv ::export-msg ::latex-wasm])
+        outputs @(rf/subscribe [::rendered-outputs])]
+    [layout/split-view {:ratio :1-2 :left-class "print:hidden"
+                        :right-class (str "print:!w-full print:!h-auto "
+                                          "print:!overflow-visible")}
      [:div {:class "p-4 space-y-4 print:hidden"}
       [preview-style/style-customizer-panel style-cfg]
       (when outputs

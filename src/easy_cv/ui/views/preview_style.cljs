@@ -1,6 +1,7 @@
 (ns easy-cv.ui.views.preview-style
   "Style and personalized color customizer subcomponents for preview view."
   (:require [clojure.string :as str]
+            [easy-cv.core.render.latex-templates :as latex-tpl]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.styles :as styles]
             [easy-cv.ui.theme :as t]
@@ -130,21 +131,61 @@
        :on-click #(rf/dispatch [:easy-cv.ui.views.preview/apply-bundle bk])}
       (name bk)])])
 
+(defn- style-select-specs
+  []
+  [["Design" :design (keys styles/design-presets) nil]
+   ["Layout" :layout (keys styles/layout-presets) "cv-layout-select"]
+   ["Font" :font (keys styles/font-presets) nil]
+   ["Density" :density (keys styles/density-presets) nil]
+   ["Chip Style" :chip-style (keys styles/chip-presets) nil]
+   ["Title Order" :title-order title-order-options "cv-title-order-select"]
+   ["LaTeX Template" :latex-template
+    (mapv (juxt :tpl/key :tpl/label) latex-tpl/latex-template-options)
+    "cv-latex-template-select"]])
+
 (defn style-customizer-panel
   "Renders design, layout, font, density, chip, and color controls."
   [style-cfg]
   [common/card {:class "p-4 space-y-3"}
    [:h3 {:class "text-sm font-bold"} "Style Customizer"]
    [bundle-buttons-bar]
-   [style-select "Design" :design (:design style-cfg)
-    (keys styles/design-presets)]
-   [style-select "Layout" :layout (:layout style-cfg)
-    (keys styles/layout-presets)]
-   [style-select "Font" :font (:font style-cfg) (keys styles/font-presets)]
-   [style-select "Density" :density (:density style-cfg)
-    (keys styles/density-presets)]
-   [style-select "Chip Style" :chip-style (:chip-style style-cfg)
-    (keys styles/chip-presets)]
-   [style-select "Title Order" :title-order (:title-order style-cfg)
-    title-order-options "cv-title-order-select"]
+   (for [[lbl opt-k opts testid] (style-select-specs)]
+     ^{:key opt-k}
+     [style-select lbl opt-k (opt-k style-cfg) opts testid])
    [personalized-colors-panel style-cfg]])
+
+(defn html-frame-pane
+  "Render standalone HTML document inside an isolated printable iframe."
+  [{:keys [html-str on-print on-open-window]}]
+  [:div {:class "space-y-2" :data-testid "html-frame-pane"}
+   [:div {:class "flex flex-wrap gap-2 print:hidden"}
+    [common/button {:size :xs :variant :primary
+                    :data-testid "frame-print-html-btn"
+                    :on-click on-print}
+     "Print HTML Frame"]
+    [common/button {:size :xs :variant :tonal
+                    :data-testid "frame-open-html-tab-btn"
+                    :on-click on-open-window}
+     "Open in New Window"]]
+   [:iframe {:id "html-print-frame" :data-testid "html-print-frame"
+             :title "Printable HTML CV" :srcDoc (or html-str "")
+             :class "w-full h-[640px] rounded border bg-white"}]])
+
+(defn export-buttons-panel
+  "Render HTML/LaTeX/Markdown/JSON-LD export, print, and open-window buttons."
+  [{:keys [specs html-str export-msg on-print on-open-window
+           on-download on-sql]}]
+  [common/card {:class "p-4 space-y-2"}
+   [:h3 {:class "text-sm font-bold"} "Export & Print"]
+   [:div {:class "flex flex-wrap gap-2"}
+    [common/button {:size :xs :variant :primary :data-testid "print-sheet-btn"
+                    :on-click on-print} "Print / PDF"]
+    [common/button {:size :xs :variant :tonal
+                    :data-testid "open-html-window-btn"
+                    :on-click #(on-open-window html-str)} "Open HTML Window"]
+    (for [{:export/keys [label file mime content]} specs]
+      ^{:key label}
+      [common/button {:size :xs :on-click #(on-download file mime content)}
+       label])
+    [common/button {:size :xs :on-click on-sql} "SQL JSON"]]
+   (when export-msg [:p {:class (cls "text-xs" t/text-muted)} export-msg])])

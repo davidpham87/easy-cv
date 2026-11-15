@@ -203,7 +203,9 @@
        "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.25rem}"
        ".cv-dates{float:right;color:#475569;font-size:.9em}"
        (header-and-chip-css style)
-       "@media print{@page{size:A4;margin:14mm}body{margin:0}}"))
+       "@media print{@page{size:A4;margin:0}"
+       "html,body{margin:0;padding:14mm;max-width:none;background:#fff}"
+       "nav,header.app-header,.no-print{display:none!important}}"))
 
 (defn- visible-canonical
   "Filter out hidden sections and items before JSON-LD serialization."
