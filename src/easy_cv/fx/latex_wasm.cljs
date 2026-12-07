@@ -6,22 +6,34 @@
 
 (defonce ^:private runner-atom (atom nil))
 
-(def ^:private default-base-path "/core/busytex")
+(defn resolve-asset-url
+  "Resolve a relative asset path against document.baseURI when available."
+  [rel-path]
+  (if (and (exists? js/document)
+           (not-empty (.-baseURI js/document))
+           (exists? js/URL))
+    (.-href (js/URL. rel-path (.-baseURI js/document)))
+    rel-path))
 
-(def ^:private default-preload-packages
-  #js ["/core/busytex/texlive-recommended.js"])
+(defn- default-base-path
+  []
+  (resolve-asset-url "core/busytex"))
+
+(defn- default-preload-packages
+  []
+  #js [(resolve-asset-url "core/busytex/texlive-recommended.js")])
 
 (defn- make-runner
-  "Instantiate BusyTexRunner configured to load assets under /core/busytex."
+  "Instantiate BusyTexRunner configured to load assets under core/busytex."
   [base-path preload-pkgs]
   (BusyTexRunner.
-   #js {"busytexBasePath" (or base-path default-base-path)
+   #js {"busytexBasePath" (or base-path (default-base-path))
         "verbose" false
-        "preloadDataPackages" (or preload-pkgs default-preload-packages)}))
+        "preloadDataPackages" (or preload-pkgs (default-preload-packages))}))
 
 (defn ensure-runner!
   "Lazily initialize and cache a Web Worker BusyTexRunner Promise."
-  ([] (ensure-runner! default-base-path default-preload-packages))
+  ([] (ensure-runner! (default-base-path) (default-preload-packages)))
   ([base-path preload-pkgs]
    (if-let [p @runner-atom]
      p

@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, release ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, release ]
 
 jobs:
   clojure-test:
@@ -80,3 +80,21 @@ jobs:
       run: npx shadow-cljs compile app
     - name: Compile and run shadow-cljs node tests
       run: npx shadow-cljs compile test
+    - name: Build release bundle
+      run: npm run release
+    - name: Verify required compiled artifacts in public/
+      run: |
+        set -euo pipefail
+        for f in \
+          public/index.html \
+          public/css/app.css \
+          public/js/main.js \
+          public/js/shared.js \
+          public/js/persistence-worker.js \
+          public/js/sqlite3.wasm \
+          public/js/sqlite3-opfs-async-proxy.js; do
+          if [ ! -s "$f" ]; then
+            echo "Missing or empty required artifact: $f" >&2
+            exit 1
+          fi
+        done
