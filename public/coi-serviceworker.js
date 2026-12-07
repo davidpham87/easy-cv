@@ -42,14 +42,16 @@ if (typeof window === "undefined") {
   });
 } else {
   (() => {
+    const reloadedKey = "easy-cv:coi-reloaded";
+
     if (window.crossOriginIsolated) {
+      window.sessionStorage.removeItem(reloadedKey);
       return;
     }
     if (!window.isSecureContext || !("serviceWorker" in navigator)) {
       return;
     }
 
-    const reloadedKey = "easy-cv:coi-reloaded";
     const swUrl = new URL("coi-serviceworker.js", document.baseURI).href;
 
     const reloadOnce = () => {
@@ -59,14 +61,14 @@ if (typeof window === "undefined") {
       }
     };
 
+    navigator.serviceWorker.addEventListener("controllerchange", reloadOnce);
+
     navigator.serviceWorker
       .register(swUrl)
       .then((registration) => {
-        if (registration.active && !navigator.serviceWorker.controller) {
+        if (registration.active) {
           reloadOnce();
-          return;
         }
-        navigator.serviceWorker.addEventListener("controllerchange", reloadOnce);
       })
       .catch((err) => {
         console.warn("[coi-serviceworker] registration failed:", err);
