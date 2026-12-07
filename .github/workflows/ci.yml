@@ -87,6 +87,7 @@ jobs:
         set -euo pipefail
         for f in \
           public/index.html \
+          public/coi-serviceworker.js \
           public/css/app.css \
           public/js/main.js \
           public/js/shared.js \

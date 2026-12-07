@@ -6,15 +6,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: deploy-gh-pages
+  group: pages
   cancel-in-progress: false
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
     - uses: actions/checkout@v4
     - name: Prepare java
@@ -43,6 +48,11 @@ jobs:
         key: ${{ runner.os }}-ci-${{ hashFiles('deps.edn', 'package.json') }}
         restore-keys: |
           ${{ runner.os }}-ci-
+    - name: Cache BusyTeX LaTeX WASM assets
+      uses: actions/cache@v4
+      with:
+        path: public/core
+        key: ${{ runner.os }}-busytex-${{ hashFiles('package.json') }}
     - name: Run Clojure tests
       run: clojure -X:test
     - name: Install npm dependencies
@@ -51,17 +61,28 @@ jobs:
       run: npx shadow-cljs compile test
     - name: Build release bundle
       run: npm run release
-    - name: Verify release build artifacts
+    - name: Download BusyTeX LaTeX WASM assets
+      run: |
+        set -euo pipefail
+        if [ ! -s public/core/busytex/busytex.wasm ] || [ ! -s public/core/busytex/texlive-recommended.data ]; then
+          npm run latex:assets
+        fi
+    - name: Verify release build and LaTeX WASM artifacts
       run: |
         set -euo pipefail
         for f in \
           public/index.html \
+          public/coi-serviceworker.js \
           public/css/app.css \
           public/js/main.js \
           public/js/shared.js \
           public/js/persistence-worker.js \
           public/js/sqlite3.wasm \
-          public/js/sqlite3-opfs-async-proxy.js; do
+          public/js/sqlite3-opfs-async-proxy.js \
+          public/core/busytex/busytex.wasm \
+          public/core/busytex/busytex_worker.js \
+          public/core/busytex/texlive-recommended.js \
+          public/core/busytex/texlive-recommended.data; do
           if [ ! -s "$f" ]; then
             echo "Missing or empty required artifact: $f" >&2
             exit 1
@@ -75,16 +96,12 @@ jobs:
         cp -a public/. dist-pages/
         rm -f dist-pages/css/input.css dist-pages/js/manifest.edn
         touch dist-pages/.nojekyll
-    - name: Deploy dist-pages to gh-pages branch
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        set -euo pipefail
-        SHORT_SHA="${GITHUB_SHA:0:7}"
-        cd dist-pages
-        git init -b gh-pages
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git add -A
-        git commit -m "Deploy easy-cv to GitHub Pages (${SHORT_SHA})"
-        git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages:gh-pages
+    - name: Setup Pages
+      uses: actions/configure-pages@v5
+    - name: Upload Pages artifact
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: dist-pages
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4
