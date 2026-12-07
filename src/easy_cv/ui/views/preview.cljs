@@ -357,7 +357,7 @@
      pdf-url
      [:iframe {:src pdf-url :title "Compiled LaTeX PDF"
                :data-testid "compiled-pdf-frame"
-               :class "w-full h-[640px] rounded border"}]
+               :class "w-full h-[65dvh] lg:h-[640px] rounded border"}]
      (= status :compiling)
      [common/card {} "Compiling LaTeX document via BusyTeX WASM..."]
      error
@@ -373,7 +373,7 @@
   [mode tab]
   [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
                      "pb-3 mb-4 border-b print:hidden" t/border-subtle)}
-   [:div {:class "flex gap-2"}
+   [:div {:class "flex flex-wrap gap-2"}
     (for [[m lbl] [[:sheet "Live Sheet"]
                    [:source "Source Inspector"]
                    [:pdf "Compiled PDF"]]]
@@ -382,7 +382,7 @@
                       :on-click #(rf/dispatch [::set-preview-mode m])}
        lbl])]
    (when (= mode :source)
-     [:div {:class "flex flex-wrap gap-1.5"}
+     [:div {:class "flex flex-wrap gap-2"}
       (for [{:fmt/keys [key label]} source-tabs]
         ^{:key key}
         [common/button {:size :xs :variant (when (= tab key) :primary)
@@ -391,7 +391,7 @@
 
 (defn- preview-pane
   [canonical style-cfg outputs mode tab latex-state]
-  [:div {:class "p-4 overflow-auto h-full"}
+  [:div {:class "p-4 lg:p-6 overflow-auto h-full min-w-0"}
    [preview-toolbar mode tab]
    (if canonical
      (case mode
@@ -410,8 +410,10 @@
         outputs @(rf/subscribe [::rendered-outputs])
         export-msg @(rf/subscribe [::export-msg])
         latex-state @(rf/subscribe [::latex-wasm])]
-    [layout/split-view {:ratio :1-2}
-     [:div {:class "p-4 space-y-4 print:hidden"}
+    [layout/split-view {:ratio :1-2
+                        :left-label "Style & Export"
+                        :right-label "Live Preview"}
+     [:div {:class "p-4 lg:p-6 space-y-4 print:hidden min-w-0"}
       [preview-style/style-customizer-panel style-cfg]
       (when outputs
         [:<>

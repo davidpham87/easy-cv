@@ -355,7 +355,7 @@
       [labeled-input "Details / Category" "Category/summary" (:fact/detail qf)
        [::update-quick-fact :fact/detail]]
       [:div {:class "flex gap-2 items-end"}
-       [:div {:class "flex-grow"}
+       [:div {:class "flex-grow min-w-0"}
         [labeled-input "Tags" "clojure, sql" (:fact/tags-text qf)
          [::update-quick-fact :fact/tags-text]]]
        [common/button {:variant :primary :size :sm
@@ -368,9 +368,9 @@
                             (keyword (.. % -target -value))])]
     [common/card {}
      [common/section-header "Seeded Fake Archives"]
-     [:div {:class "flex gap-2 items-center"}
+     [:div {:class "flex flex-wrap sm:flex-nowrap gap-2 items-center"}
       [common/select
-       (with-val {:class "flex-grow text-sm" :on-change on-t} (name tier))
+       (with-val {:class "flex-grow min-w-0 text-sm" :on-change on-t} (name tier))
        (for [t gen/tiers] (select-opt (name t) (name t)))]
       [common/button {:variant :primary :size :sm
                       :on-click #(rf/dispatch [::load-tier-archive])}
@@ -379,8 +379,8 @@
 (defn- snapshot-row
   [snap]
   [:div {:key (str (:snapshot/id snap))
-         :class "flex items-center justify-between py-1 text-xs"}
-   [:span (:snapshot/label snap)]
+         :class "flex items-center justify-between gap-2 py-1 text-xs"}
+   [:span {:class "truncate"} (:snapshot/label snap)]
    [common/button {:variant :default :size :xs
                    :on-click #(rf/dispatch [::restore-snapshot
                                             (:snapshot/id snap)])}
@@ -392,7 +392,7 @@
         lbl @(rf/subscribe [::snapshot-label])]
     [common/card {}
      [common/section-header "Epochal Snapshots"]
-     [:div {:class "flex gap-2 mb-3"}
+     [:div {:class "flex flex-wrap sm:flex-nowrap gap-2 mb-3"}
       [common/input (with-val {:placeholder "Snapshot label..."
                                :on-change-event [::set-snapshot-label]} lbl)]
       [common/button {:variant :default :size :sm
@@ -413,7 +413,7 @@
   (let [entity @(rf/subscribe [::selected-entity])
         fmt @(rf/subscribe [::inspector-format])
         copied? @(rf/subscribe [::inspector-copied?])]
-    [:div {:class "p-4 space-y-4"}
+    [:div {:class "p-4 lg:p-6 space-y-4 min-w-0"}
      [archive-graph-ui/inspector-card
       {:entity entity :format fmt :copied? copied?
        :on-format-change #(rf/dispatch [::set-inspector-format %])
@@ -444,10 +444,11 @@
      :on-toggle-dir #(rf/dispatch [::toggle-sort-dir])}]
    [network-graph-section]
    [quick-add-card]
-   [archive-graph-ui/facts-table
-    {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
-     :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])
-     :on-select #(rf/dispatch [::select-node %])}]])
+   [:div {:class "w-full overflow-x-auto"}
+    [archive-graph-ui/facts-table
+     {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
+      :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])
+      :on-select #(rf/dispatch [::select-node %])}]]])
 
 (defn- main-archive-pane
   "Render header, filters, sort controls, network graph, quick add, table."
@@ -457,7 +458,7 @@
         sort-k @(rf/subscribe [::sort-by])
         sort-d @(rf/subscribe [::sort-dir])
         sel-id @(rf/subscribe [::selected-id])]
-    [:div {:class "p-4"}
+    [:div {:class "p-4 lg:p-6 min-w-0"}
      [common/page-header "Fact Archive"
       [:span {:class (str "text-sm " t/text-muted)}
        (str (count shown) " shown of " (count all-facts) " facts")]]
@@ -467,6 +468,8 @@
 (defn view
   "Main Fact Archive Reagent view component."
   []
-  [layout/split-view {:ratio :2-1}
+  [layout/split-view {:ratio :2-1
+                      :left-label "Facts & Graph"
+                      :right-label "Inspector & Tools"}
    [main-archive-pane]
    [sidebar-controls]])

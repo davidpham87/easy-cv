@@ -78,29 +78,58 @@
      [:option (assoc {} (keyword "value") (name key)) label])])
 
 (defn theme-toggle
-  "Renders MD3 quick theme pills and a 12-theme select in the top bar."
+  "Renders MD3 quick theme pills (xl:+) and a 12-theme select in the top bar."
   []
   (let [current @(rf/subscribe [::theme/current-theme])]
-    [:div {:class (str "flex items-center gap-1.5 mr-2 px-2 py-1 "
+    [:div {:class (str "flex items-center gap-1.5 px-2 py-1 shrink-0 "
                        "rounded-full border m3-tonal-surface print:hidden "
                        theme/md-outline-variant)}
-     (for [{:theme/keys [key label]} quick-theme-options]
-       ^{:key (name key)}
-       [common/button
-        {:size :xs
-         :variant (when (= current key) :primary)
-         :on-click #(rf/dispatch [::theme/set-theme key])}
-        label])
+     [:div {:class "hidden xl:flex items-center gap-1.5"}
+      (for [{:theme/keys [key label]} quick-theme-options]
+        ^{:key (name key)}
+        [common/button
+         {:size :xs
+          :variant (when (= current key) :primary)
+          :on-click #(rf/dispatch [::theme/set-theme key])}
+         label])]
      [theme-select current]]))
+
+(defn- mobile-theme-controls
+  "Compact quick-theme switcher rendered in the mobile navigation drawer footer."
+  []
+  (let [current @(rf/subscribe [::theme/current-theme])]
+    [:div {:class "space-y-2"}
+     [:div {:class (str "text-xs font-semibold uppercase tracking-wider "
+                        theme/text-muted)}
+      "Quick Theme"]
+     [:div {:class "grid grid-cols-2 gap-1.5"}
+      (for [{:theme/keys [key label]} quick-theme-options]
+        ^{:key (name key)}
+        [common/button
+         {:size :sm
+          :variant (when (= current key) :primary)
+          :class "w-full justify-center"
+          :on-click #(rf/dispatch [::theme/set-theme key])}
+         label])]]))
+
+(defn- route-label
+  [route-kw]
+  (or (some #(when (= route-kw (:nav/route %)) (:nav/label %)) nav/nav-items)
+      "Easy CV"))
 
 (defn root-view
   "Top-level Reagent MD3 application shell."
   []
-  (let [route-kw @(rf/subscribe [::fx-router/route-name])]
+  (let [route-kw @(rf/subscribe [::fx-router/route-name])
+        active-route (if (or (nil? route-kw) (= :home route-kw))
+                       :archive
+                       route-kw)]
     [layout/page-container {}
      [layout/flex-col {:class "w-full h-full overflow-hidden"}
       [:div {:class "print:hidden"}
-       [nav/top-bar {:active-label "Easy CV"}]]
+       [nav/top-bar {:active-route active-route
+                     :active-label (route-label active-route)
+                     :drawer-footer [mobile-theme-controls]}]]
       [nav/portal-to-top-bar [theme-toggle]]
       [layout/main {}
        [view route-kw]]]]))
