@@ -68,7 +68,12 @@
     :nav/icon (nav-svg
                [:path {:d "M12 3v12"}]
                [:polyline {:points "7 8 12 3 17 8"}]
-               [:path {:d "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}])}])
+               [:path {:d "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}])}
+   {:nav/route :ai
+    :nav/label "AI Assistant"
+    :nav/icon (nav-svg
+               [:path {:d "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"}]
+               [:path {:d "M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"}])}])
 
 (defn- normalize-route
   [route]

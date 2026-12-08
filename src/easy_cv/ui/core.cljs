@@ -7,6 +7,7 @@
             [easy-cv.ui.components.layout :as layout]
             [easy-cv.ui.components.navigation :as nav]
             [easy-cv.ui.theme :as theme]
+            [easy-cv.ui.views.ai-chat :as ai-chat]
             [easy-cv.ui.views.archive :as archive]
             [easy-cv.ui.views.editor :as editor]
             [easy-cv.ui.views.preview :as preview]
@@ -62,6 +63,7 @@
 (defmethod view :io [_] [editor/view])
 (defmethod view :preview [_] [preview/view])
 (defmethod view :styles [_] [preview/view])
+(defmethod view :ai [_] [ai-chat/view])
 (defmethod view :default [_] [archive/view])
 
 (defn- theme-select
