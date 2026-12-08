@@ -44,17 +44,13 @@
    [:exit-code :int]
    [:log :string]
    [:pdf-bytes {:optional true} :int]
-   [:error {:optional true} [:maybe :string]]])
+   [:error {:optional true} :string]])
 
 (defn initial-state
   "Pure initial Re-frame state map stored at [:render :latex-wasm]."
   []
   {:engine :pdflatex
-   :latex/status :idle
-   :log nil
-   :error nil
-   :pdf-url nil
-   :pdf-bytes nil})
+   :latex/status :idle})
 
 (defn normalize-engine
   "Normalize engine keyword to a valid EngineKey, defaulting to :pdflatex."

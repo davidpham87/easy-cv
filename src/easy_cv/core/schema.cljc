@@ -107,94 +107,81 @@
 (def ^:private NonEmptyStr
   [:string {:min 1 :max 160}])
 
-(def Person
-  "Malli schema for the CV owner profile."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:item/tags {:optional true} TagColl]
-   [:item/archived? {:optional true} :boolean]
-   [:person/name NonEmptyStr]
-   [:person/email NonEmptyStr]
-   [:person/phone {:optional true} :string]
-   [:person/website {:optional true} :string]
-   [:person/summary {:optional true} :string]
-   [:person/location {:optional true} :string]
-   [:person/links {:optional true} [:vector :string]]])
+(def ^:private base-attribute-specs
+  "Leaf attribute-first Malli specs keyed by namespaced domain attribute."
+  {:item/uuid            :uuid
+   :item/type            [:enum :person :org :history :skill :project
+                          :document :hobby :cv/config]
+   :item/tags            TagColl
+   :item/archived?       :boolean
 
-(def Organization
-  "Malli schema for a company, university, lab, or community."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:org/name NonEmptyStr]
-   [:org/type [:enum :company :school :lab :community]]
-   [:org/location {:optional true} :string]
-   [:org/url {:optional true} :string]])
+   :person/name          NonEmptyStr
+   :person/email         NonEmptyStr
+   :person/phone         :string
+   :person/website       :string
+   :person/summary       :string
+   :person/location      :string
+   :person/links         [:vector :string]
 
-(def HistoryItem
-  "Malli schema for work, education, or volunteer timeline entries."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:item/tags {:optional true} TagColl]
-   [:item/archived? {:optional true} :boolean]
-   [:history/type [:enum :work :education :volunteer]]
-   [:history/title NonEmptyStr]
-   [:history/subtitle {:optional true} :string]
-   [:history/organization {:optional true} [:or :uuid Organization]]
-   [:history/start-date DateISO]
-   [:history/end-date {:optional true} [:maybe DateISO]]
-   [:history/description {:optional true} :string]
-   [:history/highlights {:optional true} [:vector :string]]
-   [:history/location {:optional true} :string]])
+   :org/name             NonEmptyStr
+   :org/type             [:enum :company :school :lab :community]
+   :org/location         :string
+   :org/url              :string
 
-(def Skill
-  "Malli schema for a technical or domain skill."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:item/tags {:optional true} TagColl]
-   [:item/archived? {:optional true} :boolean]
-   [:skill/name NonEmptyStr]
-   [:skill/category {:optional true} :string]
-   [:skill/level {:optional true} :string]
-   [:skill/description {:optional true} :string]])
+   :history/type         [:enum :work :education :volunteer]
+   :history/title        NonEmptyStr
+   :history/subtitle     :string
+   :history/start-date   DateISO
+   :history/end-date     DateISO
+   :history/description  :string
+   :history/highlights   [:vector :string]
+   :history/location     :string
 
-(def Project
-  "Malli schema for a software, research, or coursework project."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:item/tags {:optional true} TagColl]
-   [:item/archived? {:optional true} :boolean]
-   [:project/name NonEmptyStr]
-   [:project/description {:optional true} :string]
-   [:project/url {:optional true} :string]
-   [:project/start-date {:optional true} DateISO]
-   [:project/end-date {:optional true} [:maybe DateISO]]
-   [:project/skills {:optional true} [:vector [:or :uuid :string Skill]]]])
+   :skill/name           NonEmptyStr
+   :skill/category       :string
+   :skill/level          :string
+   :skill/description    :string
 
-(def Document
-  "Malli schema for a publication, diploma, reference, or talk."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:item/tags {:optional true} TagColl]
-   [:item/archived? {:optional true} :boolean]
-   [:document/name NonEmptyStr]
-   [:document/url {:optional true} :string]
-   [:document/type [:enum :publication :reference :diploma :talk]]
-   [:document/date {:optional true} DateISO]
-   [:document/citekey {:optional true} :string]
-   [:document/doi {:optional true} :string]
-   [:document/venue {:optional true} :string]
-   [:document/authors {:optional true} [:vector :string]]
-   [:document/bibtex {:optional true} :string]
-   [:document/csl-json {:optional true} :map]])
+   :project/name         NonEmptyStr
+   :project/description  :string
+   :project/url          :string
+   :project/start-date   DateISO
+   :project/end-date     DateISO
 
-(def Hobby
-  "Malli schema for an interest or hobby."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:item/tags {:optional true} TagColl]
-   [:item/archived? {:optional true} :boolean]
-   [:hobby/name NonEmptyStr]
-   [:hobby/description {:optional true} :string]])
+   :document/name        NonEmptyStr
+   :document/url         :string
+   :document/type        [:enum :publication :reference :diploma :talk]
+   :document/date        DateISO
+   :document/citekey     :string
+   :document/doi         :string
+   :document/venue       :string
+   :document/authors     [:vector :string]
+   :document/bibtex      :string
+   :document/csl-json    :map
+
+   :hobby/name           NonEmptyStr
+   :hobby/description    :string
+
+   :cv/id                [:or :keyword :uuid]
+   :cv/title             NonEmptyStr
+   :cv/schema-version    pos-int?
+   :cv/include           [:set :uuid]
+   :cv/exclude           [:set :uuid]
+   :cv/overrides         [:map-of :uuid :map]
+   :cv/order             [:map-of :keyword [:vector :uuid]]
+   :cv/section-order     [:vector :keyword]
+   :cv/summary-override  :string
+
+   :section/id           :keyword
+   :section/items        [:vector :map]})
+
+(defn- entity-map-schema
+  "Assemble an open Malli :map schema from reg using required/optional attr keys."
+  [reg {:keys [req opt]}]
+  (into [:map]
+        (concat
+         (map (fn [k] [k (get reg k)]) req)
+         (map (fn [k] [k {:optional true} (get reg k)]) opt))))
 
 (def CVStyle
   "Malli schema for CV visual theme, layout, and font family strings."
@@ -217,37 +204,128 @@
    [:before-date {:optional true} DateISO]
    [:max-items {:optional true} [:map-of :keyword pos-int?]]])
 
-(def CVConfig
-  "Malli schema for a multi-CV solver target configuration."
-  [:map
-   [:item/uuid {:optional true} :uuid]
-   [:cv/id [:or :keyword :uuid]]
-   [:cv/title NonEmptyStr]
-   [:cv/person {:optional true} [:or :uuid Person]]
-   [:cv/include {:optional true} [:set :uuid]]
-   [:cv/exclude {:optional true} [:set :uuid]]
-   [:cv/rules {:optional true} CVRules]
-   [:cv/overrides {:optional true} [:map-of :uuid :map]]
-   [:cv/order {:optional true} [:map-of :keyword [:vector :uuid]]]
-   [:cv/section-order [:vector :keyword]]
-   [:cv/style CVStyle]
-   [:cv/summary-override {:optional true} :string]])
+(def Person
+  "Malli schema for the CV owner profile."
+  (entity-map-schema
+   base-attribute-specs
+   {:req [:person/name :person/email]
+    :opt [:item/uuid :item/tags :item/archived?
+          :person/phone :person/website :person/summary
+          :person/location :person/links]}))
+
+(def Organization
+  "Malli schema for a company, university, lab, or community."
+  (entity-map-schema
+   base-attribute-specs
+   {:req [:org/name :org/type]
+    :opt [:item/uuid :org/location :org/url]}))
+
+(def Skill
+  "Malli schema for a technical or domain skill."
+  (entity-map-schema
+   base-attribute-specs
+   {:req [:skill/name]
+    :opt [:item/uuid :item/tags :item/archived?
+          :skill/category :skill/level :skill/description]}))
 
 (def CVSection
   "Malli schema for a resolved section inside CanonicalCV."
-  [:map
-   [:section/id :keyword]
-   [:section/items [:vector :map]]])
+  (entity-map-schema
+   base-attribute-specs
+   {:req [:section/id :section/items]}))
+
+(def attribute-registry
+  "Canonical attribute-first Malli registry for all Easy CV namespaced attributes."
+  (assoc base-attribute-specs
+         :history/organization [:or :uuid Organization]
+         :project/skills       [:vector [:or :uuid :string Skill]]
+         :cv/person            [:or :uuid Person]
+         :cv/rules             CVRules
+         :cv/style             CVStyle
+         :cv/sections          [:vector CVSection]))
+
+(def HistoryItem
+  "Malli schema for work, education, or volunteer timeline entries."
+  (entity-map-schema
+   attribute-registry
+   {:req [:history/type :history/title :history/start-date]
+    :opt [:item/uuid :item/tags :item/archived?
+          :history/subtitle :history/organization
+          :history/end-date :history/description
+          :history/highlights :history/location]}))
+
+(def Project
+  "Malli schema for a software, research, or coursework project."
+  (entity-map-schema
+   attribute-registry
+   {:req [:project/name]
+    :opt [:item/uuid :item/tags :item/archived?
+          :project/description :project/url
+          :project/start-date :project/end-date
+          :project/skills]}))
+
+(def Document
+  "Malli schema for a publication, diploma, reference, or talk."
+  (entity-map-schema
+   attribute-registry
+   {:req [:document/name :document/type]
+    :opt [:item/uuid :item/tags :item/archived?
+          :document/url :document/date :document/citekey
+          :document/doi :document/venue :document/authors
+          :document/bibtex :document/csl-json]}))
+
+(def Hobby
+  "Malli schema for an interest or hobby."
+  (entity-map-schema
+   attribute-registry
+   {:req [:hobby/name]
+    :opt [:item/uuid :item/tags :item/archived?
+          :hobby/description]}))
+
+(def CVConfig
+  "Malli schema for a multi-CV solver target configuration."
+  (entity-map-schema
+   attribute-registry
+   {:req [:cv/id :cv/title :cv/section-order :cv/style]
+    :opt [:item/uuid :cv/person :cv/include :cv/exclude
+          :cv/rules :cv/overrides :cv/order :cv/summary-override]}))
 
 (def CanonicalCV
   "Open Malli IR schema for a resolved, renderer-ready CV."
   [:map
-   [:cv/id [:or :keyword :uuid]]
-   [:cv/title NonEmptyStr]
-   [:cv/schema-version pos-int?]
+   [:cv/id (:cv/id attribute-registry)]
+   [:cv/title (:cv/title attribute-registry)]
+   [:cv/schema-version (:cv/schema-version attribute-registry)]
    [:cv/style CVStyle]
    [:cv/person Person]
-   [:cv/sections [:vector CVSection]]])
+   [:cv/sections (:cv/sections attribute-registry)]])
+
+(def entity-schemas
+  "Map from :item/type keyword to its canonical entity Malli schema."
+  {:person Person
+   :org Organization
+   :history HistoryItem
+   :skill Skill
+   :project Project
+   :document Document
+   :hobby Hobby
+   :cv/config CVConfig})
+
+(defn infer-entity-schema
+  "Infer the canonical Malli schema for a fact or CV map by :item/type or marker."
+  [m]
+  (when (map? m)
+    (or (when (contains? m :cv/sections) CanonicalCV)
+        (get entity-schemas (:item/type m))
+        (cond
+          (contains? m :cv/id) CVConfig
+          (or (contains? m :person/email) (contains? m :person/name)) Person
+          (contains? m :org/name) Organization
+          (or (contains? m :history/title) (contains? m :history/type)) HistoryItem
+          (contains? m :skill/name) Skill
+          (contains? m :project/name) Project
+          (or (contains? m :document/name) (contains? m :document/type)) Document
+          (contains? m :hobby/name) Hobby))))
 
 (defn valid?
   "Return true when value conforms to the given Malli schema."

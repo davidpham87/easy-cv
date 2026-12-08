@@ -48,7 +48,7 @@
   "Malli schema for a positioned network graph node."
   [:map
    [:node/id :string]
-   [:node/uuid {:optional true} [:maybe :uuid]]
+   [:node/uuid {:optional true} :uuid]
    [:node/kind :keyword]
    [:node/label :string]
    [:node/sublabel {:optional true} :string]
@@ -240,18 +240,18 @@
   [e sel-str]
   (let [nid (entity-id e)
         kind (fact-kind e)]
-    {:node/id nid
-     :node/uuid (:item/uuid e)
-     :node/kind kind
-     :node/label (fact-label e)
-     :node/sublabel (fact-summary e)
-     :node/x 0.0
-     :node/y 0.0
-     :node/r (layout/node-radius kind)
-     :node/color (get kind-colors kind "#64748b")
-     :node/selected? (= nid sel-str)
-     :node/tags (fact-tags e)
-     :node/entity (dissoc e :db/id)}))
+    (cond-> {:node/id nid
+             :node/kind kind
+             :node/label (fact-label e)
+             :node/sublabel (fact-summary e)
+             :node/x 0.0
+             :node/y 0.0
+             :node/r (layout/node-radius kind)
+             :node/color (get kind-colors kind "#64748b")
+             :node/selected? (= nid sel-str)
+             :node/tags (fact-tags e)
+             :node/entity (dissoc e :db/id)}
+      (:item/uuid e) (assoc :node/uuid (:item/uuid e)))))
 
 (defn- make-edge
   "Construct an unpositioned GraphEdge map."

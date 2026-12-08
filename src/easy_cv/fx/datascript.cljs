@@ -16,10 +16,6 @@
 (defonce version-listener
   (d/listen! conn ::ds-version (fn [_] (swap! ds-version inc))))
 
-(def ^:private ref-attrs
-  #{:history/organization :project/skills :cv/person :cv/history
-    :cv/skills :cv/projects :cv/documents :cv/hobbies})
-
 (defn- uuid->ref
   [v]
   (cond
@@ -31,7 +27,7 @@
   [item]
   (if (map? item)
     (reduce-kv (fn [acc k v]
-                 (assoc acc k (if (contains? ref-attrs k)
+                 (assoc acc k (if (contains? db/ref-attrs k)
                                 (uuid->ref v)
                                 v)))
                {}

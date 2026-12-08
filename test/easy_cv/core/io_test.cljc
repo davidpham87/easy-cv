@@ -108,4 +108,21 @@
           bad-fmt (io/parse-input :xml "<cv/>")]
       (doseq [r [bad-edn bad-yaml bad-jld bad-bib bad-csl bad-fmt]]
         (is (false? (:ok? r)))
-        (is (some? (:errors r)))))))
+        (is (some? (:errors r))))))
+  (testing "Fact vectors validate per-entity against inferred Malli schemas"
+    (let [bad-facts (io/parse-input
+                     :edn
+                     (pr-str [{:item/type :history
+                               :history/type :work
+                               :history/title "Eng"
+                               :history/start-date "2024-01"
+                               :history/end-date nil}]))]
+      (is (false? (:ok? bad-facts)))
+      (is (map? (:errors bad-facts)))))
+  (testing "CVConfig round-trips cleanly through YAML without losing types"
+    (let [cfg (gens/generate-config :mid {:seed 7 :size 12})
+          yml (io/export-output :yaml cfg)
+          res (io/parse-input :yaml yml)]
+      (is (:ok? res))
+      (is (= cfg (:io/data res)))
+      (is (m/validate schema/CVConfig (:io/data res))))))

@@ -3,6 +3,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.test.check :as tc]
             [clojure.test.check.properties :as prop]
+            [easy-cv.core.db :as db]
             [easy-cv.core.generators :as gens]
             [easy-cv.core.schema :as schema]
             [malli.core :as m]))
@@ -41,3 +42,19 @@
       (is (map? (:schema/errors res)))
       (is (some? (schema/explain-human schema/DateISO "not-a-date")))
       (is (nil? (schema/explain-human schema/DateISO "2024-05"))))))
+
+(deftest nil-end-date-rejected-and-attribute-registry-test
+  (testing "Explicit nil end-dates fail Malli (matching DataScript) while omission passes"
+    (let [base-hist {:history/type :work :history/title "Eng"
+                     :history/start-date "2024-01"}
+          base-proj {:project/name "Easy CV" :project/start-date "2024-01"}]
+      (is (schema/valid? schema/HistoryItem base-hist))
+      (is (not (schema/valid? schema/HistoryItem (assoc base-hist :history/end-date nil))))
+      (is (schema/valid? schema/Project base-proj))
+      (is (not (schema/valid? schema/Project (assoc base-proj :project/end-date nil))))))
+  (testing "Attribute-first registry and derived db/ref-attrs stay aligned"
+    (is (contains? schema/attribute-registry :person/email))
+    (is (contains? schema/attribute-registry :cv/style))
+    (is (contains? db/ref-attrs :history/organization))
+    (is (contains? db/ref-attrs :project/skills))
+    (is (not (contains? db/ref-attrs :person/name)))))

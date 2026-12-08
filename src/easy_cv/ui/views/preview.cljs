@@ -2,6 +2,7 @@
   "Style Customizer, live CV preview, and multi-format export view."
   (:require [clojure.string :as str]
             [easy-cv.core.db :as db]
+            [easy-cv.core.io :as io]
             [easy-cv.core.latex-wasm :as lw]
             [easy-cv.core.render :as render]
             [easy-cv.core.solver :as solver]
@@ -26,11 +27,7 @@
 
 (def source-tabs
   "Output format tabs displayed in the source inspector."
-  [{:fmt/key :html :fmt/label "HTML"}
-   {:fmt/key :latex :fmt/label "LaTeX / Bib"}
-   {:fmt/key :markdown :fmt/label "Markdown"}
-   {:fmt/key :json-ld :fmt/label "JSON-LD"}
-   {:fmt/key :site :fmt/label "Static Site"}])
+  io/source-tab-formats)
 
 (defn- font-preset->cv-font
   [font-key]
@@ -45,7 +42,8 @@
           (merge default-style style-cfg)
           base {:theme design
                 :layout layout
-                :font (font-preset->cv-font font)}]
+                :font (font-preset->cv-font font)
+                :font-preset font}]
       (update canonical :cv/style merge
               (cond-> base
                 chip-style (assoc :chip-style chip-style)
@@ -253,19 +251,22 @@
  (fn [canonical _]
    (render-all-formats canonical)))
 
+(defn- export-spec-entry
+  [fmt-key content]
+  (let [{:fmt/keys [ext filename mime]} (io/format-meta fmt-key)]
+    {:export/label ext
+     :export/file filename
+     :export/mime mime
+     :export/content content}))
+
 (defn- export-specs
   [outputs]
   (let [tex-bib (:latex outputs)]
-    [{:export/label ".html" :export/file "cv.html"
-      :export/mime "text/html" :export/content (:html outputs)}
-     {:export/label ".tex" :export/file "cv.tex"
-      :export/mime "application/x-tex" :export/content (:tex tex-bib)}
-     {:export/label ".bib" :export/file "cv.bib"
-      :export/mime "text/plain" :export/content (:bib tex-bib)}
-     {:export/label ".md" :export/file "cv.md"
-      :export/mime "text/markdown" :export/content (:markdown outputs)}
-     {:export/label ".jsonld" :export/file "cv.jsonld"
-      :export/mime "application/ld+json" :export/content (:json-ld outputs)}]))
+    [(export-spec-entry :html (:html outputs))
+     (export-spec-entry :latex (:tex tex-bib))
+     (export-spec-entry :bibtex (:bib tex-bib))
+     (export-spec-entry :markdown (:markdown outputs))
+     (export-spec-entry :json-ld (:json-ld outputs))]))
 
 (defn- latex-compile-status-bar
   [{:keys [pdf-bytes error pdf-uint8] status :latex/status}]
@@ -341,7 +342,8 @@
   [:div (assoc {} :id "cv-sheet" :class "print:shadow-none")
    [cv-blocks/cv-preview
     canonical
-    {:density (:density style-cfg)
+    {:font-preset (:font style-cfg)
+     :density (:density style-cfg)
      :chip-style (:chip-style style-cfg)
      :colors (:colors style-cfg)
      :class-overrides {:sheet "print:shadow-none print:border-0"}}]])

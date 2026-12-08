@@ -47,7 +47,7 @@
 (defn- load-all!
   [db opts]
   {:facts (query-rows! db (hsql/select-facts-query (or opts {})))
-   :cv-configs (query-rows! db (hsql/select-cv-configs-query))
+   :cv_configs (query-rows! db (hsql/select-cv-configs-query))
    :snapshots (query-rows! db (hsql/select-snapshots-query))})
 
 (defn- exec-ok!

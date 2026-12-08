@@ -74,6 +74,11 @@
       (is (= schema/schema-version (:schema/version edn-parsed)))
       (is (contains? (:schema/malli edn-parsed) :Person))
       (is (contains? (get json-obj "$defs") "HistoryItem"))
+      (is (contains? (get-in json-obj ["$defs" "CVConfig" "properties"]) "cv/style"))
+      (is (contains? (get-in json-obj ["$defs" "Person" "properties"]) "item/tags"))
+      (is (contains? (get-in json-obj ["$defs" "Person" "properties"]) "item/archived?"))
+      (is (contains? (get-in json-obj ["$defs" "Document" "properties"]) "document/bibtex"))
+      (is (contains? (get-in json-obj ["$defs" "Document" "properties"]) "document/csl-json"))
       (is (contains? json-obj "x-schema-org-mapping")))))
 
 (defn- prompt-satisfies-contract?

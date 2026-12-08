@@ -1,7 +1,8 @@
 (ns easy-cv.core.render.html
   "Pure .cljc standalone HTML5 CV renderer with inline print CSS."
   (:require [clojure.string :as str]
-            [easy-cv.core.io :as io]))
+            [easy-cv.core.io :as io]
+            [easy-cv.core.render.common :as common]))
 
 (def ^:private html-escapes
   {\& "&amp;"
@@ -22,118 +23,43 @@
     v
     fallback))
 
-(defn- format-dates
-  "Format start-date and optional end-date into an HTML-escaped range."
-  [{:history/keys [start-date end-date] :as item}]
-  (let [sd (or start-date (:project/start-date item) (:document/date item))
-        ed (or end-date (:project/end-date item))]
-    (when sd
-      (str (escape-html sd)
-           (when (or start-date (:project/start-date item))
-             (str " &ndash; " (if ed (escape-html ed) "Present")))))))
-
-(defn- render-history-li
-  "Render one work, education, or volunteer HistoryItem as HTML."
-  [item]
-  (let [org-name (get-in item [:history/organization :org/name])
-        dates (format-dates item)
-        desc (:history/description item)]
-    (str "<li class=\"cv-item\">"
-         "<div class=\"cv-item-head\"><strong>"
-         (escape-html (:history/title item)) "</strong>"
-         (when org-name (str " &mdash; " (escape-html org-name)))
-         (when dates (str "<span class=\"cv-dates\">" dates "</span>"))
-         "</div>"
-         (when desc (str "<p>" (escape-html desc) "</p>"))
-         "</li>")))
-
-(defn- render-project-tags
-  [skills]
-  (when (seq skills)
+(defn- render-tags
+  [tags]
+  (when (seq tags)
     (str "<div class=\"cv-tags\">"
          (apply str (map #(str "<span class=\"cv-chip\">"
                                (escape-html %) "</span>")
-                         skills))
+                         tags))
          "</div>")))
 
-(defn- render-project-li
-  "Render one Project item as HTML."
-  [item]
-  (let [skills (mapv #(if (map? %) (:skill/name %) (str %))
-                     (:project/skills item))]
-    (str "<li class=\"cv-item\">"
-         "<div class=\"cv-item-head\"><strong>"
-         (escape-html (:project/name item)) "</strong>"
-         (when-let [d (format-dates item)]
-           (str "<span class=\"cv-dates\">" d "</span>"))
-         "</div>"
-         (when-let [d (:project/description item)]
-           (str "<p>" (escape-html d) "</p>"))
-         (render-project-tags skills)
-         "</li>")))
-
-(defn- render-skill-li
-  "Render one Skill item as an HTML badge/row."
-  [item]
-  (str "<li class=\"cv-skill\"><strong>"
-       (escape-html (:skill/name item)) "</strong>"
-       (when-let [lvl (:skill/level item)]
-         (str " (" (escape-html lvl) ")"))
-       "</li>"))
-
-(defn- render-doc-li
-  "Render one Document/Publication item as HTML."
-  [item]
-  (str "<li class=\"cv-item\"><strong>"
-       (escape-html (:document/name item)) "</strong>"
-       (when (seq (:document/authors item))
-         (str " &mdash; "
-              (escape-html (str/join ", " (:document/authors item)))))
-       (when-let [v (:document/venue item)]
-         (str " <em>" (escape-html v) "</em>"))
-       (when-let [d (:document/date item)]
-         (str " (" (escape-html d) ")"))
-       "</li>"))
-
-(defn- render-hobby-li
-  "Render one Hobby item as HTML."
-  [item]
-  (str "<li class=\"cv-item\"><strong>"
-       (escape-html (:hobby/name item)) "</strong>"
-       (when-let [d (:hobby/description item)]
-         (str ": " (escape-html d)))
-       "</li>"))
-
-(defn- render-generic-li
-  "Fallback renderer for custom accreted section items."
-  [item]
-  (str "<li class=\"cv-item\">" (escape-html (pr-str item)) "</li>"))
-
-(defn- item-renderer
-  "Select HTML list-item renderer by section id."
-  [sec-id]
-  (case sec-id
-    (:work :education :volunteer) render-history-li
-    :projects render-project-li
-    :skills render-skill-li
-    :documents render-doc-li
-    :hobbies render-hobby-li
-    render-generic-li))
+(defn- render-item-li
+  "Render one projected section item as an HTML list item."
+  [sec-id item]
+  (let [{:keys [title subtitle meta detail tags]}
+        (common/item->display sec-id item " \u2013 ")]
+    (if (= sec-id :skills)
+      (str "<li class=\"cv-skill\"><strong>" (escape-html title) "</strong>"
+           (when meta (str " (" (escape-html meta) ")"))
+           "</li>")
+      (str "<li class=\"cv-item\">"
+           "<div class=\"cv-item-head\"><strong>" (escape-html title) "</strong>"
+           (when subtitle (str " &mdash; " (escape-html subtitle)))
+           (when meta (str "<span class=\"cv-dates\">" (escape-html meta) "</span>"))
+           "</div>"
+           (when detail (str "<p>" (escape-html detail) "</p>"))
+           (render-tags tags)
+           "</li>"))))
 
 (defn render-section-html
   "Render one CanonicalCV section as an HTML <section> element."
   [{:section/keys [id items]}]
   (if (empty? items)
     ""
-    (let [heading (-> (clojure.core/name id)
-                      (str/replace "-" " ")
-                      str/capitalize)
-          rf (item-renderer id)]
-      (str "<section class=\"cv-section\" data-section=\""
-           (escape-html (clojure.core/name id)) "\">"
-           "<h2>" (escape-html heading) "</h2>"
-           "<ul>" (apply str (map rf items)) "</ul>"
-           "</section>"))))
+    (str "<section class=\"cv-section\" data-section=\""
+         (escape-html (name id)) "\">"
+         "<h2>" (escape-html (common/section-heading id)) "</h2>"
+         "<ul>" (apply str (map #(render-item-li id %) items)) "</ul>"
+         "</section>")))
 
 (defn- chip-radius
   [chip-style]

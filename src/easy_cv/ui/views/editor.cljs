@@ -15,13 +15,8 @@
             [re-frame.core :as rf]))
 
 (def editor-formats
-  "Supported editor formats including CSL-JSON and LaTeX preview."
-  [{:fmt/key :edn :fmt/label "EDN"}
-   {:fmt/key :yaml :fmt/label "YAML"}
-   {:fmt/key :json-ld :fmt/label "JSON-LD"}
-   {:fmt/key :bibtex :fmt/label "BibTeX"}
-   {:fmt/key :csl-json :fmt/label "CSL-JSON"}
-   {:fmt/key :latex :fmt/label "LaTeX"}])
+  "Supported editor formats from the unified core/io format registry."
+  io/editor-formats)
 
 (defn- flatten-errors
   "Turns Malli humanized errors or strings into diagnostic entries."
@@ -52,16 +47,18 @@
 (defn parse-editor-source
   "Purely parses and validates source text in the selected format."
   [fmt text]
-  (cond
-    (str/blank? text)
-    {:editor/ok? false
-     :editor/diagnostics [{:diag/severity :warning
-                           :diag/message "Editor buffer is empty"}]}
-    (= fmt :latex)
-    {:editor/ok? false
-     :editor/diagnostics [{:diag/severity :warning
-                           :diag/message "LaTeX is export-only"}]}
-    :else (parse-via-io fmt text)))
+  (let [meta-info (io/format-meta fmt)]
+    (cond
+      (str/blank? text)
+      {:editor/ok? false
+       :editor/diagnostics [{:diag/severity :warning
+                             :diag/message "Editor buffer is empty"}]}
+      (and meta-info (not (:fmt/importable? meta-info)))
+      {:editor/ok? false
+       :editor/diagnostics [{:diag/severity :warning
+                             :diag/message (str (:fmt/label meta-info)
+                                                " is export-only")}]}
+      :else (parse-via-io fmt text))))
 
 (defn- canonical->tx-items
   [canonical]
@@ -283,7 +280,7 @@
      :editor/formats editor-formats
      :editor/text text
      :editor/diagnostics diags
-     :editor/read-only? (= fmt :latex)
+     :editor/read-only? (not (:fmt/importable? (io/format-meta fmt)))
      :editor/on-format-change #(rf/dispatch [::set-format %])
      :editor/on-change #(rf/dispatch [::set-text %])
      :editor/on-apply #(rf/dispatch [::apply-import])

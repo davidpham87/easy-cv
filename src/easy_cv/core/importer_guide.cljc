@@ -5,6 +5,7 @@
             [easy-cv.core.importer-guide-data :as data]
             [easy-cv.core.schema :as schema]
             [malli.core :as m]
+            [malli.json-schema :as mjs]
             #?@(:clj [[babashka.json :as json]]
                 :cljs [])))
 
@@ -148,112 +149,35 @@
                                 "isPartOf" ":document/venue"
                                 "author" ":document/authors"}}})
 
-(defn- json-prop-str
-  [desc]
-  {"type" "string" "description" desc})
+(defn- normalize-json-schema
+  "Convert Malli json-schema output keywords and regexes to plain JSON strings."
+  [node]
+  (walk/postwalk
+   (fn [x]
+     (cond
+       (keyword? x) (subs (str x) 1)
+       (regex? x) #?(:clj (str x) :cljs (.-source x))
+       :else x))
+   node))
 
-(defn- json-prop-date
-  [desc]
-  {"type" "string"
-   "pattern" "^\\d{4}(-\\d{2}(-\\d{2})?)?$"
-   "description" desc})
+(def ^:private json-def-schemas
+  "Ordered entity schema definitions derived directly from core/schema.cljc."
+  [["Person" schema/Person]
+   ["Organization" schema/Organization]
+   ["HistoryItem" schema/HistoryItem]
+   ["Skill" schema/Skill]
+   ["Project" schema/Project]
+   ["Document" schema/Document]
+   ["Hobby" schema/Hobby]
+   ["CVConfig" schema/CVConfig]])
 
-(def ^:private json-defs-entities
-  "JSON Schema $defs for Person, Organization, HistoryItem, and Skill."
-  {"Person"
-   {"type" "object"
-    "required" ["person/name" "person/email"]
-    "properties"
-    {"item/uuid" (json-prop-str "UUID v4 string")
-     "item/type" {"const" "person"}
-     "person/name" (json-prop-str "Full display name")
-     "person/email" (json-prop-str "Primary email address")
-     "person/phone" (json-prop-str "Phone number")
-     "person/website" (json-prop-str "Personal site URL")
-     "person/summary" (json-prop-str "Professional bio summary")
-     "person/location" (json-prop-str "City, Region")
-     "person/links" {"type" "array" "items" {"type" "string"}}}}
-   "Organization"
-   {"type" "object"
-    "required" ["org/name" "org/type"]
-    "properties"
-    {"item/uuid" (json-prop-str "UUID v4 string")
-     "item/type" {"const" "org"}
-     "org/name" (json-prop-str "Organization name")
-     "org/type" {"enum" ["company" "school" "lab" "community"]}
-     "org/location" (json-prop-str "Organization city/country")
-     "org/url" (json-prop-str "Organization homepage URL")}}
-   "HistoryItem"
-   {"type" "object"
-    "required" ["history/type" "history/title" "history/start-date"]
-    "properties"
-    {"item/uuid" (json-prop-str "UUID v4 string")
-     "item/type" {"const" "history"}
-     "item/tags" {"type" "array" "items" {"type" "string"}}
-     "history/type" {"enum" ["work" "education" "volunteer"]}
-     "history/title" (json-prop-str "Role title or degree")
-     "history/subtitle" (json-prop-str "Department or field of study")
-     "history/organization" (json-prop-str "Organization UUID or object")
-     "history/start-date" (json-prop-date "Start date YYYY-MM")
-     "history/end-date" (json-prop-date "End date YYYY-MM (omit if ongoing)")
-     "history/description" (json-prop-str "Summary paragraph")
-     "history/highlights" {"type" "array" "items" {"type" "string"}}
-     "history/location" (json-prop-str "Role location")}}
-   "Skill"
-   {"type" "object"
-    "required" ["skill/name"]
-    "properties"
-    {"item/uuid" (json-prop-str "UUID v4 string")
-     "item/type" {"const" "skill"}
-     "skill/name" (json-prop-str "Skill label")
-     "skill/category" (json-prop-str "Grouping category")
-     "skill/level" (json-prop-str "Proficiency level")
-     "skill/description" (json-prop-str "Skill context")}}})
-
-(def ^:private json-defs-extras
-  "JSON Schema $defs for Project, Document, Hobby, and CVConfig."
-  {"Project"
-   {"type" "object"
-    "required" ["project/name"]
-    "properties"
-    {"item/uuid" (json-prop-str "UUID v4 string")
-     "item/type" {"const" "project"}
-     "project/name" (json-prop-str "Project title")
-     "project/description" (json-prop-str "Project summary")
-     "project/url" (json-prop-str "Repository or live URL")
-     "project/start-date" (json-prop-date "Start date YYYY-MM")
-     "project/end-date" (json-prop-date "End date YYYY-MM (omit if ongoing)")
-     "project/skills" {"type" "array" "items" {"type" "string"}}}}
-   "Document"
-   {"type" "object"
-    "required" ["document/name" "document/type"]
-    "properties"
-    {"item/uuid" (json-prop-str "UUID v4 string")
-     "item/type" {"const" "document"}
-     "document/name" (json-prop-str "Publication or talk title")
-     "document/type" {"enum" ["publication" "reference" "diploma" "talk"]}
-     "document/date" (json-prop-date "Publication date YYYY-MM")
-     "document/citekey" (json-prop-str "Unique BibTeX citekey")
-     "document/doi" (json-prop-str "Digital Object Identifier")
-     "document/venue" (json-prop-str "Journal or conference")
-     "document/authors" {"type" "array" "items" {"type" "string"}}
-     "document/url" (json-prop-str "Document URL")}}
-   "Hobby"
-   {"type" "object"
-    "required" ["hobby/name"]
-    "properties"
-    {"item/uuid" (json-prop-str "UUID v4 string")
-     "item/type" {"const" "hobby"}
-     "hobby/name" (json-prop-str "Interest or hobby name")
-     "hobby/description" (json-prop-str "Optional detail")}}
-   "CVConfig"
-   {"type" "object"
-    "required" ["cv/id" "cv/title" "cv/section-order" "cv/style"]
-    "properties"
-    {"cv/id" (json-prop-str "Target CV identifier")
-     "cv/title" (json-prop-str "Target CV title")
-     "cv/section-order" {"type" "array" "items" {"type" "string"}}
-     "cv/summary-override" (json-prop-str "Tailored summary override")}}})
+(defn- build-json-defs
+  "Derive JSON Schema $defs map from canonical Malli entity schemas."
+  []
+  (into {}
+        (map (fn [[k sch]]
+               [k (normalize-json-schema (mjs/transform sch))]))
+        json-def-schemas))
 
 (defn- build-json-schema
   "Build Draft 2020-12 JSON Schema map for Easy CV archive facts."
@@ -262,15 +186,9 @@
    "$id" "https://easy-cv.local/schema/v1/facts.schema.json"
    "title" "Easy CV Facts & Canonical Schema"
    "type" "array"
-   "items" {"oneOf" [{"$ref" "#/$defs/Person"}
-                     {"$ref" "#/$defs/Organization"}
-                     {"$ref" "#/$defs/HistoryItem"}
-                     {"$ref" "#/$defs/Skill"}
-                     {"$ref" "#/$defs/Project"}
-                     {"$ref" "#/$defs/Document"}
-                     {"$ref" "#/$defs/Hobby"}
-                     {"$ref" "#/$defs/CVConfig"}]}
-   "$defs" (merge json-defs-entities json-defs-extras)
+   "items" {"oneOf" (mapv (fn [[k _]] {"$ref" (str "#/$defs/" k)})
+                          json-def-schemas)}
+   "$defs" (build-json-defs)
    "x-schema-org-mapping" schema-org-mapping})
 
 (defn exposed-schema-spec
@@ -299,7 +217,7 @@
        "3. Omit optional fields if missing rather than guessing.\n"
        "4. Format ALL dates as ISO strings: YYYY-MM (or YYYY if month"
        " unknown).\n"
-       "5. Leave ongoing end dates null/nil (or omit endDate).\n"
+       "5. Omit ongoing end dates (never emit null/nil end dates).\n"
        "6. Output target format: " (str/upper-case (name target-fmt))
        " only, inside a single fenced code block."))
 

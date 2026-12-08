@@ -1,6 +1,7 @@
 (ns easy-cv.ui.components.cv-blocks
   "Polymorphic Reagent CV renderer supporting layouts, themes, and sections."
   (:require [clojure.string :as str]
+            [easy-cv.core.render.common :as common]
             [easy-cv.ui.styles :as styles]))
 
 (def ^:private design-map
@@ -31,31 +32,29 @@
    :compact-grid :compact-grid})
 
 (def ^:private section-titles
-  {:work "Work Experience"
-   :education "Education"
-   :volunteer "Volunteer & Service"
-   :projects "Projects"
-   :skills "Skills"
-   :documents "Publications & Documents"
-   :hobbies "Interests & Hobbies"})
+  common/section-titles)
 
 (def ^:private sidebar-sections
   #{:skills :hobbies :documents})
 
-(defn- infer-font-preset
-  "Map font family keyword or map to a styles/font-presets key."
-  [font]
-  (if (keyword? font)
-    font
-    (let [h (str/lower-case (str (:heading font "")))]
-      (cond
-        (str/includes? h "computer modern") :academic
-        (str/includes? h "jakarta") :humanist
-        (str/includes? h "jetbrains") :mono-tech
-        (str/includes? h "mono") :mono-tech
-        (str/includes? h "merriweather") :serif
-        (str/includes? h "serif") :serif
-        :else :sans))))
+(def ^:private font-family->preset
+  "Exact lookup from canonical CSS font-family strings to styles/font-presets keys."
+  (merge
+   {"Inter" :sans
+    "Merriweather" :serif
+    "Computer Modern" :academic}
+   (into {}
+         (map (fn [[k {:keys [font-family]}]] [font-family k]))
+         styles/font-presets)))
+
+(defn- resolve-font-preset
+  "Resolve canonical font preset keyword directly without substring parsing."
+  [st opts]
+  (or (:font-preset opts)
+      (:font-preset st)
+      (when (keyword? (:font st)) (:font st))
+      (get font-family->preset (get-in st [:font :heading]))
+      :sans))
 
 (defn resolve-preview-classes
   "Resolve CanonicalCV :cv/style and opts into classes, layout, and colors."
@@ -63,7 +62,7 @@
   (let [st (merge (:cv/style canonical-cv) (:cv/style opts))
         design (get design-map (or (:design st) (:theme st)) :modern)
         layout (get layout-map (:layout st) :single-col)
-        font (infer-font-preset (:font st))
+        font (resolve-font-preset st opts)
         density (or (:density opts) (:density st) :balanced)
         chip-style (or (:chip-style opts) (:chip-style st))
         colors (or (:colors opts) (:colors st))

@@ -1,6 +1,7 @@
 (ns easy-cv.ui.core
   "Root browser entrypoint, boot effects, and Re-frame MD3 shell."
-  (:require [easy-cv.fx.datascript :as fx-ds]
+  (:require [easy-cv.core.schema :as schema]
+            [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.fx.persistence]
             [easy-cv.fx.router :as fx-router]
             [easy-cv.ui.components.common :as common]
@@ -28,10 +29,12 @@
   (filterv :theme/quick? theme-options))
 
 (defn init-malli-registry!
-  "Registers default and util Malli schemas once at boot."
+  "Registers default, util, and attribute-first domain Malli schemas at boot."
   []
   (mr/set-default-registry!
-   (mr/composite-registry (m/default-schemas) (mu/schemas))))
+   (mr/composite-registry (m/default-schemas)
+                          (mu/schemas)
+                          schema/attribute-registry)))
 
 (rf/reg-event-fx
  ::persistence-ready

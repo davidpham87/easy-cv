@@ -3,10 +3,12 @@
   (:require [datascript.core :as d]
             [easy-cv.core.schema :as schema]))
 
-(def ^:private ref-attrs
+(def ref-attrs
   "DataScript attributes whose :db/valueType is :db.type/ref."
-  #{:history/organization :project/skills :cv/person :cv/history
-    :cv/skills :cv/projects :cv/documents :cv/hobbies})
+  (into #{}
+        (keep (fn [[k v]]
+                (when (= :db.type/ref (:db/valueType v)) k)))
+        schema/ds-schema))
 
 (defn- as-db
   "Return immutable DataScript DB value from either a DB or conn."
