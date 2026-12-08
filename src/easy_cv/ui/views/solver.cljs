@@ -396,7 +396,7 @@
 
 (defn- fact-table
   [cfg groups]
-  [common/table-container {}
+  [common/table-container {:class "overflow-x-auto"}
    [common/table {}
     [common/thead {}
      [common/tr {} [common/th {} "Fact"]
@@ -433,7 +433,8 @@
      [:div {:class "space-y-2"}
       (for [sec-id order]
         [:div {:key (name sec-id)
-               :class "flex items-center justify-between text-sm"}
+               :class (str "flex flex-wrap items-center "
+                           "justify-between gap-2 text-sm")}
          [:span (str (name sec-id) " (" (get cnt-map sec-id 0) ")")]
          [:div {:class "flex gap-1"}
           [btn {} "Up" [::move-section cv-id sec-id :up]]
@@ -446,7 +447,7 @@
         tot (reduce + 0 (map (comp count :section/items)
                              (:cv/sections solved)))]
     [common/card {}
-     [:div {:class "flex items-center justify-between mb-2"}
+     [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-2"}
       [:h3 {:class "font-semibold"}
        (str "Solved: " (or (:cv/title solved) "None") " (" tot " items)")]
       [btn {} (if show? "Hide Preview" "Show Preview") [::toggle-preview]]]
@@ -465,7 +466,7 @@
 
 (defn- solver-left-pane
   [configs cfg items]
-  [:div {:class "p-4"}
+  [:div {:class "p-4 lg:p-6 min-w-0"}
    [common/page-header "Multi-CV Solver"
     [:span {:class (str "text-sm " t/text-muted)}
      "Configure targets, rules & overrides"]]
@@ -483,9 +484,11 @@
         (mapv #(deref (rf/subscribe [%]))
               [::configs ::active-config ::candidate-items ::solved-cv
                ::section-counts ::node-editor])]
-    [layout/split-view {:ratio :1-1}
+    [layout/split-view {:ratio :1-1
+                        :left-label "Rules & Overrides"
+                        :right-label "Sections & Preview"}
      [solver-left-pane configs cfg items]
-     [:div {:class "p-4"}
+     [:div {:class "p-4 lg:p-6 min-w-0"}
       [solver-ed/node-editor-panel ed editor-callbacks]
       (when cfg [section-order-card cfg counts])
       [solved-inspector-card solved]]]))

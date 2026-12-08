@@ -271,7 +271,7 @@
 (defn- malli-error-card
   [errors import-msg]
   [common/card {:class "mt-4 rounded-2xl transition-all duration-200"}
-   [:div {:class "flex items-center justify-between mb-2"}
+   [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-2"}
     [:h3 {:class "text-sm font-semibold"} "Validation & Import Status"]
     (when import-msg
       [common/badge {} import-msg])]
@@ -296,14 +296,21 @@
      :editor/on-apply #(rf/dispatch [::apply-import])
      :editor/apply-label "Import to Archive"}]])
 
-(defn- editor-workspace-grid
-  [fmt text diags errors import-msg]
-  [:div {:class "grid grid-cols-1 lg:grid-cols-12 gap-6 mt-4 items-start"}
-   [:div {:class "lg:col-span-7"}
-    [editor-body fmt text diags]
-    [malli-error-card errors import-msg]]
-   [:div {:class "lg:col-span-5"}
-    [helpers/helper-workspace-panel fmt]]])
+(defn- editor-left-pane
+  [fmt text diags errors import-msg archive-src cv-src]
+  [:div {:class "p-4 lg:p-6 min-w-0"}
+   [layout/header {}
+    [:h2 {:class "text-xl font-bold"} "Code Editor & I/O"]
+    [:p {:class (cls "text-sm mt-1" t/text-muted)}
+     "Edit EDN, YAML, JSON-LD, BibTeX, or CSL-JSON with live checks."]]
+   [format-selector-bar fmt archive-src cv-src]
+   [editor-body fmt text diags]
+   [malli-error-card errors import-msg]])
+
+(defn- editor-right-pane
+  [fmt]
+  [:div {:class "p-4 lg:p-6 min-w-0"}
+   [helpers/helper-workspace-panel fmt]])
 
 (defn view
   "Code Editor and multi-format I/O view."
@@ -315,10 +322,8 @@
         import-msg @(rf/subscribe [::import-msg])
         archive-src @(rf/subscribe [::serialized-source :archive])
         cv-src @(rf/subscribe [::serialized-source :cv])]
-    [layout/container {:class "py-6 overflow-auto h-full"}
-     [layout/header {}
-      [:h2 {:class "text-xl font-bold"} "Code Editor & I/O"]
-      [:p {:class (cls "text-sm mt-1" t/text-muted)}
-       "Edit EDN, YAML, JSON-LD, BibTeX, or CSL-JSON with live checks."]]
-     [format-selector-bar fmt archive-src cv-src]
-     [editor-workspace-grid fmt text diags errors import-msg]]))
+    [layout/split-view {:ratio :2-1
+                        :left-label "Code Editor"
+                        :right-label "Guide, Schema & Prompt"}
+     [editor-left-pane fmt text diags errors import-msg archive-src cv-src]
+     [editor-right-pane fmt]]))

@@ -7,26 +7,34 @@
 
 (defonce ^:private runner-atom (atom nil))
 
-(def ^:private default-base-path "/core/busytex")
+(defn resolve-asset-url
+  "Resolve a relative asset path against document.baseURI when available."
+  [rel-path]
+  (if (and (exists? js/document)
+           (not-empty (.-baseURI js/document))
+           (exists? js/URL))
+    (.-href (js/URL. rel-path (.-baseURI js/document)))
+    rel-path))
 
-(def ^:private default-preload-packages
-  #js ["/core/busytex/texlive-recommended.js"])
+(defn- default-base-path
+  []
+  (resolve-asset-url "core/busytex"))
+
+(defn- default-preload-packages
+  []
+  #js [(resolve-asset-url "core/busytex/texlive-recommended.js")])
 
 (defn- resolve-base-path
   "Resolve BusyTeX asset base path cleanly for root or subpath hosting."
   [base-path]
-  (or base-path
-      (if (and (exists? js/window) (exists? (.-location js/window)))
-        (let [u (js/URL. "core/busytex" (.. js/window -location -href))]
-          (.-pathname u))
-        default-base-path)))
+  (or base-path (default-base-path)))
 
 (defn- resolve-preload-pkgs
   "Resolve preload TeX data package URLs under resolved base-path."
   [bp preload-pkgs]
   (or preload-pkgs
-      (if (= bp default-base-path)
-        default-preload-packages
+      (if (= bp (default-base-path))
+        (default-preload-packages)
         #js [(str bp "/texlive-recommended.js")])))
 
 (defn- make-runner

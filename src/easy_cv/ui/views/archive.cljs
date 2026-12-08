@@ -281,13 +281,12 @@
  [(rf/inject-cofx ::ds-db)]
  (fn [{:keys [db ds-db]} _]
    (let [qf (get-in db [:archive :quick-fact])
+         detail (str (:fact/detail qf))
+         email? (str/includes? detail "@")
          res (cv-targets/build-new-person-cv-tx
               ds-db {:name (:fact/title qf)
-                     :email (when (str/includes? (str (:fact/detail qf)) "@")
-                              (:fact/detail qf))
-                     :location (when-not (str/includes?
-                                          (str (:fact/detail qf)) "@")
-                                 (:fact/detail qf))})]
+                     :email (when email? (:fact/detail qf))
+                     :location (when-not email? (:fact/detail qf))})]
      {:db (-> db
               (assoc-in [:solver :active-cv-id] (:cv/id res))
               (assoc-in [:archive :quick-fact]
@@ -387,8 +386,7 @@
       {:facets @(rf/subscribe [::tag-facets]) :active-tag ftag
        :on-select-tag #(rf/dispatch [::set-filter-tag %])}]]))
 
-(defn- inspector-sidebar-card
-  []
+(defn- inspector-sidebar-card []
   [archive-graph-ui/inspector-card
    {:entity @(rf/subscribe [::selected-entity])
     :format @(rf/subscribe [::inspector-format])
@@ -409,9 +407,9 @@
   [common/card {:class (str "!shadow-none " t/bg-card)
                 :data-testid "tier-loader-card"}
    [common/section-header "Seeded Fake Archives"]
-   [:div {:class "flex gap-2 items-center"}
+   [:div {:class "flex flex-wrap sm:flex-nowrap gap-2 items-center"}
     [common/select
-     (with-val {:class "flex-grow text-sm" :data-testid "tier-select"
+     (with-val {:class "flex-grow min-w-0 text-sm" :data-testid "tier-select"
                 :on-change #(on-tier-change (keyword (.. % -target -value)))}
        (name (or tier :junior)))
      (for [tk tiers] (select-opt (name tk) (gen/tier-label tk)))]
@@ -421,7 +419,7 @@
 (defn- sidebar-controls
   "Render Live Inspector and archive management sidebar cards."
   []
-  [:div {:class "p-4 space-y-4"}
+  [:div {:class "p-4 lg:p-6 space-y-4 min-w-0"}
    [inspector-sidebar-card]
    [tier-loader-card
     {:tier @(rf/subscribe [::selected-tier]) :tiers gen/all-tiers
@@ -450,8 +448,7 @@
       :on-toggle-layout #(rf/dispatch [::set-graph-layout %])
       :on-reset #(rf/dispatch [::reset-selection])}]))
 
-(defn- quick-add-props
-  []
+(defn- quick-add-props []
   {:qf @(rf/subscribe [::quick-fact])
    :has-configs? (boolean (seq @(rf/subscribe [::cv-configs])))
    :on-kind-change #(rf/dispatch [::update-quick-fact :fact/kind %])
@@ -470,11 +467,12 @@
      :on-toggle-dir #(rf/dispatch [::toggle-sort-dir])}]
    [network-graph-section]
    [archive-graph-ui/quick-add-card (quick-add-props)]
-   [archive-graph-ui/facts-table
-    {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
-     :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])
-     :on-select #(rf/dispatch [::select-node %])
-     :on-remove #(rf/dispatch [::remove-entity %])}]])
+   [:div {:class "w-full overflow-x-auto"}
+    [archive-graph-ui/facts-table
+     {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
+      :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])
+      :on-select #(rf/dispatch [::select-node %])
+      :on-remove #(rf/dispatch [::remove-entity %])}]]])
 
 (defn- main-archive-pane
   "Render header, filters, sort controls, network graph, quick add, table."
@@ -484,7 +482,7 @@
         sort-k @(rf/subscribe [::sort-by])
         sort-d @(rf/subscribe [::sort-dir])
         sel-id @(rf/subscribe [::selected-id])]
-    [:div {:class "p-4"}
+    [:div {:class "p-4 lg:p-6 min-w-0"}
      [common/page-header "Fact Archive"
       [:span {:class (str "text-sm " t/text-muted)}
        (str (count shown) " shown of " (count all-facts) " facts")]]
@@ -494,6 +492,7 @@
 (defn view
   "Main Fact Archive Reagent view component."
   []
-  [layout/split-view {:ratio :2-1}
+  [layout/split-view
+   {:ratio :2-1 :left-label "Facts & Graph" :right-label "Inspector & Tools"}
    [main-archive-pane]
    [sidebar-controls]])

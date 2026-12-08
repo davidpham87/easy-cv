@@ -409,7 +409,7 @@
                       :data-testid (str "preview-mode-" (name m))
                       :on-click #(rf/dispatch [::set-preview-mode m])} lbl])]
    (when (= mode :source)
-     [:div {:class "flex flex-wrap gap-1.5"}
+     [:div {:class "flex flex-wrap gap-2"}
       (for [{:fmt/keys [key label]} source-tabs]
         ^{:key key}
         [common/button {:size :xs :variant (when (= tab key) :primary)
@@ -457,7 +457,8 @@
 
 (defn- preview-pane
   [canonical style-cfg outputs mode tab latex-state]
-  [:div {:class "p-4 print:p-0 overflow-auto print:overflow-visible h-full"}
+  [:div {:class (cls "p-4 lg:p-6 print:p-0 overflow-auto"
+                     "print:overflow-visible h-full min-w-0")}
    [preview-toolbar mode tab]
    (if canonical
      [render-mode-pane canonical style-cfg outputs mode tab latex-state]
@@ -465,7 +466,7 @@
 
 (defn- preview-sidebar
   [canonical style-cfg outputs export-msg latex-state auto]
-  [:div {:class "p-4 space-y-4 print:hidden"}
+  [:div {:class "p-4 lg:p-6 space-y-4 print:hidden min-w-0"}
    [preview-latex/autocompile-observer
     {:tex (get-in outputs [:latex :tex]) :bib (get-in outputs [:latex :bib])
      :last-seen-tex (:last-seen-tex auto)
@@ -487,7 +488,10 @@
                ::preview-latex/latex-auto-state])
         outputs (preview-latex/with-effective-tex
                   @(rf/subscribe [::rendered-outputs]) ed)]
-    [layout/split-view {:ratio :1-2 :left-class "print:hidden"
+    [layout/split-view {:ratio :1-2
+                        :left-label "Style & Export"
+                        :right-label "Live Preview"
+                        :left-class "print:hidden"
                         :right-class (str "print:!w-full print:!h-auto "
                                           "print:!overflow-visible")}
      [preview-sidebar canonical style-cfg outputs export-msg latex-state auto]
