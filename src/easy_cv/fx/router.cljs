@@ -17,7 +17,8 @@
    (route-node "styles" :styles)
    (route-node "preview" :preview)
    (route-node "editor" :editor)
-   (route-node "io" :io)])
+   (route-node "io" :io)
+   (route-node "ai" :ai)])
 
 (def router
   "Compiled Reitit frontend router."

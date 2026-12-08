@@ -379,7 +379,7 @@
      [common/td {:class "font-medium"} (item-label item)]
      [common/td {} [common/badge {} (name (fact-membership cfg uid))]]
      [common/td {}
-      [:div {:class "flex flex-wrap gap-1"}
+      [:div {:class "cv-chip-row gap-1"}
        [btn {:variant :primary} "Include" [::include-fact cv-id uid]]
        [btn {:variant :danger} "Exclude" [::exclude-fact cv-id uid]]
        [btn {:variant :default} "Reset" [::reset-fact cv-id uid]]
@@ -433,8 +433,7 @@
      [:div {:class "space-y-2"}
       (for [sec-id order]
         [:div {:key (name sec-id)
-               :class (str "flex flex-wrap items-center "
-                           "justify-between gap-2 text-sm")}
+               :class "cv-header-row text-sm"}
          [:span (str (name sec-id) " (" (get cnt-map sec-id 0) ")")]
          [:div {:class "flex gap-1"}
           [btn {} "Up" [::move-section cv-id sec-id :up]]
@@ -447,7 +446,7 @@
         tot (reduce + 0 (map (comp count :section/items)
                              (:cv/sections solved)))]
     [common/card {}
-     [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-2"}
+     [:div {:class "cv-header-row mb-2"}
       [:h3 {:class "font-semibold"}
        (str "Solved: " (or (:cv/title solved) "None") " (" tot " items)")]
       [btn {} (if show? "Hide Preview" "Show Preview") [::toggle-preview]]]
@@ -466,7 +465,7 @@
 
 (defn- solver-left-pane
   [configs cfg items]
-  [:div {:class "p-4 lg:p-6 min-w-0"}
+  [:div {:class "cv-page"}
    [common/page-header "Multi-CV Solver"
     [:span {:class (str "text-sm " t/text-muted)}
      "Configure targets, rules & overrides"]]
@@ -488,7 +487,7 @@
                         :left-label "Rules & Overrides"
                         :right-label "Sections & Preview"}
      [solver-left-pane configs cfg items]
-     [:div {:class "p-4 lg:p-6 min-w-0"}
+     [:div {:class "cv-page"}
       [solver-ed/node-editor-panel ed editor-callbacks]
       (when cfg [section-order-card cfg counts])
       [solved-inspector-card solved]]]))

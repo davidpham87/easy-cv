@@ -1,0 +1,486 @@
+(ns easy-cv.ui.views.ai-chat
+  "Gemini-inspired MD3 AI Studio chat, document extraction, and job-tailoring view."
+  (:require [clojure.string :as str]
+            [easy-cv.core.ai-assistant :as ai]
+            [easy-cv.fx.router :as fx-router]
+            [easy-cv.ui.components.common :as common]
+            [easy-cv.ui.components.cv-blocks :as cv-blocks]
+            [easy-cv.ui.components.layout :as layout]
+            [easy-cv.ui.theme :as t]
+            [easy-cv.ui.views.ai-chat-events :as ev]
+            [re-frame.core :as rf]))
+
+;; ---------------------------------------------------------------------------
+;; Formatting & Style Helpers
+;; ---------------------------------------------------------------------------
+
+(defn- cls
+  [& parts]
+  (str/join " " (remove str/blank? parts)))
+
+(def ^:private llm-display-labels
+  {:gemma-4-e2b "Gemma 4 E2B (WebGPU)"
+   :gemma-4-e4b "Gemma 4 E4B (WebGPU)"})
+
+(def ^:private starter-prompts
+  ["Extract facts from pasted text"
+   "Tailor CV to job offer"
+   "List & clean up my skills"])
+
+(defn- format-pct
+  [x]
+  (if (number? x)
+    (str (js/Math.round (* 100 (double x))) "%")
+    "—"))
+
+(defn- format-progress-pct
+  [p]
+  (when (number? p)
+    (let [n (if (<= p 1.0) (* 100.0 p) (double p))]
+      (js/Math.max 0 (js/Math.min 100 (js/Math.round n))))))
+
+(defn- status-badge-cls
+  [status]
+  (case status
+    :ready "!border-emerald-500/40 !text-emerald-600 dark:!text-emerald-400"
+    :loading "!border-blue-500/40 !text-blue-600 dark:!text-blue-400"
+    :error "!border-red-500/40 !text-red-600 dark:!text-red-400"
+    ""))
+
+(defn- llm-status-label
+  [status device]
+  (case status
+    :loading "Downloading"
+    :ready (str "Ready (" (str/upper-case (or device "WebGPU")) ")")
+    :error "Error"
+    "Idle"))
+
+(defn- decision-status-label
+  [status engine]
+  (case status
+    :loading "Downloading"
+    :ready (if (= engine "onnx")
+             "Ready (ONNX Fallback)"
+             "Ready (MediaPipe GPU)")
+    :error "Error"
+    "Local BM25 Ready"))
+
+;; ---------------------------------------------------------------------------
+;; Model & Decision Bar Subcomponents
+;; ---------------------------------------------------------------------------
+
+(defn- progress-bar
+  [{:keys [progress file status]}]
+  (let [pct (or (format-progress-pct progress) 0)]
+    [:div {:class "mt-2 space-y-1"}
+     [:div {:class (cls "flex items-center justify-between text-[11px]" t/text-muted)}
+      [:span {:class "truncate max-w-[75%]"} (or file status "Downloading model...")]
+      [:span {:class "font-mono font-semibold"} (str pct "%")]]
+     [:div {:class (cls "w-full h-1.5 rounded-full overflow-hidden" t/md-surface-container-high)}
+      [:div {:class (cls "h-full transition-all duration-200 rounded-full" t/bg-button-primary)
+             :style {:width (str pct "%")}}]]]))
+
+(defn- llm-controls-row
+  [{:keys [selected-llm-id llm-status llm-device llm-progress llm-error]}]
+  [:div {:class "space-y-2"}
+   [:div {:class "flex flex-wrap items-center gap-2"}
+    [common/select
+     {:data-testid "ai-llm-select"
+      :aria-label "Select Gemma 4 Model"
+      :class "text-xs !py-1.5 !px-2.5 font-medium"
+      :value (name (or selected-llm-id ai/default-llm-id))
+      :on-change-event [::ev/set-selected-llm]}
+     (for [{:model/keys [id name]} (ai/llm-models)]
+       ^{:key (clojure.core/name id)}
+       [:option {:value (clojure.core/name id)}
+        (get llm-display-labels id name)])]
+    [common/button
+     {:data-testid "ai-load-llm-btn"
+      :size :xs
+      :variant (if (= llm-status :ready) :tonal :primary)
+      :disabled (= llm-status :loading)
+      :on-click #(rf/dispatch [::ev/load-llm])}
+     (case llm-status
+       :loading "Loading Gemma 4..."
+       :ready "Reload Gemma 4"
+       "Download / Load Gemma 4")]
+    [common/badge {:data-testid "ai-llm-status"
+                   :class (status-badge-cls llm-status)}
+     (llm-status-label llm-status llm-device)]]
+   (when (= llm-status :loading)
+     [progress-bar llm-progress])
+   (when (and (= llm-status :error) llm-error)
+     [:div {:class (cls "text-xs" t/text-danger)} llm-error])])
+
+(defn- decision-controls-row
+  [{:keys [decision-status decision-engine decision-progress decision-error]}]
+  [:div {:class "space-y-2 pt-1 border-t border-dashed border-[var(--md-outline-variant)]"}
+   [:div {:class "flex flex-wrap items-center gap-2"}
+    [common/button
+     {:data-testid "ai-load-decision-btn"
+      :size :xs
+      :variant (if (= decision-status :ready) :tonal :default)
+      :disabled (= decision-status :loading)
+      :on-click #(rf/dispatch [::ev/load-decision-model])}
+     (case decision-status
+       :loading "Loading Decision Model..."
+       :ready "Reload Decision Model"
+       "Load Decision Model (EmbeddingGemma 2)")]
+    [common/badge {:data-testid "ai-decision-status"
+                   :class (status-badge-cls decision-status)}
+     (decision-status-label decision-status decision-engine)]
+    [:span {:class (cls "text-[11px]" t/text-muted)}
+     "Instant local BM25 scoring works immediately before download."]]
+   (when (= decision-status :loading)
+     [progress-bar decision-progress])
+   (when (and (= decision-status :error) decision-error)
+     [:div {:class (cls "text-xs" t/text-danger)} decision-error])])
+
+(defn- model-decision-bar
+  [slice]
+  [:div {:class (cls "p-3 border-b space-y-2.5 shrink-0"
+                     t/md-surface-container t/md-outline-variant)}
+   [llm-controls-row slice]
+   [decision-controls-row slice]])
+
+;; ---------------------------------------------------------------------------
+;; Document Upload & Job Offer Subcomponents
+;; ---------------------------------------------------------------------------
+
+(defn- file-upload-pill
+  [{:keys [label test-id class-extra on-file-event]}]
+  [:label {:class (cls "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full"
+                       "text-xs font-medium border cursor-pointer m3-interactive"
+                       class-extra t/md-outline-variant)}
+   [:span label]
+   [:input {:type "file"
+            :data-testid test-id
+            :accept ".pdf,.docx,.txt,.md,.json,.edn"
+            :class "hidden"
+            :on-change (fn [^js e]
+                         (when-let [f (aget (.. e -target -files) 0)]
+                           (rf/dispatch [on-file-event f])
+                           (set! (.. e -target -value) "")))}]])
+
+(defn- uploaded-doc-preview
+  [uploaded-doc]
+  (when uploaded-doc
+    (let [txt (or (:text uploaded-doc) "")]
+      [:div {:class (cls "rounded-xl border p-2.5 text-xs space-y-1"
+                         t/md-surface-container t/md-outline-variant)}
+       [:div {:class "flex items-center justify-between gap-2"}
+        [:span {:class (cls "font-semibold truncate" t/text-accent)}
+         (str "Parsed: " (:filename uploaded-doc) " (" (:char-count uploaded-doc) " chars)")]
+        [common/button {:size :xs
+                        :on-click #(rf/dispatch [::ev/clear-uploaded-doc])}
+         "Dismiss"]]
+       [:pre {:class (cls "max-h-20 overflow-y-auto whitespace-pre-wrap font-mono text-[11px]"
+                          t/text-secondary)}
+        (if (> (count txt) 400) (str (subs txt 0 400) "...") txt)]])))
+
+(defn- job-offer-bar
+  [job-offer-text job-scoring?]
+  [:div {:class "flex flex-col sm:flex-row gap-2 items-stretch sm:items-end"}
+   [:div {:class "flex-1"}
+    [common/textarea
+     {:data-testid "ai-job-offer-input"
+      :rows 2
+      :class "!p-2.5 !text-xs !font-sans !rounded-xl resize-y"
+      :placeholder "Paste a job description here (or upload above) to rank facts & tailor your CV..."
+      :value job-offer-text
+      :on-change-event [::ev/set-job-offer-text]}]]
+   [common/button
+    {:data-testid "ai-tailor-job-btn"
+     :size :sm
+     :variant :primary
+     :disabled (or job-scoring? (str/blank? job-offer-text))
+     :class "shrink-0 whitespace-nowrap"
+     :on-click #(rf/dispatch [::ev/tailor-to-job])}
+    (if job-scoring? "Scoring..." "Tailor CV to Job")]])
+
+(defn- upload-and-job-strip
+  [{:keys [uploaded-doc doc-error job-offer-text job-offer-filename job-scoring?]}]
+  [:div {:class (cls "p-3 border-b space-y-2.5 shrink-0"
+                     t/bg-page t/md-outline-variant)}
+   [:div {:class "flex flex-wrap items-center gap-2"}
+    [file-upload-pill {:label "Upload Resume / Doc (PDF, DOCX, TXT, MD)"
+                       :test-id "ai-doc-upload"
+                       :class-extra (cls t/md-secondary-container t/md-on-secondary-container)
+                       :on-file-event ::ev/upload-resume-doc}]
+    [file-upload-pill {:label "Upload Job Offer"
+                       :test-id "ai-job-upload"
+                       :class-extra (cls t/bg-button t/text-button)
+                       :on-file-event ::ev/upload-job-doc}]
+    (when job-offer-filename
+      [common/badge {} (str "Job: " job-offer-filename)])]
+   [uploaded-doc-preview uploaded-doc]
+   (when doc-error
+     [:div {:class (cls "text-xs" t/text-danger)} doc-error])
+   [job-offer-bar job-offer-text job-scoring?]])
+
+;; ---------------------------------------------------------------------------
+;; Chat Thread & Composer Subcomponents
+;; ---------------------------------------------------------------------------
+
+(defn- tool-result-badge
+  [{:keys [tool ok?]}]
+  (let [[icon label color-cls]
+        (if-not ok?
+          ["!" "Error" "!text-red-600 !border-red-500/40"]
+          (case tool
+            :create-fact ["+" "Created" "!text-emerald-600 !border-emerald-500/40"]
+            :edit-fact ["✎" "Edited" "!text-blue-600 !border-blue-500/40"]
+            :remove-fact ["×" "Removed" "!text-amber-600 !border-amber-500/40"]
+            :select-cv-facts ["✓" "Updated CV" "!text-indigo-600 !border-indigo-500/40"]
+            ["•" (name (or tool :tool)) ""]))]
+    [common/badge {:class (cls "gap-1 shrink-0" color-cls)}
+     [:span {:class "font-bold"} icon]
+     [:span label]]))
+
+(defn- tool-call-action-cards
+  [results]
+  (when (seq results)
+    [:div {:class "mt-2 space-y-1.5"}
+     (for [[idx res] (map-indexed vector results)]
+       ^{:key idx}
+       [:div {:data-testid "ai-tool-action-card"
+              :class (cls "flex items-start gap-2 rounded-xl border px-2.5 py-1.5 text-xs"
+                          t/md-surface-container t/md-outline-variant)}
+        [tool-result-badge res]
+        [:div {:class "min-w-0 flex-1"}
+         [:div {:class (cls "font-medium" t/text-primary)} (:summary res)]
+         (when (and (not (:ok? res)) (seq (:errors res)))
+           [:div {:class (cls "text-[11px] mt-0.5" t/text-danger)}
+            (pr-str (:errors res))])]])]))
+
+(defn- chat-bubble
+  [{:keys [role text tool-results]}]
+  (let [user? (= role :user)
+        sys? (= role :system)]
+    [:div {:class (cls "flex" (if user? "justify-end" "justify-start"))}
+     [:div {:class (cls "max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm border"
+                        (cond
+                          user? (cls t/md-secondary-container t/md-on-secondary-container
+                                     "border-transparent rounded-br-sm")
+                          sys? (cls t/md-surface-container t/text-muted t/md-outline-variant
+                                    "text-xs")
+                          :else (cls t/bg-card t/text-primary t/md-outline-variant
+                                     "rounded-bl-sm")))}
+      [:div {:class "whitespace-pre-wrap break-words leading-relaxed"} text]
+      [tool-call-action-cards tool-results]]]))
+
+(defn- chat-thread
+  [{:keys [messages generating? streaming-text]}]
+  [:div {:data-testid "ai-chat-messages"
+         :class "flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3"}
+   (if (and (empty? messages) (not generating?))
+     [:div {:class (cls "rounded-2xl border p-5 text-center space-y-2 my-4"
+                        t/md-surface-container t/md-outline-variant)}
+      [:div {:class (cls "text-base font-semibold" t/text-accent)}
+       "Easy CV Local AI Studio"]
+      [:p {:class (cls "text-xs max-w-md mx-auto leading-relaxed" t/text-secondary)}
+       "Chat with local Gemma 4 (WebGPU/WASM), upload a PDF/DOCX resume to extract facts, "
+       "or paste a job offer to rank and tailor your CV using MediaPipe DecisionMaker / EmbeddingGemma 2. "
+       "All contact info (:person) is deterministically locked, and every change persists directly to your archive."]]
+     (for [m messages]
+       ^{:key (:id m)}
+       [chat-bubble m]))
+   (when generating?
+     [:div {:class "flex justify-start"}
+      [:div {:class (cls "max-w-[90%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-sm border"
+                         t/bg-card t/text-primary t/md-outline-variant)}
+       [:div {:class "flex items-center gap-2 text-xs font-medium mb-1 text-[var(--text-accent)]"}
+        [:span {:class "inline-block w-2 h-2 rounded-full bg-current animate-pulse"}]
+        "Gemma 4 is generating..."]
+       [:div {:class "whitespace-pre-wrap break-words leading-relaxed"}
+        (if (str/blank? streaming-text) "..." streaming-text)]]])])
+
+(defn- starter-prompt-chips
+  []
+  [:div {:class "flex flex-wrap gap-1.5"}
+   (for [chip starter-prompts]
+     ^{:key chip}
+     [:button {:type "button"
+               :class (cls "px-2.5 py-1 rounded-full text-[11px] font-medium border m3-interactive"
+                           t/bg-card t/text-secondary t/md-outline-variant
+                           "hover:border-[var(--border-focus)]")
+               :on-click #(rf/dispatch [::ev/set-chat-input chip])}
+      chip])])
+
+(defn- chat-composer
+  [{:keys [chat-input generating?]}]
+  [:div {:class (cls "p-3 border-t space-y-2 shrink-0"
+                     t/md-surface-container t/md-outline-variant)}
+   [starter-prompt-chips]
+   [:div {:class "flex gap-2 items-end"}
+    [:div {:class "flex-1"}
+     [common/textarea
+      {:data-testid "ai-chat-input"
+       :rows 2
+       :class "!p-2.5 !text-sm !font-sans !rounded-2xl resize-none"
+       :placeholder "Ask Gemma 4 to create, edit, remove facts, or paste resume content..."
+       :value chat-input
+       :on-change-event [::ev/set-chat-input]
+       :on-key-down (fn [^js e]
+                      (when (and (= "Enter" (.-key e))
+                                 (or (.-metaKey e) (.-ctrlKey e)))
+                        (.preventDefault e)
+                        (when-not generating?
+                          (rf/dispatch [::ev/send-chat]))))}]]
+    (if generating?
+      [common/button
+       {:data-testid "ai-chat-stop-btn"
+        :size :sm
+        :variant :danger
+        :on-click #(rf/dispatch [::ev/abort-generation])}
+       "Stop"]
+      [common/button
+       {:data-testid "ai-chat-send-btn"
+        :size :sm
+        :variant :primary
+        :disabled (str/blank? chat-input)
+        :on-click #(rf/dispatch [::ev/send-chat])}
+       "Send"])]])
+
+(defn- left-chat-pane
+  [slice]
+  [:div {:class "flex flex-col h-full min-h-0 overflow-hidden"}
+   [model-decision-bar slice]
+   [upload-and-job-strip slice]
+   [chat-thread slice]
+   [chat-composer slice]])
+
+;; ---------------------------------------------------------------------------
+;; Right Pane: Job Match Table & Live CV Preview
+;; ---------------------------------------------------------------------------
+
+(defn- match-status-badge
+  [item]
+  (cond
+    (:mandatory? item)
+    [common/badge {:class "!border-indigo-500/40 !text-indigo-600 dark:!text-indigo-400"}
+     "Mandatory Contact"]
+    (:selected? item)
+    [common/badge {:class "!border-emerald-500/40 !text-emerald-600 dark:!text-emerald-400"}
+     "Included"]
+    :else
+    [common/badge {} "Excluded"]))
+
+(defn- job-match-row
+  [item]
+  [common/tr {}
+   [common/td {:class "!whitespace-normal max-w-[220px] font-medium"}
+    (:fact/label item)]
+   [common/td {}
+    [common/badge {} (name (or (:fact/kind item) :fact))]]
+   [common/td {:class "font-mono text-xs"}
+    (format-pct (:score item))]
+   [common/td {:class "font-mono text-xs"}
+    (if (number? (:confidence item)) (format-pct (:confidence item)) "—")]
+   [common/td {} [match-status-badge item]]
+   [common/td {:class "!whitespace-normal text-xs max-w-[180px]"}
+    (if (seq (:matched-terms item))
+      (str/join ", " (take 6 (:matched-terms item)))
+      "—")]])
+
+(defn- job-match-table
+  [ranked-facts ranking-engine]
+  [:div {:class "p-4 space-y-3"}
+   [:div {:class "flex flex-wrap items-center justify-between gap-2"}
+    [:div
+     [:h3 {:class (cls "text-sm font-semibold" t/text-accent)}
+      "Job Match Decision Breakdown"]
+     [:p {:class (cls "text-xs" t/text-muted)}
+      (str "Engine: " (case ranking-engine
+                        :mediapipe "MediaPipe DecisionMaker (EmbeddingGemma 2)"
+                        :onnx "EmbeddingGemma 2 ONNX"
+                        :bm25-tfidf "Instant Local BM25 / TF-IDF"
+                        "Not run yet"))]]
+    [common/badge {} (str (count (filter :selected? ranked-facts))
+                          " / " (count ranked-facts) " selected")]]
+   (if (empty? ranked-facts)
+     [:div {:class (cls "rounded-2xl border p-6 text-center text-xs"
+                        t/md-surface-container t/text-muted t/md-outline-variant)}
+      "Paste or upload a job offer and click \"Tailor CV to Job\" to inspect relevance scores, confidence, and matched terms."]
+     [common/table-container {}
+      [common/table {}
+       [common/thead {}
+        [common/tr {}
+         [common/th {} "Fact"]
+         [common/th {} "Type"]
+         [common/th {} "Score"]
+         [common/th {} "Confidence"]
+         [common/th {} "Status"]
+         [common/th {} "Matched Terms"]]]
+       [common/tbody {}
+        (for [item ranked-facts]
+          ^{:key (str (:item/uuid item))}
+          [job-match-row item])]]])])
+
+(defn- right-cv-toolbar
+  [right-tab ranked-facts solved-cv fact-count]
+  [:div {:class (cls "flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+                     "border-b shrink-0" t/md-surface-container t/md-outline-variant)}
+   [:div {:class "flex items-center gap-2 min-w-0"}
+    [:span {:class (cls "text-sm font-semibold truncate" t/text-accent)}
+     (or (:cv/title solved-cv) "Live Adapted CV")]
+    [common/badge {} (str fact-count " facts")]]
+   [:div {:class "flex items-center gap-1.5"}
+    [common/button
+     {:size :xs
+      :variant (if (= right-tab :cv) :tonal :default)
+      :on-click #(rf/dispatch [::ev/set-right-tab :cv])}
+     "Live CV"]
+    [common/button
+     {:size :xs
+      :variant (if (= right-tab :ranking) :tonal :default)
+      :on-click #(rf/dispatch [::ev/set-right-tab :ranking])}
+     (str "Job Match" (when (seq ranked-facts) (str " (" (count ranked-facts) ")")))]
+    [:a {:href "#/preview"
+         :class (cls "text-xs px-3 py-1 rounded-full font-medium m3-interactive"
+                     t/bg-button-primary t/bg-button-primary-hover t/text-button-primary)
+         :on-click #(rf/dispatch [::fx-router/navigate :preview])}
+     "Preview & Export"]]])
+
+(defn- right-cv-pane
+  [{:keys [right-tab ranked-facts ranking-engine]} solved-cv fact-count]
+  [:div {:class "flex flex-col h-full min-h-0 overflow-hidden"}
+   [right-cv-toolbar right-tab ranked-facts solved-cv fact-count]
+   [:div {:class "flex-1 min-h-0 overflow-y-auto"}
+    (if (= right-tab :ranking)
+      [job-match-table ranked-facts ranking-engine]
+      [:div {:class "p-4 space-y-2"}
+       [:div {:class (cls "text-[11px] flex items-center justify-between px-1" t/text-muted)}
+        [:span "Rendered deterministically by Easy CV's Clojure solver from structured tool-call facts."]
+        (when (seq ranked-facts)
+          [:button {:type "button"
+                    :class (cls "underline font-medium" t/text-accent)
+                    :on-click #(rf/dispatch [::ev/set-right-tab :ranking])}
+           "View Job Match breakdown"])]
+       [:div {:data-testid "ai-live-cv-preview"
+              :class "rounded-2xl overflow-hidden"}
+        [cv-blocks/cv-preview solved-cv]]])]])
+
+;; ---------------------------------------------------------------------------
+;; Root View Component
+;; ---------------------------------------------------------------------------
+
+(defn- ai-chat-panel
+  []
+  (let [slice @(rf/subscribe [::ev/slice])
+        solved-cv @(rf/subscribe [::ev/solved-cv])
+        fact-count @(rf/subscribe [::ev/fact-count])]
+    [layout/split-view
+     {:ratio :1-1
+      :left-label "AI Chat & Documents"
+      :right-label "Live Adapted CV"
+      :default-mobile-tab :left}
+     [left-chat-pane slice]
+     [right-cv-pane slice solved-cv fact-count]]))
+
+(def view
+  "AI Assistant Studio split-view panel."
+  (layout/create-panel
+   {:display-name "AiChatView"
+    :init-event [::ev/init]
+    :render-fn ai-chat-panel}))

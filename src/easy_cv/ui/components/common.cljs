@@ -20,8 +20,7 @@
   {:primary (cls t/bg-button-primary t/bg-button-primary-hover
                  t/text-button-primary)
    :danger (cls t/bg-button-danger t/bg-button-danger-hover "text-white")
-   :tonal (cls t/md-secondary-container t/md-on-secondary-container
-               t/bg-button-hover)
+   :tonal (cls "cv-tonal-active" t/bg-button-hover)
    :default (cls t/bg-button t/bg-button-hover t/text-button)})
 
 (defn- button-classes
@@ -85,9 +84,8 @@
   "Renders an MD3 outlined input with optional :on-change-event."
   [{:keys [value on-change on-change-event placeholder class checked]
     input-type :type :as props}]
-  (let [base (cls "w-full border rounded-xl px-3 py-1.5 transition-colors"
-                  "focus:ring-1" t/bg-input t/text-primary t/border-default
-                  t/border-focus t/outline-none t/ring-focus class)
+  (let [base (cls "cv-field w-full rounded-xl px-3 py-1.5 focus:ring-1"
+                  t/ring-focus class)
         clean (dissoc props :class :value :on-change :on-change-event
                       :placeholder :type :checked)
         on-chg #(emit-change! on-change on-change-event input-type %)]
@@ -99,9 +97,7 @@
   "Renders an MD3 outlined select dropdown."
   [props & children]
   (let [{:keys [on-change on-change-event class value]} props
-        base (cls "px-3 py-1.5 rounded-xl border transition-colors"
-                  "cursor-pointer" t/bg-input t/text-primary
-                  t/border-default t/border-focus t/outline-none class)
+        base (cls "cv-field px-3 py-1.5 rounded-xl cursor-pointer" class)
         clean (dissoc props :class :value :on-change :on-change-event)]
     (into [:select (assoc clean
                           :class base
@@ -114,9 +110,7 @@
 (defn textarea
   "Renders a monospace MD3 outlined textarea."
   [{:keys [value on-change on-change-event placeholder class] :as props}]
-  (let [base (cls "w-full border rounded-2xl p-3.5 font-mono text-sm"
-                  "transition-colors" t/bg-input t/text-primary
-                  t/border-default t/border-focus t/outline-none
+  (let [base (cls "cv-field w-full rounded-2xl p-3.5 font-mono text-sm"
                   "focus:ring-1" t/ring-focus class)
         clean (dissoc props :class :value :placeholder
                       :on-change :on-change-event)]
@@ -195,8 +189,8 @@
 (defn page-header
   "Renders an MD3 headline page header with optional right actions."
   [text & children]
-  (into [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
-                           "mb-6 pb-3 border-b" t/md-outline-variant)}
+  (into [:div {:class (cls "cv-header-row mb-6 pb-3 border-b"
+                           t/md-outline-variant)}
          [:h2 {:class (cls "text-2xl font-bold tracking-tight"
                            t/text-accent)} text]]
         children))
@@ -204,7 +198,7 @@
 (defn section-header
   "Renders an MD3 section header with optional right actions."
   [text & children]
-  (into [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-4"}
+  (into [:div {:class "cv-header-row mb-4"}
          [:h3 {:class (cls "text-lg font-semibold tracking-tight"
                            t/text-accent)} text]]
         children))
@@ -266,8 +260,7 @@
            btn-cls (cls "px-3.5 py-2 rounded-full text-sm font-medium"
                         "m3-interactive"
                         (if active?
-                          (cls t/md-secondary-container
-                               t/md-on-secondary-container)
+                          "cv-tonal-active"
                           (cls "bg-transparent opacity-80 hover:opacity-100"
                                t/text-secondary)))]
        ^{:key (str tid)}

@@ -68,7 +68,12 @@
     :nav/icon (nav-svg
                [:path {:d "M12 3v12"}]
                [:polyline {:points "7 8 12 3 17 8"}]
-               [:path {:d "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}])}])
+               [:path {:d "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}])}
+   {:nav/route :ai
+    :nav/label "AI Assistant"
+    :nav/icon (nav-svg
+               [:path {:d "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"}]
+               [:path {:d "M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"}])}])
 
 (defn- normalize-route
   [route]
@@ -150,8 +155,8 @@
                              "rounded-full text-sm font-medium"
                              "transition-colors m3-interactive"
                              (if active?
-                               (cls t/md-secondary-container
-                                    t/md-on-secondary-container
+                               (cls "cv-tonal-active"
+                                    t/md-secondary-container
                                     "font-semibold")
                                (cls "hover:bg-[var(--md-state-hover)]"
                                     t/text-primary)))
@@ -178,6 +183,29 @@
      [:div {:class (cls "shrink-0 border-t p-3 lg:hidden" t/md-outline-variant)}
       drawer-footer])])
 
+(defn- escape-key-listener
+  "Zero-DOM lifecycle component that invokes `on-close` when Escape is pressed."
+  [on-close]
+  (let [on-close-ref (atom on-close)
+        on-keydown (fn [^js e]
+                     (when (= "Escape" (.-key e))
+                       (when-let [close-fn @on-close-ref]
+                         (close-fn))))]
+    (r/create-class
+     {:display-name "NavDrawerEscapeKeyListener"
+      :component-did-mount
+      (fn [_]
+        (when (exists? js/window)
+          (.addEventListener js/window "keydown" on-keydown)))
+      :component-will-unmount
+      (fn [_]
+        (when (exists? js/window)
+          (.removeEventListener js/window "keydown" on-keydown)))
+      :reagent-render
+      (fn [close-fn]
+        (reset! on-close-ref close-fn)
+        nil)})))
+
 (defn nav-drawer
   "Renders the M3 left-side modal navigation drawer when open."
   ([active-route] (nav-drawer active-route nil))
@@ -186,6 +214,7 @@
      [:div {:class "fixed inset-0 z-50 flex"
             :data-testid "mobile-nav-drawer"
             :role "presentation"}
+      [escape-key-listener #(rf/dispatch [::close-drawer])]
       [drawer-scrim]
       [drawer-panel active-route drawer-footer]])))
 
@@ -232,9 +261,7 @@
                              "rounded-full text-xs xl:text-sm whitespace-nowrap"
                              "transition-colors m3-interactive"
                              (if active?
-                               (cls t/md-secondary-container
-                                    t/md-on-secondary-container
-                                    "font-semibold")
+                               (cls "cv-tonal-active" "font-semibold")
                                (cls "font-medium"
                                     "hover:bg-[var(--md-state-hover)]"
                                     t/text-primary)))}

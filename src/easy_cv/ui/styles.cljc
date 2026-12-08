@@ -1,6 +1,7 @@
 (ns easy-cv.ui.styles
   "Pure Clojure static Tailwind v4 class maps and CV style presets."
   (:require [clojure.string :as str]
+            [easy-cv.core.style-tokens :as tokens]
             [malli.core :as m]))
 
 (def HexColor
@@ -16,7 +17,11 @@
    [:chip-bg {:optional true} HexColor]
    [:chip-fg {:optional true} HexColor]
    [:chip-border {:optional true} HexColor]
-   [:sheet-bg {:optional true} HexColor]])
+   [:sheet-bg {:optional true} HexColor]
+   [:text {:optional true} HexColor]
+   [:muted {:optional true} HexColor]
+   [:item-title {:optional true} HexColor]
+   [:top-border {:optional true} HexColor]])
 
 (def StyleConfig
   "Malli schema for CV style preset and color selection."
@@ -175,9 +180,11 @@
     :main-col "w-full"
     :side-col "w-full"}
    :compact-grid
-   {:body "grid grid-cols-1 md:grid-cols-3 gap-4"
-    :main-col "md:col-span-2 grid grid-cols-1 gap-3"
-    :side-col "md:col-span-1 border-t md:border-t-0 md:border-l md:pl-4"}})
+   {:body "grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-4"
+    :main-col "md:col-span-2 print:col-span-2 grid grid-cols-1 gap-3"
+    :side-col (str "md:col-span-1 print:col-span-1 border-t md:border-t-0 "
+                   "print:border-t-0 md:border-l print:border-l "
+                   "md:pl-4 print:pl-4")}})
 
 (def font-presets
   "Typography presets pairing Tailwind font classes with CSS stacks."
@@ -238,30 +245,11 @@
 
 (def color-palettes
   "Curated one-click CV color schemes for headers, headings, and chips."
-  {:indigo-material
-   {:header-bg "#eef2ff" :header-fg "#1e1b4b" :accent "#3730a3"
-    :chip-bg "#e0e7ff" :chip-fg "#312e81" :chip-border "#a5b4fc"
-    :sheet-bg "#ffffff"}
-   :zenburn
-   {:header-bg "#3f3f3f" :header-fg "#f0dfaf" :accent "#8c5353"
-    :chip-bg "#4f4f4f" :chip-fg "#efdcbc" :chip-border "#6f6f6f"
-    :sheet-bg "#faf8f2"}
-   :emerald-sage
-   {:header-bg "#ecfdf5" :header-fg "#064e3b" :accent "#047857"
-    :chip-bg "#d1fae5" :chip-fg "#065f46" :chip-border "#6ee7b7"
-    :sheet-bg "#ffffff"}
-   :nord-frost
-   {:header-bg "#2e3440" :header-fg "#eceff4" :accent "#5e81ac"
-    :chip-bg "#e5e9f0" :chip-fg "#2e3440" :chip-border "#88c0d0"
-    :sheet-bg "#f8fafc"}
-   :terracotta
-   {:header-bg "#fff7ed" :header-fg "#7c2d12" :accent "#c2410c"
-    :chip-bg "#ffedd5" :chip-fg "#9a3412" :chip-border "#fdba74"
-    :sheet-bg "#fffbf7"}
-   :monochrome
-   {:header-bg "#18181b" :header-fg "#fafafa" :accent "#27272a"
-    :chip-bg "#f4f4f5" :chip-fg "#18181b" :chip-border "#d4d4d8"
-    :sheet-bg "#ffffff"}})
+  tokens/color-palettes)
+
+(def design->colors
+  "Pure hex color map matching each design preset in design-presets."
+  tokens/design->colors)
 
 (def design->palette
   "Default curated color palette associated with each design preset."
@@ -304,11 +292,8 @@
 
 (defn resolve-cv-colors
   "Resolves palette, design fallback, and custom color overrides."
-  [{:keys [palette design colors]}]
-  (let [pal-k (or palette (get design->palette design :indigo-material))
-        base (get color-palettes pal-k (:indigo-material color-palettes))
-        valid-colors (into {} (filter #(string? (val %))) colors)]
-    (merge base valid-colors)))
+  [style]
+  (tokens/resolve-cv-colors style))
 
 (defn resolve-cv-classes
   "Resolves design, layout, font, density, chip-style, and overrides."

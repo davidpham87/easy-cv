@@ -75,7 +75,7 @@
   [:div {:class "space-y-1.5"}
    [:span {:class (cls "text-xs font-semibold uppercase block" t/text-muted)}
     "Color Palettes"]
-   [:div {:class "flex flex-wrap gap-1.5"}
+   [:div {:class "cv-chip-row"}
     (for [[pk pal] styles/color-palettes]
       ^{:key pk} [swatch-button pk pal (= pk active-palette)])]])
 
@@ -94,7 +94,7 @@
 (defn- color-picker-row
   [resolved-colors {:color/keys [key label testid]}]
   (let [hex (get resolved-colors key "#1e293b")]
-    [:div {:class "flex items-center justify-between gap-2"}
+    [:div {:class "cv-header-row"}
      [:label {:class (cls "text-xs" t/text-secondary)} label]
      [:div {:class "flex items-center gap-1.5"}
       [:span {:class (cls "text-[11px] font-mono px-1.5 py-0.5 rounded border"
@@ -123,7 +123,7 @@
 
 (defn- bundle-buttons-bar
   []
-  [:div {:class "flex flex-wrap gap-1.5"}
+  [:div {:class "cv-chip-row"}
    (for [bk (keys styles/style-bundles)]
      ^{:key bk}
      [common/button
@@ -158,7 +158,7 @@
   "Render standalone HTML document inside an isolated printable iframe."
   [{:keys [html-str on-print on-open-window]}]
   [:div {:class "space-y-2" :data-testid "html-frame-pane"}
-   [:div {:class "flex flex-wrap gap-2 print:hidden"}
+   [:div {:class "cv-toolbar print:hidden"}
     [common/button {:size :xs :variant :primary
                     :data-testid "frame-print-html-btn"
                     :on-click on-print}
@@ -177,7 +177,7 @@
            on-download on-sql]}]
   [common/card {:class "p-4 space-y-2"}
    [:h3 {:class "text-sm font-bold"} "Export & Print"]
-   [:div {:class "flex flex-wrap gap-2"}
+   [:div {:class "cv-toolbar"}
     [common/button {:size :xs :variant :primary :data-testid "print-sheet-btn"
                     :on-click on-print} "Print / PDF"]
     [common/button {:size :xs :variant :tonal

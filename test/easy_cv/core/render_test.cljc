@@ -261,3 +261,32 @@
                   (and (latex-balanced? a)
                        (= (subs a (idx a)) (subs b (idx b)))
                        (str/includes? a vspace-cmd)))))
+
+(deftest html-color-parity-and-print-css-test
+  (testing "HTML export resolves design colors, emits vars, exact print CSS, and full contacts"
+    (let [cv {:cv/id :color-parity
+              :cv/title "Color Parity CV"
+              :cv/schema-version 1
+              :cv/style {:theme :zenburn-cv :layout :single-col}
+              :cv/person {:person/name "Ada Lovelace"
+                          :person/email "ada@example.org"
+                          :person/phone "+41 44 555 0101"
+                          :person/location "Zurich"
+                          :person/website "https://ada.dev"}
+              :cv/sections [{:section/id :work
+                             :section/items [{:history/title "Engineer"}]}]}
+          htm (html/render-html cv)
+          sw-css (html/render-css {:design :swiss-editorial})]
+      (is (str/includes? htm "--cv-sheet-bg:#3f3f3f;"))
+      (is (str/includes? htm "--cv-text:#dcdccc;"))
+      (is (str/includes? htm "--cv-muted:#9fc59f;"))
+      (is (str/includes? htm "--cv-item-title:#efdcbc;"))
+      (is (str/includes? htm "--cv-top-border:transparent;"))
+      (is (str/includes? htm "print-color-adjust:exact"))
+      (is (str/includes? htm "-webkit-print-color-adjust:exact"))
+      (is (str/includes? htm "#cv-sheet{margin:0;padding:12mm;max-width:none;background:var(--cv-sheet-bg)}"))
+      (is (not (str/includes? htm "background:#fff")))
+      (is (str/includes? htm "+41 44 555 0101"))
+      (is (str/includes? htm "https://ada.dev"))
+      (is (str/includes? sw-css "--cv-top-border:#dc2626;"))
+      (is (str/includes? sw-css "border-top:4px solid var(--cv-top-border)")))))

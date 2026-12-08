@@ -2,7 +2,8 @@
   "Pure .cljc standalone HTML5 CV renderer with inline print CSS."
   (:require [clojure.string :as str]
             [easy-cv.core.io :as io]
-            [easy-cv.core.schema :as schema]))
+            [easy-cv.core.schema :as schema]
+            [easy-cv.core.style-tokens :as tokens]))
 
 (def ^:private html-escapes
   {\& "&amp;"
@@ -158,19 +159,16 @@
 
 (defn- chip-radius
   [chip-style]
-  (case chip-style
-    :pill "9999px"
-    :tonal "8px"
-    :outlined "6px"
-    :squared "0px"
-    :zenburn "4px"
-    "9999px"))
+  (get-in tokens/chip-radii [chip-style :css] "9999px"))
+
+(defn- resolve-html-colors
+  [style]
+  (tokens/resolve-cv-colors style))
 
 (defn- css-vars-block
-  [style]
+  [style colors]
   (let [font (get-in style [:font :body] "Inter")
-        hfont (get-in style [:font :heading] font)
-        colors (:colors style)]
+        hfont (get-in style [:font :heading] font)]
     (str ":root{--cv-font-body:\"" (escape-html font) "\",sans-serif;"
          "--cv-font-head:\"" (escape-html hfont) "\",sans-serif;"
          "--cv-accent:" (safe-hex (:accent colors) "#1e3a8a") ";"
@@ -179,14 +177,23 @@
          "--cv-chip-bg:" (safe-hex (:chip-bg colors) "#f1f5f9") ";"
          "--cv-chip-fg:" (safe-hex (:chip-fg colors) "#1e293b") ";"
          "--cv-chip-border:" (safe-hex (:chip-border colors) "#cbd5e1") ";"
-         "--cv-sheet-bg:" (safe-hex (:sheet-bg colors) "#ffffff") ";}")))
+         "--cv-sheet-bg:" (safe-hex (:sheet-bg colors) "#ffffff") ";"
+         "--cv-text:" (safe-hex (:text colors) "#0f172a") ";"
+         "--cv-muted:" (safe-hex (:muted colors) "#475569") ";"
+         "--cv-item-title:" (safe-hex (:item-title colors) "#0f172a") ";"
+         "--cv-top-border:" (safe-hex (:top-border colors) "transparent") ";}")))
 
 (defn- header-and-chip-css
-  [style]
-  (let [has-hdr-bg? (some? (get-in style [:colors :header-bg]))
+  [style colors]
+  (let [has-hdr-bg? (some? (:header-bg colors))
+        has-top-bdr? (some? (:top-border colors))
         rad (chip-radius (:chip-style style))]
-    (str ".cv-header{background:var(--cv-header-bg);color:var(--cv-header-fg);"
-         (when has-hdr-bg? "padding:1.25rem 1.5rem;border-radius:8px;")
+    (str (when has-top-bdr?
+           "#cv-sheet{border-top:4px solid var(--cv-top-border);padding-top:1rem}")
+         ".cv-header{background:var(--cv-header-bg);color:var(--cv-header-fg);"
+         (if has-hdr-bg?
+           "padding:1.25rem 1.5rem;border-radius:8px;"
+           "padding-bottom:.75rem;border-bottom:1.5px solid var(--cv-chip-border);")
          "margin-bottom:1.25rem}"
          ".cv-header h1,.cv-header .cv-contact,.cv-header .cv-summary"
          "{color:var(--cv-header-fg)}"
@@ -205,12 +212,12 @@
        ".cv-col-main,.cv-col-side{min-width:0}"
        ".cv-section>ul{list-style:none;padding-left:0;margin:.35rem 0 .9rem}"
        ".cv-item{margin-bottom:.65rem}"
-       ".cv-item-title strong{color:#1e3a8a}"
+       ".cv-item-title strong{color:var(--cv-item-title)}"
        ".cv-item-sub{display:flex;justify-content:space-between;"
        "align-items:baseline;gap:.5rem;margin-top:.1rem}"
-       ".cv-subtitle{font-style:italic;color:#334155}"
+       ".cv-subtitle{font-style:italic;color:var(--cv-muted)}"
        ".cv-sub-sep{display:none}"
-       ".cv-dates{color:#1e293b;font-size:.88em;font-weight:600;"
+       ".cv-dates{color:var(--cv-muted);font-size:.88em;font-weight:600;"
        "white-space:nowrap;margin-left:auto}"
        ".cv-item ul{list-style:disc;padding-left:1.15rem;margin:.25rem 0}"
        "@media (max-width:640px){.cv-columns{grid-template-columns:1fr}}"))
@@ -218,19 +225,25 @@
 (defn render-css
   "Generate self-contained CSS rules from CVStyle."
   [style]
-  (str (css-vars-block style)
-       "body{font-family:var(--cv-font-body);max-width:960px;"
-       "margin:1.5rem auto;padding:1.5rem;color:#111;line-height:1.45;"
-       "background:var(--cv-sheet-bg)}"
-       "h1,h2{font-family:var(--cv-font-head)}"
-       "h2{color:var(--cv-accent);"
-       "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.2rem}"
-       (layout-and-item-css)
-       (header-and-chip-css style)
-       "@media print{@page{size:A4;margin:0}"
-       "html,body,#cv-sheet{margin:0;padding:0;max-width:none;background:#fff}"
-       ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;gap:1.25rem}"
-       "nav,header.app-header,.no-print{display:none!important}}"))
+  (let [colors (resolve-html-colors style)]
+    (str (css-vars-block style colors)
+         "body{font-family:var(--cv-font-body);max-width:960px;"
+         "margin:1.5rem auto;padding:1.5rem;color:var(--cv-text);line-height:1.45;"
+         "background:var(--cv-sheet-bg)}"
+         "h1,h2{font-family:var(--cv-font-head)}"
+         "h2{color:var(--cv-accent);"
+         "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.2rem}"
+         (layout-and-item-css)
+         (header-and-chip-css style colors)
+         "@media print{@page{size:A4;margin:0}"
+         "*,*::before,*::after{-webkit-print-color-adjust:exact;"
+         "print-color-adjust:exact;color-adjust:exact}"
+         "html,body{margin:0;padding:0;max-width:none;"
+         "background:var(--cv-sheet-bg)}"
+         "#cv-sheet{margin:0;padding:12mm;max-width:none;"
+         "background:var(--cv-sheet-bg)}"
+         ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;gap:1.25rem}"
+         "nav,header.app-header,.no-print{display:none!important}}")))
 
 (def ^:private single-col-layouts
   #{:single-col :single-column :header-banner})
@@ -283,16 +296,21 @@
 (defn- render-header
   "Render CV header block from person map."
   [p]
-  (str "<header class=\"cv-header\">"
-       "<h1>" (escape-html (:person/name p)) "</h1>"
-       "<p class=\"cv-contact\">"
-       (escape-html (:person/email p))
-       (when-let [loc (:person/location p)]
-         (str " &middot; " (escape-html loc)))
-       "</p>"
-       (when-let [sum (:person/summary p)]
-         (str "<p class=\"cv-summary\">" (escape-html sum) "</p>"))
-       "</header>"))
+  (let [parts (->> [(:person/email p)
+                    (:person/phone p)
+                    (:person/location p)
+                    (:person/website p)]
+                   (remove str/blank?)
+                   (map escape-html))]
+    (str "<header class=\"cv-header\">"
+         "<h1>" (escape-html (:person/name p)) "</h1>"
+         (when (seq parts)
+           (str "<p class=\"cv-contact\">"
+                (str/join " &middot; " parts)
+                "</p>"))
+         (when-let [sum (:person/summary p)]
+           (str "<p class=\"cv-summary\">" (escape-html sum) "</p>"))
+         "</header>")))
 
 (defn- render-body-html
   [canonical to opts]

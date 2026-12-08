@@ -1,7 +1,8 @@
 (ns easy-cv.core.react-pdf
   "Pure .cljc document model mapping CanonicalCV into @react-pdf/renderer data."
   (:require [clojure.string :as str]
-            [easy-cv.core.schema :as schema]))
+            [easy-cv.core.schema :as schema]
+            [easy-cv.core.style-tokens :as tokens]))
 
 (def PdfItemLine
   "Malli schema for one formatted resume entry row."
@@ -33,6 +34,10 @@
    [:pdf/chip-fg {:optional true} :string]
    [:pdf/chip-border {:optional true} :string]
    [:pdf/sheet-bg {:optional true} :string]
+   [:pdf/text-hex {:optional true} :string]
+   [:pdf/muted-hex {:optional true} :string]
+   [:pdf/item-title-hex {:optional true} :string]
+   [:pdf/top-border-hex {:optional true} [:maybe :string]]
    [:pdf/chip-style {:optional true} :keyword]
    [:pdf/font-family [:enum "Helvetica" "Times-Roman" "Courier"]]
    [:pdf/person-name :string]
@@ -61,21 +66,6 @@
   (or (get section-headings sec-id)
       (-> (name sec-id) (str/replace "-" " ") str/capitalize)))
 
-(defn- theme->accent-hex
-  "Map design preset keyword to a hex accent color string."
-  [design]
-  (case design
-    :academic "#1e3a8a"
-    :modern "#3730a3"
-    :material-tonal "#3730a3"
-    :zenburn-cv "#8c5353"
-    :nordic-slate "#5e81ac"
-    :swiss-editorial "#b91c1c"
-    :nordic "#2e3440"
-    :solarized "#b58900"
-    :minimal "#111827"
-    "#1e3a8a"))
-
 (defn- font->pdf-family
   "Map Easy CV font preset keyword to built-in standard PDF font family."
   [font]
@@ -95,14 +85,18 @@
 
 (defn title-layout-spec
   "Compute adaptive font sizes and date stacking based on title length."
-  [{:keys [title subtitle meta layout]}]
-  (let [narrow? (contains? #{:two-col :sidebar :compact-grid} layout)
+  [item]
+  (let [title (or (:pdf/title item) (:title item))
+        subtitle (or (:pdf/subtitle item) (:subtitle item))
+        meta-str (or (:pdf/meta item) (:meta item))
+        layout (or (:pdf/layout item) (:layout item))
+        narrow? (contains? #{:two-col :sidebar :compact-grid} layout)
         inline-max (if narrow? 28 46)
         dense-max (if narrow? 42 64)
         tlen (count (str (or title "")))
         slen (count (str (or subtitle "")))
         has-sub? (not (str/blank? subtitle))
-        has-meta? (not (str/blank? meta))]
+        has-meta? (not (str/blank? meta-str))]
     {:font-size (cond (> tlen dense-max) 8.5
                       (> tlen inline-max) 9.1
                       :else 9.8)
@@ -200,19 +194,25 @@
 
 (defn- resolve-pdf-colors
   [canonical style-cfg design]
-  (let [colors (or (:colors style-cfg) (get-in canonical [:cv/style :colors]))
-        accent (or (:accent colors) (theme->accent-hex design))
-        sec-hex (or (:accent colors)
-                    (when (or (nil? design) (= :academic design)) "#991b1b")
-                    accent)]
+  (let [colors (tokens/resolve-cv-colors
+                {:palette (or (:palette style-cfg)
+                              (get-in canonical [:cv/style :palette]))
+                 :design design
+                 :colors (or (:colors style-cfg)
+                             (get-in canonical [:cv/style :colors]))})
+        accent (:accent colors)]
     {:pdf/accent-hex accent
-     :pdf/section-hex sec-hex
+     :pdf/section-hex accent
      :pdf/header-bg (:header-bg colors)
      :pdf/header-fg (or (:header-fg colors) accent)
-     :pdf/chip-bg (or (:chip-bg colors) "#f1f5f9")
-     :pdf/chip-fg (or (:chip-fg colors) "#1e293b")
-     :pdf/chip-border (or (:chip-border colors) "#cbd5e1")
-     :pdf/sheet-bg (or (:sheet-bg colors) "#ffffff")}))
+     :pdf/chip-bg (:chip-bg colors)
+     :pdf/chip-fg (:chip-fg colors)
+     :pdf/chip-border (:chip-border colors)
+     :pdf/sheet-bg (:sheet-bg colors)
+     :pdf/text-hex (:text colors)
+     :pdf/muted-hex (:muted colors)
+     :pdf/item-title-hex (:item-title colors)
+     :pdf/top-border-hex (:top-border colors)}))
 
 (defn- resolve-pdf-layout
   [canonical style-cfg]

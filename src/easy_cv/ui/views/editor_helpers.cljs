@@ -20,10 +20,10 @@
   [{:entity/keys [label required optional notes]}]
   [:div {:class (cls "p-3 rounded-xl border transition-colors duration-150"
                      t/bg-input t/border-subtle)}
-   [:div {:class "flex items-center justify-between gap-2 mb-1.5"}
+   [:div {:class "cv-header-row mb-1.5"}
     [:span {:class "text-xs font-semibold"} label]
     [:span {:class (cls "text-[11px]" t/text-muted)} notes]]
-   [:div {:class "flex flex-wrap gap-1 mb-1"}
+   [:div {:class "cv-chip-row gap-1 mb-1"}
     (for [k required]
       ^{:key k}
       [common/badge {:class "font-mono text-[11px]"} (str "* " k)])]
@@ -33,7 +33,7 @@
 
 (defn- guide-tab-header
   [g]
-  [:div {:class "flex flex-wrap items-center justify-between gap-2"}
+  [:div {:class "cv-header-row"}
    [:div
     [:h3 {:class "text-sm font-bold"} (:guide/label g)]
     [:p {:class (cls "text-xs mt-0.5" t/text-muted)} (:guide/summary g)]]
@@ -42,7 +42,7 @@
 
 (defn- guide-tab-actions
   [ex]
-  [:div {:class "flex flex-wrap items-center gap-2"}
+  [:div {:class "cv-toolbar"}
    [common/button
     {:size :sm
      :variant :primary
@@ -110,7 +110,7 @@
 
 (defn- schema-tab-toolbar
   [mode json-str edn-str]
-  [:div {:class "flex flex-wrap items-center justify-between gap-2"}
+  [:div {:class "cv-header-row"}
    [schema-mode-buttons mode]
    [schema-action-buttons mode json-str edn-str]])
 
@@ -134,7 +134,7 @@
 
 (defn- prompt-format-buttons
   [active-fmt]
-  [:div {:class "flex flex-wrap items-center gap-1.5"}
+  [:div {:class "cv-chip-row items-center"}
    [:span {:class (cls "text-xs font-medium mr-1" t/text-secondary)}
     "Target:"]
    (for [fmt guide/prompt-target-formats]
@@ -164,7 +164,7 @@
 
 (defn- prompt-action-buttons
   [prompt]
-  [:div {:class "flex flex-wrap gap-2"}
+  [:div {:class "cv-toolbar"}
    [common/button
     {:size :sm
      :on-click #(rf/dispatch
@@ -195,8 +195,8 @@
 
 (defn- helper-tab-bar
   [active-tab copy-msg]
-  [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-3"}
-   [:div {:class (cls "flex flex-wrap gap-1 p-1 rounded-xl border"
+  [:div {:class "cv-header-row mb-3"}
+   [:div {:class (cls "cv-chip-row gap-1 p-1 rounded-xl border"
                       t/bg-toolbar t/border-subtle)}
     (for [{:tab/keys [id label]} guide-tabs]
       ^{:key id}

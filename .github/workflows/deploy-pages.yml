@@ -73,6 +73,7 @@ jobs:
         for f in \
           public/index.html \
           public/coi-serviceworker.js \
+          public/ai-worker.js \
           public/css/app.css \
           public/js/main.js \
           public/js/shared.js \
