@@ -132,7 +132,7 @@
      (apply-text-to-db db fmt ex "Loaded starter example"))))
 
 (defn- persistence-fx-for-tx
-  [tx-data now-ms]
+  [ds-db tx-data now-ms]
   (into []
         (keep (fn [item]
                 (when (and (map? item) (:item/uuid item))
@@ -140,24 +140,25 @@
                     [:worker/send
                      {:worker/op :persistence/upsert-cv-config
                       :worker/payload (fx-ds/cv-config->persistence-payload
-                                       item now-ms)}]
+                                       ds-db item now-ms)}]
                     [:worker/send
                      {:worker/op :persistence/upsert-fact
                       :worker/payload (fx-ds/fact->persistence-payload
-                                       item (ag/fact-kind item) now-ms)}]))))
+                                       ds-db item (ag/fact-kind item) now-ms)}]))))
         tx-data))
 
 (rf/reg-event-fx
  ::apply-import
- [(rf/inject-cofx :now-ms)]
- (fn [{:keys [db now-ms]} _]
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms] ds-db :ds/db} _]
    (let [fmt (get-in db [:editor :format] :edn)
          text (get-in db [:editor :text] "")
          res (parse-editor-source fmt text)]
      (if (:editor/ok? res)
        (let [tx-data (parsed->tx-data (:editor/data res))
              persist-fx (when (fx-ds/persistence-ready? db)
-                          (persistence-fx-for-tx tx-data now-ms))]
+                          (persistence-fx-for-tx ds-db tx-data now-ms))]
          (cond-> {:db (assoc-in db [:editor :import-msg]
                                 (str "Imported " (count tx-data) " item(s)"))
                   :ds/transact tx-data}
@@ -316,8 +317,31 @@
 
 (defn- editor-right-pane
   [fmt]
-  [:div {:class "p-4 lg:p-6 min-w-0"}
-   [helpers/helper-workspace-panel fmt]])
+  (let [active-tab @(rf/subscribe [::guide-tab])
+        copy-msg @(rf/subscribe [::copy-msg])
+        schema-mode @(rf/subscribe [::schema-mode])
+        prompt-format @(rf/subscribe [::prompt-format])
+        prompt-role @(rf/subscribe [::prompt-role])
+        prompt-notes @(rf/subscribe [::prompt-notes])
+        llm-prompt @(rf/subscribe [::llm-prompt])]
+    [:div {:class "p-4 lg:p-6 min-w-0"}
+     [helpers/helper-workspace-panel
+      {:fmt fmt
+       :active-tab active-tab
+       :copy-msg copy-msg
+       :schema-mode schema-mode
+       :prompt-format prompt-format
+       :prompt-role prompt-role
+       :prompt-notes prompt-notes
+       :llm-prompt llm-prompt}
+      {:on-load-example #(rf/dispatch [::load-starter-example])
+       :on-copy-text #(rf/dispatch [::copy-text %1 %2])
+       :on-download #(rf/dispatch [::download-file %1 %2 %3])
+       :on-set-schema-mode #(rf/dispatch [::set-schema-mode %])
+       :on-set-prompt-format #(rf/dispatch [::set-prompt-format %])
+       :on-set-guide-tab #(rf/dispatch [::set-guide-tab %])
+       :on-set-prompt-role #(rf/dispatch [::set-prompt-role %])
+       :on-set-prompt-notes #(rf/dispatch [::set-prompt-notes %])}]]))
 
 (defn view
   "Code Editor and multi-format I/O view."

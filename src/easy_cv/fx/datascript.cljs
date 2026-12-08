@@ -1,8 +1,10 @@
 (ns easy-cv.fx.datascript
   "Reactive DataScript connection, subscriptions, coeffects, and Re-frame effect handlers."
   (:require [datascript.core :as d]
+            [easy-cv.core.archive-graph :as ag]
             [easy-cv.core.db :as db]
             [easy-cv.core.generators :as gen]
+            [easy-cv.core.honeysql :as honeysql]
             [easy-cv.core.schema :as schema]
             [easy-cv.utils.worker :as worker]
             [re-frame.core :as rf]
@@ -192,21 +194,80 @@
      item)
     item))
 
+(defn- facts->sql-rows
+  [ds-db facts now-ms]
+  (mapv (fn [f]
+          (let [clean (clean-entity-for-persistence ds-db f)]
+            {:uuid (str (:item/uuid clean))
+             :entity_type (name (ag/fact-kind clean))
+             :attrs_transit (worker/transit-encode clean)
+             :updated_at now-ms
+             :archived (if (:item/archived? clean) 1 0)}))
+        (remove :cv/id facts)))
+
+(defn- configs->sql-rows
+  [ds-db configs now-ms]
+  (mapv (fn [c]
+          (let [clean (clean-entity-for-persistence ds-db c)]
+            {:uuid (str (:item/uuid clean))
+             :title (or (:cv/title clean) (str (:cv/id clean)))
+             :config_transit (worker/transit-encode clean)
+             :updated_at now-ms}))
+        configs))
+
+(defn- snapshots->sql-rows
+  [snapshots now-ms]
+  (mapv (fn [s]
+          (-> {:parent_id (some-> (:snapshot/parent s) str)
+               :label (or (:snapshot/label s) "")
+               :schema_version (or (:snapshot/schema-version s)
+                                   honeysql/schema-version)
+               :db_transit (worker/transit-encode (:snapshot/db s))
+               :created_at (or (:snapshot/created-at s) now-ms)}
+              (assoc (keyword "id") (str (:snapshot/id s)))))
+        snapshots))
+
+(defn build-sql-export-payload
+  "Purely builds a Transit-encoded SqlExportMap from ds-db and snapshots."
+  [ds-db snapshots iso-now now-ms]
+  (let [facts (db/all-facts ds-db)
+        configs (db/list-cv-configs ds-db)]
+    (honeysql/sql-tables->json-map
+     {:facts (facts->sql-rows ds-db facts now-ms)
+      :cv_configs (configs->sql-rows ds-db configs now-ms)
+      :snapshots (snapshots->sql-rows snapshots now-ms)}
+     iso-now)))
+
 (defn hydrate-persistence-fx!
-  "Hydrates conn from persisted snapshot, facts, and CV configs."
+  "Hydrates conn from persisted snapshot, facts, and CV configs.
+   Resets conn to a fresh empty DB when facts/cv-configs are present without a
+   snapshot so seeded demo archive facts never pollute persisted user data."
   [{:keys [facts cv-configs latest-snapshot]}]
-  (when latest-snapshot
-    (restore-snapshot-fx! latest-snapshot))
   (let [all-items (into (vec facts) cv-configs)]
-    (when (seq all-items)
-      (let [valid-uuids (existing-uuids @conn all-items)
-            safe-items (mapv #(filter-resolvable-refs valid-uuids %) all-items)]
-        (try
-          (transact-fx! safe-items)
-          (catch :default _
-            (doseq [item safe-items]
-              (try (transact-fx! [item])
-                   (catch :default _ nil)))))))))
+    (when (or latest-snapshot (seq all-items))
+      (let [base-db (if latest-snapshot
+                      (db/restore-snapshot latest-snapshot)
+                      (db/create-db))
+            final-db (if (seq all-items)
+                       (let [valid-uuids (existing-uuids base-db all-items)
+                             safe-items (mapv #(normalize-tx-item
+                                                (filter-resolvable-refs valid-uuids %))
+                                              all-items)]
+                         (try
+                           (d/db-with base-db safe-items)
+                           (catch :default _
+                             (reduce (fn [acc item]
+                                       (try (d/db-with acc [item])
+                                            (catch :default _ acc)))
+                                     base-db
+                                     safe-items))))
+                       base-db)]
+        (d/reset-conn! conn final-db)))))
+
+(rf/reg-cofx
+ :ds/db
+ (fn [coeffects _]
+   (assoc coeffects :ds/db @conn)))
 
 (rf/reg-cofx
  :now-ms

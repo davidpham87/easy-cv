@@ -43,7 +43,7 @@
    (let [info (merge {:persistence/ok true} payload)]
      {:db (assoc-in db [:ui :persistence] info)
       :worker/send {:worker/op :persistence/load-all
-                    :worker/payload {:include-archived? false}
+                    :worker/payload {:include-archived? true}
                     :worker/on-success [::persistence-loaded]
                     :worker/on-error [::persistence-load-error]}})))
 
@@ -159,23 +159,16 @@
           :on-click #(rf/dispatch [::theme/set-theme key])}
          label])]]))
 
-(defn- route-label
-  [route-kw]
-  (or (some #(when (= route-kw (:nav/route %)) (:nav/label %)) nav/nav-items)
-      "Easy CV"))
-
 (defn root-view
   "Top-level Reagent MD3 application shell."
   []
   (let [route-kw @(rf/subscribe [::fx-router/route-name])
-        active-route (if (or (nil? route-kw) (= :home route-kw))
-                       :archive
-                       route-kw)]
+        active-route (fx-router/normalize-route route-kw)]
     [layout/page-container {}
      [layout/flex-col {:class "w-full h-full overflow-hidden"}
       [:div {:class "print:hidden"}
        [nav/top-bar {:active-route active-route
-                     :active-label (route-label active-route)
+                     :active-label (fx-router/route-label active-route)
                      :drawer-footer [mobile-theme-controls]
                      :right-slot [theme-toggle]}]]
       [layout/main {}

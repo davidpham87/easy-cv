@@ -4,7 +4,6 @@
             [easy-cv.core.archive-graph :as ag]
             [easy-cv.core.db :as db]
             [easy-cv.core.generators :as gen]
-            [easy-cv.core.honeysql :as honeysql]
             [easy-cv.fx.browser]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.ui.components.archive-graph :as archive-graph-ui]
@@ -67,44 +66,6 @@
                          :history/description detail)
        (assoc base :history/type :work :history/title title
               :history/start-date "2024-01" :history/description detail)))))
-
-(defn- facts->sql-rows
-  [facts ts]
-  (mapv (fn [f] {:uuid (str (:item/uuid f)) :entity_type (name (ag/fact-kind f))
-                 :attrs_transit (pr-str f) :updated_at ts
-                 :archived (if (:item/archived? f) 1 0)})
-        (remove :cv/id facts)))
-
-(defn- configs->sql-rows
-  [configs ts]
-  (mapv (fn [c] {:uuid (str (:item/uuid c))
-                 :title (or (:cv/title c) (str (:cv/id c)))
-                 :config_transit (pr-str c) :updated_at ts})
-        configs))
-
-(defn- snapshots->sql-rows
-  [snapshots ts]
-  (mapv (fn [s]
-          (-> {:parent_id (some-> (:snapshot/parent s) str)
-               :label (or (:snapshot/label s) "")
-               :schema_version (or (:snapshot/schema-version s) 1)
-               :db_transit (pr-str (:snapshot/db s))
-               :created_at (or (:snapshot/created-at s) ts)}
-              (assoc (keyword "id") (str (:snapshot/id s)))))
-        snapshots))
-
-(defn build-sql-export-payload
-  "Build and validate SQL tables JSON export map via honeysql/sql-tables->json-map."
-  [ds-db snapshots ts exported-at]
-  (let [facts (db/all-facts ds-db)
-        configs (db/list-cv-configs ds-db)]
-    (honeysql/sql-tables->json-map
-     {:facts (facts->sql-rows facts ts)
-      :cv_configs (configs->sql-rows configs ts)
-      :snapshots (snapshots->sql-rows snapshots ts)}
-     exported-at)))
-
-(rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
 
 (def ^:private default-slice
   {:filter-type :all :filter-tag "" :search-text ""
@@ -209,10 +170,10 @@
 
 (rf/reg-event-fx
  ::capture-snapshot
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :uuid)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db uuid now-ms]} _]
+ (fn [{:keys [db uuid now-ms] ds-db :ds/db} _]
    (let [snaps (get-in db [:archive :snapshots] [])
          parent (get-in db [:archive :archive/current-snapshot-id])
          raw-lbl (get-in db [:archive :snapshot-label])
@@ -246,12 +207,12 @@
 
 (rf/reg-event-fx
  ::export-sql-json
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :now-ms)
   (rf/inject-cofx :iso-now)]
- (fn [{:keys [db ds-db now-ms iso-now]} _]
+ (fn [{:keys [db now-ms iso-now] ds-db :ds/db} _]
    (let [snaps (get-in db [:archive :snapshots] [])
-         payload (build-sql-export-payload ds-db snaps now-ms iso-now)
+         payload (fx-ds/build-sql-export-payload ds-db snaps iso-now now-ms)
          json-str (js/JSON.stringify (clj->js payload) nil 2)]
      {:io/download-file {:io/content json-str
                          :io/filename "easy-cv-sql-export.json"

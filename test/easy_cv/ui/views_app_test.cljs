@@ -61,20 +61,25 @@
        (is (= {:source-tab :html} (:render @rf-db/app-db)))))))
 
 (deftest render-slice-isolation-and-export-test
-  (testing "Preview events isolate [:render] and render all export formats"
+  (testing "Preview events isolate [:render], persist CVStyle, and render active source tabs"
     (reset-demo-conn!)
-    (rf-test/run-test-sync
-     (seed-app-slices! {:archive {:filter :skills} :editor {:format :yaml}})
-     (rf/dispatch [::preview/apply-bundle :exec-brief])
-     (rf/dispatch [::preview/set-style-opt :design :modern])
-     (rf/dispatch [::preview/set-source-tab :latex])
-     (rf/dispatch [::preview/set-preview-mode :source])
-     (let [outs @(rf/subscribe [::preview/rendered-outputs])]
-       (is (string? (:html outs)))
-       (is (string? (get-in outs [:latex :tex])))
-       (is (string? (:markdown outs)))
-       (is (string? (:json-ld outs)))
-       (is (map? (:site outs)))
+    (let [sent (atom [])]
+      (rf-test/run-test-sync
+       (rf/reg-cofx :now-ms (fn [c _] (assoc c :now-ms 1700000002222)))
+       (rf/reg-fx :worker/send #(swap! sent conj %))
+       (seed-app-slices! {:archive {:filter :skills}
+                          :editor {:format :yaml}
+                          :ui {:persistence {:persistence/ok true}}})
+       (rf/dispatch [::preview/apply-bundle :exec-brief])
+       (rf/dispatch [::preview/set-style-opt :design :modern])
+       (rf/dispatch [::preview/set-preview-mode :source])
+       (is (= :modern (:design @(rf/subscribe [::preview/style-config]))))
+       (is (= [:persistence/upsert-cv-config :persistence/upsert-cv-config]
+              (mapv :worker/op @sent)))
+       (is (= 1700000002222 (get-in @sent [1 :worker/payload :cv/updated-at])))
+       (doseq [tab [:html :latex :markdown :json-ld :site]]
+         (rf/dispatch [::preview/set-source-tab tab])
+         (is (seq @(rf/subscribe [::preview/active-source-text]))))
        (is (= {:filter :skills} (:archive @rf-db/app-db)))
        (is (= {:format :yaml} (:editor @rf-db/app-db)))))))
 
@@ -96,7 +101,7 @@
      (is (vector? (ui-core/view :preview))))))
 
 (deftest pdf-req-id-and-persistence-event-test
-  (testing "Stale PDF compile replies are ignored and revoked; persistence init errors are captured"
+  (testing "Stale/nil PDF replies are ignored and revoked; compile errors revoke stale URLs"
     (reset-demo-conn!)
     (let [revoked (atom [])]
       (rf-test/run-test-sync
@@ -104,13 +109,17 @@
        (rf/reg-fx :browser/revoke-object-url #(swap! revoked conj %))
        (rf/dispatch [::preview/compile-react-pdf {:cv/id :a} {}])
        (rf/dispatch [::preview/compile-react-pdf {:cv/id :b} {}])
-       ;; Stale req-id 1 reply should be ignored and its URL revoked
+       ;; Stale req-id 1 and nil req-id replies should be ignored and their URLs revoked
        (rf/dispatch [::preview/latex-compile-ok
                      {:req-id 1
                       :pdf-url "blob:stale"
                       :outcome {:success true :pdf-bytes 10 :log "stale"}}])
+       (rf/dispatch [::preview/latex-compile-ok
+                     {:req-id nil
+                      :pdf-url "blob:nil-req"
+                      :outcome {:success true :pdf-bytes 11 :log "nil"}}])
        (is (= :compiling (:latex/status @(rf/subscribe [::preview/latex-wasm]))))
-       (is (= ["blob:stale"] @revoked))
+       (is (= ["blob:stale" "blob:nil-req"] @revoked))
        ;; Current req-id 2 reply commits
        (rf/dispatch [::preview/latex-compile-ok
                      {:req-id 2
@@ -124,7 +133,15 @@
                      {:req-id 3
                       :pdf-url "blob:newer"
                       :outcome {:success true :pdf-bytes 99 :log "ok2"}}])
-       (is (= ["blob:stale" "blob:fresh"] @revoked))
+       (is (= ["blob:stale" "blob:nil-req" "blob:fresh"] @revoked))
+       ;; Compile error on active req-id revokes and clears stale :pdf-url / :pdf-uint8
+       (rf/dispatch [::preview/compile-react-pdf {:cv/id :d} {}])
+       (rf/dispatch [::preview/latex-compile-err
+                     {:req-id 4 :error "TeX failed" :log "fatal"}])
+       (is (= :error (:latex/status @(rf/subscribe [::preview/latex-wasm]))))
+       (is (nil? (:pdf-url @(rf/subscribe [::preview/latex-wasm]))))
+       (is (nil? (:pdf-uint8 @(rf/subscribe [::preview/latex-wasm]))))
+       (is (= ["blob:stale" "blob:nil-req" "blob:fresh" "blob:newer"] @revoked))
        ;; Persistence init error captured in [:ui :persistence]
        (rf/dispatch [::ui-core/persistence-event
                      {:msg/op :persistence/init-error

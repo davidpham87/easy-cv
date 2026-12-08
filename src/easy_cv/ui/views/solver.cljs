@@ -58,11 +58,6 @@
   [ds-db]
   (some :item/uuid (db/facts-by-type ds-db :person)))
 
-(rf/reg-cofx
- ::ds-db
- (fn [cofx _]
-   (assoc cofx :ds-db @fx-ds/conn)))
-
 (rf/reg-event-db
  ::init
  (fn [app-db _]
@@ -105,10 +100,10 @@
 
 (rf/reg-event-fx
  ::create-cv-target
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :uuid)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db uuid now-ms]} _]
+ (fn [{:keys [db uuid now-ms] ds-db :ds/db} _]
    (let [title (str/trim (get-in db [:solver :new-cv-title] ""))]
      (if (str/blank? title)
        {}
@@ -149,9 +144,9 @@
 
 (rf/reg-event-fx
  ::include-fact
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ cv-id item-uuid]]
    (update-config-tx
     db ds-db now-ms cv-id
     (fn [cfg]
@@ -160,9 +155,9 @@
 
 (rf/reg-event-fx
  ::exclude-fact
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ cv-id item-uuid]]
    (update-config-tx
     db ds-db now-ms cv-id
     (fn [cfg]
@@ -170,9 +165,9 @@
 
 (rf/reg-event-fx
  ::reset-fact
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ cv-id item-uuid]]
    (update-config-tx
     db ds-db now-ms cv-id
     (fn [cfg]
@@ -181,9 +176,9 @@
 
 (rf/reg-event-fx
  ::set-override
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid field text]]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ cv-id item-uuid field text]]
    (update-config-tx
     db ds-db now-ms cv-id
     (fn [cfg]
@@ -198,9 +193,9 @@
 
 (rf/reg-event-fx
  ::clear-override
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ cv-id item-uuid]]
    (update-config-tx
     db ds-db now-ms cv-id
     (fn [cfg]
@@ -208,9 +203,9 @@
 
 (rf/reg-event-fx
  ::move-section
- [(rf/inject-cofx ::ds-db)
+ [(rf/inject-cofx :ds/db)
   (rf/inject-cofx :now-ms)]
- (fn [{:keys [db ds-db now-ms]} [_ cv-id sec-id dir]]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ cv-id sec-id dir]]
    (update-config-tx
     db ds-db now-ms cv-id
     (fn [cfg]

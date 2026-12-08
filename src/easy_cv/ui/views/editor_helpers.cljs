@@ -3,8 +3,7 @@
   (:require [clojure.string :as str]
             [easy-cv.core.importer-guide :as guide]
             [easy-cv.ui.components.common :as common]
-            [easy-cv.ui.theme :as t]
-            [re-frame.core :as rf]))
+            [easy-cv.ui.theme :as t]))
 
 (def ^:private guide-tabs
   [{:tab/id :guide :tab/label "Input Guide & Examples"}
@@ -34,17 +33,6 @@
     [:p {:class (t/cls "text-xs mt-0.5" t/text-muted)} (:guide/summary g)]]
    [common/badge {}
     (if (:guide/importable? g) "Import & Export" "Export Only")]])
-
-(defn- default-callbacks
-  []
-  {:on-load-example #(rf/dispatch [:easy-cv.ui.views.editor/load-starter-example])
-   :on-copy-text    #(rf/dispatch [:easy-cv.ui.views.editor/copy-text %1 %2])
-   :on-download     #(rf/dispatch [:easy-cv.ui.views.editor/download-file %1 %2 %3])
-   :on-set-schema-mode #(rf/dispatch [:easy-cv.ui.views.editor/set-schema-mode %])
-   :on-set-prompt-format #(rf/dispatch [:easy-cv.ui.views.editor/set-prompt-format %])
-   :on-set-guide-tab #(rf/dispatch [:easy-cv.ui.views.editor/set-guide-tab %])
-   :prompt-role-event [:easy-cv.ui.views.editor/set-prompt-role]
-   :prompt-notes-event [:easy-cv.ui.views.editor/set-prompt-notes]})
 
 (defn- guide-tab-actions
   [ex {:keys [on-load-example on-copy-text]}]
@@ -114,9 +102,8 @@
    [schema-action-buttons mode json-str edn-str cbs]])
 
 (defn- schema-tab-panel
-  [cbs]
-  (let [mode @(rf/subscribe [:easy-cv.ui.views.editor/schema-mode])
-        bundle (guide/exposed-schema-spec)
+  [mode cbs]
+  (let [bundle (guide/exposed-schema-spec)
         edn-str (:schema/edn-spec bundle)
         json-str (guide/export-json-schema-str bundle)
         active-str (if (= mode :edn-malli) edn-str json-str)]
@@ -142,20 +129,20 @@
       (str/upper-case (name fmt))])])
 
 (defn- prompt-inputs-row
-  [role notes {:keys [prompt-role-event prompt-notes-event]}]
+  [role notes {:keys [on-set-prompt-role on-set-prompt-notes]}]
   [:div {:class "grid grid-cols-1 sm:grid-cols-2 gap-2"}
    [:div
     [common/label "Target Role Focus (optional)"]
     [common/input
      {:value role
       :placeholder "e.g. Staff Clojure Engineer"
-      :on-change-event prompt-role-event}]]
+      :on-change #(on-set-prompt-role (.. % -target -value))}]]
    [:div
     [common/label "Extra Notes (optional)"]
     [common/input
      {:value notes
       :placeholder "e.g. Emphasize open-source"
-      :on-change-event prompt-notes-event}]]])
+      :on-change #(on-set-prompt-notes (.. % -target -value))}]]])
 
 (defn- prompt-action-buttons
   [prompt {:keys [on-copy-text on-download]}]
@@ -172,20 +159,17 @@
     "Download Prompt .md"]])
 
 (defn- prompt-tab-panel
-  [{:keys [on-set-prompt-format] :as cbs}]
-  (let [fmt @(rf/subscribe [:easy-cv.ui.views.editor/prompt-format])
-        role @(rf/subscribe [:easy-cv.ui.views.editor/prompt-role])
-        notes @(rf/subscribe [:easy-cv.ui.views.editor/prompt-notes])
-        prompt @(rf/subscribe [:easy-cv.ui.views.editor/llm-prompt])]
-    [:div {:class "space-y-3 transition-opacity duration-200"}
-     [prompt-format-buttons fmt on-set-prompt-format]
-     [prompt-inputs-row role notes cbs]
-     [prompt-action-buttons prompt cbs]
-     [:pre {:data-testid "llm-prompt-output"
-            :class (t/cls "w-full border rounded-xl p-3 font-mono text-xs"
-                        "overflow-auto max-h-80 whitespace-pre-wrap"
-                        t/bg-input t/text-code t/border-subtle)}
-      prompt]]))
+  [{:keys [prompt-format prompt-role prompt-notes llm-prompt]}
+   {:keys [on-set-prompt-format] :as cbs}]
+  [:div {:class "space-y-3 transition-opacity duration-200"}
+   [prompt-format-buttons prompt-format on-set-prompt-format]
+   [prompt-inputs-row prompt-role prompt-notes cbs]
+   [prompt-action-buttons llm-prompt cbs]
+   [:pre {:data-testid "llm-prompt-output"
+          :class (t/cls "w-full border rounded-xl p-3 font-mono text-xs"
+                      "overflow-auto max-h-80 whitespace-pre-wrap"
+                      t/bg-input t/text-code t/border-subtle)}
+    llm-prompt]])
 
 (defn- helper-tab-bar
   [active-tab copy-msg on-set-guide-tab]
@@ -205,16 +189,11 @@
 
 (defn helper-workspace-panel
   "Renders the 3-tab Helper, Schema Spec, and LLM PDF->CV Prompt panel.
-   Accepts an optional callbacks map to decouple actions from Re-frame dispatch."
-  ([fmt]
-   (helper-workspace-panel fmt (default-callbacks)))
-  ([fmt callbacks]
-   (let [cbs (merge (default-callbacks) callbacks)
-         active-tab @(rf/subscribe [:easy-cv.ui.views.editor/guide-tab])
-         copy-msg @(rf/subscribe [:easy-cv.ui.views.editor/copy-msg])]
-     [common/card {:class "rounded-2xl transition-all duration-200"}
-      [helper-tab-bar active-tab copy-msg (:on-set-guide-tab cbs)]
-      (case active-tab
-        :schema [schema-tab-panel cbs]
-        :prompt [prompt-tab-panel cbs]
-        [guide-tab-panel fmt cbs])])))
+   Pure Reagent component receiving explicit state and callbacks from editor view."
+  [{:keys [fmt active-tab copy-msg schema-mode] :as state} callbacks]
+  [common/card {:class "rounded-2xl transition-all duration-200"}
+   [helper-tab-bar active-tab copy-msg (:on-set-guide-tab callbacks)]
+   (case active-tab
+     :schema [schema-tab-panel schema-mode callbacks]
+     :prompt [prompt-tab-panel state callbacks]
+     [guide-tab-panel fmt callbacks])])

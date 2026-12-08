@@ -1,9 +1,7 @@
 (ns easy-cv.ui.views.preview
   "Style Customizer, live CV preview, and multi-format export view."
   (:require [clojure.string :as str]
-            [easy-cv.core.archive-graph :as ag]
             [easy-cv.core.db :as db]
-            [easy-cv.core.honeysql :as honeysql]
             [easy-cv.core.io :as io]
             [easy-cv.core.latex-wasm :as lw]
             [easy-cv.core.pdf :as pdf-core]
@@ -52,8 +50,24 @@
       palette (assoc :palette palette)
       (seq colors) (assoc :colors colors))))
 
+(defn cv-style->style-cfg
+  "Converts a persisted CVConfig :cv/style map into a preview style-cfg map."
+  [cv-style]
+  (if-not (map? cv-style)
+    default-style
+    (let [{:keys [theme layout font-preset density chip-style palette colors]}
+          cv-style]
+      (cond-> default-style
+        theme (assoc :design theme)
+        layout (assoc :layout layout)
+        font-preset (assoc :font font-preset)
+        density (assoc :density density)
+        chip-style (assoc :chip-style chip-style)
+        palette (assoc :palette palette)
+        (seq colors) (assoc :colors colors)))))
+
 (defn apply-style-to-canonical
-  "Merges [:render :style] selections onto a solved CanonicalCV."
+  "Merges preview style selections onto a solved CanonicalCV."
   [canonical style-cfg]
   (when canonical
     (update canonical :cv/style merge (style-cfg->cv-style style-cfg))))
@@ -68,16 +82,6 @@
           (-> (solver/solve-cv dval cv-id)
               (apply-style-to-canonical style-cfg))
           (catch :default _ nil))))))
-
-(defn render-all-formats
-  "Purely renders CanonicalCV into all supported export payloads."
-  [canonical]
-  (when canonical
-    {:html (render/render-cv :html canonical {})
-     :latex (render/render-cv :latex canonical {})
-     :markdown (render/render-cv :markdown canonical {})
-     :json-ld (render/render-cv :json-ld canonical {})
-     :site (render/render-cv :site canonical {})}))
 
 (defn- format-rendered-output
   "Format a single rendered output payload for the source inspector."
@@ -99,57 +103,68 @@
     :bibtex (:bib (render/render-cv :latex canonical {}))
     (render/render-cv fmt-key canonical {})))
 
-(rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
-
 (defn- active-cv-id-in-db
   [app-db ds-db]
   (or (get-in app-db [:solver :active-cv-id])
       (when ds-db (:cv/id (first (db/list-cv-configs ds-db))))))
 
 (defn- persist-style-fx
-  "Updates [:render :style] and persists :cv/style onto the active CVConfig."
-  [app-db ds-db update-style-fn]
-  (let [next-db (update-in app-db [:render :style]
-                           #(update-style-fn (merge default-style %)))
-        new-style (get-in next-db [:render :style])
-        cv-id (active-cv-id-in-db next-db ds-db)
-        cfg (when (and ds-db cv-id) (db/find-cv-config ds-db cv-id))]
+  "Updates CV style on active CVConfig (DataScript + OPFS) or fallback slice."
+  [app-db ds-db now-ms update-style-fn]
+  (let [cv-id (active-cv-id-in-db app-db ds-db)
+        cfg (when (and ds-db cv-id) (db/find-cv-config ds-db cv-id))
+        base-style (if cfg
+                     (cv-style->style-cfg (:cv/style cfg))
+                     (merge default-style (get-in app-db [:render :style])))
+        new-style (update-style-fn base-style)
+        cv-style (style-cfg->cv-style new-style)
+        next-db (assoc-in app-db [:render :style] new-style)]
     (cond-> {:db next-db}
       cfg (assoc :ds/transact
                  [{:db/id [:cv/id cv-id]
-                   :cv/style (style-cfg->cv-style new-style)}]))))
+                   :cv/style cv-style}])
+      (and cfg (fx-ds/persistence-ready? next-db))
+      (assoc :worker/send
+             {:worker/op :persistence/upsert-cv-config
+              :worker/payload (fx-ds/cv-config->persistence-payload
+                               ds-db (assoc cfg :cv/style cv-style) now-ms)}))))
 
 (rf/reg-event-fx
  ::set-style-opt
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} [_ opt-key val-kw]]
-   (persist-style-fx db ds-db #(assoc % opt-key val-kw))))
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ opt-key val-kw]]
+   (persist-style-fx db ds-db now-ms #(assoc % opt-key val-kw))))
 
 (rf/reg-event-fx
  ::apply-bundle
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} [_ bundle-kw]]
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ bundle-kw]]
    (let [bundle (get styles/style-bundles bundle-kw default-style)]
-     (persist-style-fx db ds-db #(merge % bundle)))))
+     (persist-style-fx db ds-db now-ms #(merge % bundle)))))
 
 (rf/reg-event-fx
  ::apply-palette
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} [_ palette-kw]]
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ palette-kw]]
    (let [pal (get styles/color-palettes palette-kw)]
-     (persist-style-fx db ds-db #(assoc % :palette palette-kw :colors pal)))))
+     (persist-style-fx db ds-db now-ms #(assoc % :palette palette-kw :colors pal)))))
 
 (rf/reg-event-fx
  ::set-color-opt
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} [_ color-key hex-str]]
-   (persist-style-fx db ds-db #(assoc-in % [:colors color-key] hex-str))))
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms] ds-db :ds/db} [_ color-key hex-str]]
+   (persist-style-fx db ds-db now-ms #(assoc-in % [:colors color-key] hex-str))))
 
 (rf/reg-event-fx
  ::reset-colors
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} _]
-   (persist-style-fx db ds-db #(dissoc % :colors :palette))))
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms] ds-db :ds/db} _]
+   (persist-style-fx db ds-db now-ms #(dissoc % :colors :palette))))
 
 (rf/reg-event-db
  ::set-source-tab
@@ -177,34 +192,6 @@
                            :io/filename filename
                            :io/mime-type mime}}))))
 
-(defn build-fallback-sql-export
-  "Purely builds a SqlExportMap from in-memory DataScript DB and snapshots."
-  [ds-db snapshots ts exported-at]
-  (let [facts (mapv (fn [f]
-                      {:uuid (str (:item/uuid f))
-                       :entity_type (name (ag/fact-kind f))
-                       :attrs_transit (pr-str f)
-                       :updated_at ts
-                       :archived (if (:item/archived? f) 1 0)})
-                    (remove :cv/id (db/all-facts ds-db)))
-        configs (mapv (fn [c]
-                        {:uuid (str (:item/uuid c))
-                         :title (or (:cv/title c) (str (:cv/id c)))
-                         :config_transit (pr-str c)
-                         :updated_at ts})
-                      (db/list-cv-configs ds-db))
-        snaps (mapv (fn [s]
-                      (-> {:parent_id (some-> (:snapshot/parent s) str)
-                           :label (or (:snapshot/label s) "")
-                           :schema_version (or (:snapshot/schema-version s) 1)
-                           :db_transit (pr-str (:snapshot/db s))
-                           :created_at (or (:snapshot/created-at s) ts)}
-                          (assoc (keyword "id") (str (:snapshot/id s)))))
-                    snapshots)]
-    (honeysql/sql-tables->json-map
-     {:facts facts :cv_configs configs :snapshots snaps}
-     exported-at)))
-
 (defn- empty-sql-export?
   [payload]
   (let [tables (:tables payload)]
@@ -213,22 +200,25 @@
 
 (rf/reg-event-fx
  ::export-sql-json
- (fn [_ _]
+ [(rf/inject-cofx :iso-now)]
+ (fn [{:keys [iso-now]} _]
    {:worker/send {:worker/op :persistence/export-sql-json
-                  :worker/payload {:exported-at (.toISOString (js/Date.))}
+                  :worker/payload {:exported-at iso-now}
                   :worker/on-success [::sql-export-ready]
                   :worker/on-error [::sql-export-failed]}}))
 
 (rf/reg-event-fx
  ::sql-export-ready
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} [_ payload]]
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)
+  (rf/inject-cofx :iso-now)]
+ (fn [{:keys [db now-ms iso-now] ds-db :ds/db} [_ payload]]
    (let [final-payload (if (and (empty-sql-export? payload) ds-db)
-                         (build-fallback-sql-export
+                         (fx-ds/build-sql-export-payload
                           ds-db
                           (get-in db [:archive :snapshots] [])
-                          (.now js/Date)
-                          (or (:exported-at payload) (.toISOString (js/Date.))))
+                          (or (:exported-at payload) iso-now)
+                          now-ms)
                          payload)]
      {:db (assoc-in db [:render :export-msg] "SQL JSON exported")
       :io/download-file {:io/content (js/JSON.stringify (clj->js final-payload) nil 2)
@@ -237,14 +227,16 @@
 
 (rf/reg-event-fx
  ::sql-export-failed
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} [_ err]]
+ [(rf/inject-cofx :ds/db)
+  (rf/inject-cofx :now-ms)
+  (rf/inject-cofx :iso-now)]
+ (fn [{:keys [db now-ms iso-now] ds-db :ds/db} [_ err]]
    (if ds-db
-     (let [payload (build-fallback-sql-export
+     (let [payload (fx-ds/build-sql-export-payload
                     ds-db
                     (get-in db [:archive :snapshots] [])
-                    (.now js/Date)
-                    (.toISOString (js/Date.)))]
+                    iso-now
+                    now-ms)]
        {:db (assoc-in db [:render :export-msg] "SQL JSON exported")
         :io/download-file {:io/content (js/JSON.stringify (clj->js payload) nil 2)
                            :io/filename "easy-cv-sql-dump.json"
@@ -266,10 +258,9 @@
 
 (rf/reg-event-fx
  ::compile-latex-pdf
- (fn [{:keys [db]} [_ canonical-or-outputs]]
-   (let [latex-out (or (:latex canonical-or-outputs)
-                       (when canonical-or-outputs
-                         (render/render-cv :latex canonical-or-outputs {})))
+ (fn [{:keys [db]} [_ canonical]]
+   (let [latex-out (when canonical
+                     (render/render-cv :latex canonical {}))
          wasm-state (get-in db [:render :latex-wasm])
          engine (lw/normalize-engine (:engine wasm-state))
          req-id (inc (or (:req-id wasm-state) 0))]
@@ -303,9 +294,8 @@
 
 (defn- stale-reply?
   [cur-req-id reply-req-id]
-  (and (some? reply-req-id)
-       (some? cur-req-id)
-       (not= reply-req-id cur-req-id)))
+  (and (pos-int? cur-req-id)
+       (not= cur-req-id reply-req-id)))
 
 (rf/reg-event-fx
  ::latex-compile-ok
@@ -328,18 +318,24 @@
          (and prev-url (not= prev-url pdf-url))
          (assoc :browser/revoke-object-url prev-url))))))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::latex-compile-err
- (fn [db [_ outcome]]
-   (let [cur-req-id (get-in db [:render :latex-wasm :req-id])]
+ (fn [{:keys [db]} [_ outcome]]
+   (let [cur-state (get-in db [:render :latex-wasm])
+         cur-req-id (:req-id cur-state)
+         prev-url (:pdf-url cur-state)]
      (if (stale-reply? cur-req-id (:req-id outcome))
-       db
-       (update-in db [:render :latex-wasm] merge
-                  {:latex/status :error
-                   :log (:log outcome)
-                   :error (or (:error outcome)
-                              (not-empty (:log outcome))
-                              (str "Exit " (:exit-code outcome)))})))))
+       {}
+       (cond-> {:db (update-in db [:render :latex-wasm] merge
+                               {:latex/status :error
+                                :pdf-url nil
+                                :pdf-uint8 nil
+                                :pdf-bytes nil
+                                :log (:log outcome)
+                                :error (or (:error outcome)
+                                           (not-empty (:log outcome))
+                                           (str "Exit " (:exit-code outcome)))})}
+         prev-url (assoc :browser/revoke-object-url prev-url))))))
 
 (rf/reg-sub
  ::latex-wasm
@@ -347,7 +343,7 @@
    (merge (pdf-core/initial-state) (get-in db [:render :latex-wasm]))))
 
 (rf/reg-sub
- ::style-config
+ ::fallback-style
  (fn [db _]
    (merge default-style (get-in db [:render :style]))))
 
@@ -359,18 +355,25 @@
 (rf/reg-sub ::active-cv-id (fn [db _] (get-in db [:solver :active-cv-id])))
 
 (rf/reg-sub
+ ::style-config
+ :<- [::fx-ds/db]
+ :<- [::active-cv-id]
+ :<- [::fallback-style]
+ (fn [[dval active-id fallback] _]
+   (let [cv-id (or active-id
+                   (when dval (:cv/id (first (db/list-cv-configs dval)))))
+         cfg (when (and dval cv-id) (db/find-cv-config dval cv-id))]
+     (if cfg
+       (cv-style->style-cfg (:cv/style cfg))
+       fallback))))
+
+(rf/reg-sub
  ::resolved-cv
  :<- [::fx-ds/db]
  :<- [::active-cv-id]
  :<- [::style-config]
  (fn [[dval active-id style-cfg] _]
    (solve-active-cv dval active-id style-cfg)))
-
-(rf/reg-sub
- ::rendered-outputs
- :<- [::resolved-cv]
- (fn [canonical _]
-   (render-all-formats canonical)))
 
 (rf/reg-sub
  ::active-source-text

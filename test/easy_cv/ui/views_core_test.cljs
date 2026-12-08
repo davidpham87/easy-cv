@@ -174,9 +174,9 @@
    (let [cv (assoc-in (cv-gen/generate-cv tier {:seed seed})
                       [:cv/style :layout] layout-k)
          hiccup (cv-blocks/cv-preview cv)
-         export-map (archive/build-sql-export-payload
+         export-map (fx-ds/build-sql-export-payload
                      (d/empty-db schema/ds-schema)
-                     [] 1000 "2026-01-01T00:00Z")]
+                     [] "2026-01-01T00:00Z" 1000)]
      (and (m/validate schema/CanonicalCV cv)
           (= :article (first hiccup))
           (honeysql/valid-export? export-map)))))

@@ -51,8 +51,8 @@
   "Malli schema for build-llm-cv-prompt input options."
   [:map
    [:prompt/target-format {:optional true} PromptTargetFormat]
-   [:prompt/role-focus {:optional true} [:maybe :string]]
-   [:prompt/extra-notes {:optional true} [:maybe :string]]])
+   [:prompt/role-focus {:optional true} :string]
+   [:prompt/extra-notes {:optional true} :string]])
 
 (def ExposedSchemaBundle
   "Malli schema for exported Easy CV Malli EDN and JSON Schema bundle."
@@ -186,7 +186,7 @@
    "$id" "https://easy-cv.local/schema/v1/facts.schema.json"
    "title" "Easy CV Facts & Canonical Schema"
    "type" "array"
-   "items" {"oneOf" (mapv (fn [[k _]] {"$ref" (str "#/$defs/" k)})
+   "items" {"anyOf" (mapv (fn [[k _]] {"$ref" (str "#/$defs/" k)})
                           json-def-schemas)}
    "$defs" (build-json-defs)
    "x-schema-org-mapping" schema-org-mapping})

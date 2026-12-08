@@ -4,7 +4,14 @@
             [easy-cv.core.honeysql :as hsql]
             [easy-cv.utils.worker :as worker]))
 
-(defonce ^:private db-state (atom nil))
+(defonce ^:private worker-state
+  (atom {:status :booting
+         :db nil
+         :queue []
+         :error nil}))
+
+(defonce ^:private listener-attached?
+  (atom false))
 
 (defn- log!
   [& args]
@@ -78,9 +85,6 @@
     (op-fn state payload)
     {:persistence/error (str "Unknown persistence op: " op)}))
 
-(defonce ^:private boot-state
-  (atom {:status :booting :queue [] :error nil}))
-
 (defn- post-reply!
   [msg]
   (.postMessage js/self (worker/transit-encode msg)))
@@ -116,21 +120,17 @@
       (let [op (:msg/op msg)]
         (if (= :worker/cancel op)
           (let [cancel-id (get-in msg [:msg/payload :msg/id])]
-            (swap! boot-state update :queue
+            (swap! worker-state update :queue
                    (fn [q] (filterv #(not= (:msg/id %) cancel-id) q))))
-          (let [{:keys [status error]} @boot-state]
-            (case status
-              :ready (handle-message! @db-state msg)
-              :error (fail-message! error msg)
-              (let [[_ after] (swap-vals! boot-state
-                                          (fn [st]
-                                            (if (= :booting (:status st))
-                                              (update st :queue conj msg)
-                                              st)))]
-                (case (:status after)
-                  :ready (handle-message! @db-state msg)
-                  :error (fail-message! (:error after) msg)
-                  nil)))))))))
+          (let [[_ after] (swap-vals! worker-state
+                                      (fn [st]
+                                        (if (= :booting (:status st))
+                                          (update st :queue conj msg)
+                                          st)))]
+            (case (:status after)
+              :ready (handle-message! (:db after) msg)
+              :error (fail-message! (:error after) msg)
+              nil)))))))
 
 (defn- start-db!
   [^js sqlite3]
@@ -140,31 +140,36 @@
              (new (.-OpfsDb oo1) "/easy-cv.sqlite3")
              (new (.-DB oo1) "/easy-cv.sqlite3" "ct"))
         tier (if opfs? :opfs :memory)
-        state {:sqlite/lib sqlite3
-               :sqlite/db db
-               :storage/tier tier}]
+        db-handle {:sqlite/lib sqlite3
+                   :sqlite/db db
+                   :storage/tier tier}]
     (ensure-tables! db)
-    (reset! db-state state)
-    (let [[prev _] (swap-vals! boot-state
-                               (fn [_] {:status :ready :queue [] :error nil}))]
+    (let [[prev _] (swap-vals! worker-state
+                               (fn [_]
+                                 {:status :ready
+                                  :db db-handle
+                                  :queue []
+                                  :error nil}))]
       (log! "SQLite ready, tier:" (name tier)
             "version:" (.. sqlite3 -version -libVersion))
       (post-reply!
        (worker/make-envelope :persistence/ready {:storage/tier tier}))
       (doseq [queued (:queue prev)]
-        (handle-message! state queued)))))
+        (handle-message! db-handle queued)))))
 
 (defn ^:export init
   "Initializes SQLite WASM and registers the worker message listener."
   []
-  (.addEventListener js/self "message" on-message!)
+  (when-not (first (swap-vals! listener-attached? (constantly true)))
+    (.addEventListener js/self "message" on-message!))
   (-> (sqlite3InitModule #js {"print" log! "printErr" log-error!})
       (.then start-db!)
       (.catch (fn [err]
                 (let [err-msg (or (.-message err) (str err))
-                      [prev _] (swap-vals! boot-state
+                      [prev _] (swap-vals! worker-state
                                            (fn [_]
                                              {:status :error
+                                              :db nil
                                               :queue []
                                               :error err-msg}))]
                   (log-error! "Init error:" err-msg)

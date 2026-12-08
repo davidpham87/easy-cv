@@ -2,8 +2,7 @@
   "Style and personalized color customizer subcomponents for preview view."
   (:require [easy-cv.ui.components.common :as common]
             [easy-cv.ui.styles :as styles]
-            [easy-cv.ui.theme :as t]
-            [re-frame.core :as rf]))
+            [easy-cv.ui.theme :as t]))
 
 (def ^:private color-fields
   [{:color/key :header-bg :color/label "Header Background"
@@ -16,14 +15,6 @@
     :color/testid "cv-color-chip-bg"}
    {:color/key :chip-fg :color/label "Chip / Badge Text"
     :color/testid "cv-color-chip-fg"}])
-
-(defn- default-callbacks
-  []
-  {:on-set-style-opt #(rf/dispatch [:easy-cv.ui.views.preview/set-style-opt %1 %2])
-   :on-apply-palette #(rf/dispatch [:easy-cv.ui.views.preview/apply-palette %])
-   :on-set-color-opt #(rf/dispatch [:easy-cv.ui.views.preview/set-color-opt %1 %2])
-   :on-reset-colors  #(rf/dispatch [:easy-cv.ui.views.preview/reset-colors])
-   :on-apply-bundle  #(rf/dispatch [:easy-cv.ui.views.preview/apply-bundle %])})
 
 (defn- style-select
   [label opt-key current-val options on-set-style-opt]
@@ -117,23 +108,19 @@
 
 (defn style-customizer-panel
   "Renders design, layout, font, density, chip, and color controls.
-   Accepts an optional callbacks map to decouple controls from Re-frame dispatch."
-  ([style-cfg]
-   (style-customizer-panel style-cfg (default-callbacks)))
-  ([style-cfg callbacks]
-   (let [{:keys [on-set-style-opt on-apply-bundle] :as cbs}
-         (merge (default-callbacks) callbacks)]
-     [common/card {:class "p-4 space-y-3"}
-      [:h3 {:class "text-sm font-bold"} "Style Customizer"]
-      [bundle-buttons-bar on-apply-bundle]
-      [style-select "Design" :design (:design style-cfg)
-       (keys styles/design-presets) on-set-style-opt]
-      [style-select "Layout" :layout (:layout style-cfg)
-       (keys styles/layout-presets) on-set-style-opt]
-      [style-select "Font" :font (:font style-cfg)
-       (keys styles/font-presets) on-set-style-opt]
-      [style-select "Density" :density (:density style-cfg)
-       (keys styles/density-presets) on-set-style-opt]
-      [style-select "Chip Style" :chip-style (:chip-style style-cfg)
-       (keys styles/chip-presets) on-set-style-opt]
-      [personalized-colors-panel style-cfg cbs]])))
+   Pure Reagent component receiving explicit callbacks from preview view."
+  [style-cfg {:keys [on-set-style-opt on-apply-bundle] :as callbacks}]
+  [common/card {:class "p-4 space-y-3"}
+   [:h3 {:class "text-sm font-bold"} "Style Customizer"]
+   [bundle-buttons-bar on-apply-bundle]
+   [style-select "Design" :design (:design style-cfg)
+    (keys styles/design-presets) on-set-style-opt]
+   [style-select "Layout" :layout (:layout style-cfg)
+    (keys styles/layout-presets) on-set-style-opt]
+   [style-select "Font" :font (:font style-cfg)
+    (keys styles/font-presets) on-set-style-opt]
+   [style-select "Density" :density (:density style-cfg)
+    (keys styles/density-presets) on-set-style-opt]
+   [style-select "Chip Style" :chip-style (:chip-style style-cfg)
+    (keys styles/chip-presets) on-set-style-opt]
+   [personalized-colors-panel style-cfg callbacks]])

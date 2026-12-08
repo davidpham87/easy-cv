@@ -69,7 +69,7 @@
                   (str/join ", " (:document/authors item)))
         dt (:document/date item)
         venue (:document/venue item)]
-    (cond-> {:title (str (or (:document/name item) ""))}
+    (cond-> {:title (str (or (:document/name item) (:document/title item) ""))}
       (some? authors) (assoc :subtitle authors)
       (some? dt) (assoc :meta dt)
       (some? venue) (assoc :detail venue))))
@@ -80,7 +80,7 @@
     (some? (:hobby/description item)) (assoc :detail (:hobby/description item))))
 
 (def ^:private item-projectors
-  "Map from section keyword to item display projector function."
+  "Fallback map from standard section keyword to item display projector."
   {:work history->display
    :education history->display
    :volunteer history->display
@@ -89,11 +89,45 @@
    :documents document->display
    :hobbies hobby->display})
 
+(defn- projector-for-item
+  "Select item display projector by attribute shape, falling back to sec-id."
+  [sec-id item]
+  (cond
+    (and (map? item)
+         (or (contains? item :history/title)
+             (contains? item :history/type)
+             (contains? item :history/organization)))
+    history->display
+
+    (and (map? item)
+         (or (contains? item :project/name)
+             (contains? item :project/skills)))
+    project->display
+
+    (and (map? item)
+         (or (contains? item :skill/name)
+             (contains? item :skill/level)))
+    skill->display
+
+    (and (map? item)
+         (or (contains? item :document/name)
+             (contains? item :document/title)
+             (contains? item :document/type)))
+    document->display
+
+    (and (map? item)
+         (or (contains? item :hobby/name)
+             (contains? item :hobby/description)))
+    hobby->display
+
+    :else
+    (get item-projectors sec-id)))
+
 (defn item->display
   "Project any CanonicalCV section item into a compact display map
    {:title :subtitle :meta :detail :tags}, omitting absent/nil fields."
   ([sec-id item] (item->display sec-id item " -- "))
   ([sec-id item date-sep]
-   (if-let [proj (get item-projectors sec-id)]
+   (if-let [proj (projector-for-item sec-id item)]
      (proj item date-sep)
      {:title (pr-str item)})))

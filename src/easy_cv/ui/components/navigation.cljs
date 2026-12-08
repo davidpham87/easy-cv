@@ -70,10 +70,12 @@
    [:line {:x1 "6" :y1 "6" :x2 "18" :y2 "18"}]))
 
 (defn- nav-drawer
-  [{:keys [active-route on-close drawer-footer]}]
-  (let [key-handler (fn [e]
+  [{:keys [on-close]}]
+  (let [on-close-ref (atom on-close)
+        key-handler (fn [e]
                       (when (= "Escape" (.-key e))
-                        (on-close)))]
+                        (when-let [close-fn @on-close-ref]
+                          (close-fn))))]
     (r/create-class
      {:display-name "MobileNavDrawer"
       :component-did-mount
@@ -86,6 +88,7 @@
           (.removeEventListener js/window "keydown" key-handler)))
       :reagent-render
       (fn [{:keys [active-route on-close drawer-footer]}]
+        (reset! on-close-ref on-close)
         (let [current (fx-router/normalize-route active-route)]
           [:div {:class "fixed inset-0 z-50 flex lg:hidden"
                  :role "presentation"}

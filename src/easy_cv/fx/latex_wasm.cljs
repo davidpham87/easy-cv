@@ -26,27 +26,40 @@
     (sequential? preload-pkgs) (vec preload-pkgs)
     :else [preload-pkgs]))
 
+(defn- evict-runner!
+  "Remove cache-key from runner-atom and terminate the wedged BusyTexRunner."
+  [cache-key ^js runner]
+  (swap! runner-atom dissoc cache-key)
+  (when runner
+    (try (.terminate runner) (catch :default _ nil))))
+
 (defn- with-timeout
-  "Race promise p against a timeout in ms, clearing the timer on settlement."
-  [p timeout-ms label]
-  (if (and (pos? (or timeout-ms 0)) (exists? js/setTimeout))
-    (let [timer-id (atom nil)
-          timeout-p (js/Promise.
-                     (fn [_ reject]
-                       (reset! timer-id
-                               (js/setTimeout
-                                #(reject (js/Error.
-                                          (str label " timed out after "
-                                               timeout-ms "ms")))
-                                timeout-ms))))
-          clear! (fn []
-                   (when-let [id @timer-id]
-                     (js/clearTimeout id)
-                     (reset! timer-id nil)))]
-      (-> (js/Promise.race #js [p timeout-p])
-          (.then (fn [v] (clear!) v)
-                 (fn [err] (clear!) (throw err)))))
-    p))
+  "Race promise p against a timeout in ms, clearing the timer on settlement.
+   When on-timeout is provided, invokes it before rejecting."
+  ([p timeout-ms label]
+   (with-timeout p timeout-ms label nil))
+  ([p timeout-ms label on-timeout]
+   (if (and (pos? (or timeout-ms 0)) (exists? js/setTimeout))
+     (let [timer-id (atom nil)
+           timeout-p (js/Promise.
+                      (fn [_ reject]
+                        (reset! timer-id
+                                (js/setTimeout
+                                 (fn []
+                                   (when on-timeout
+                                     (try (on-timeout) (catch :default _ nil)))
+                                   (reject (js/Error.
+                                            (str label " timed out after "
+                                                 timeout-ms "ms"))))
+                                 timeout-ms))))
+           clear! (fn []
+                    (when-let [id @timer-id]
+                      (js/clearTimeout id)
+                      (reset! timer-id nil)))]
+       (-> (js/Promise.race #js [p timeout-p])
+           (.then (fn [v] (clear!) v)
+                  (fn [err] (clear!) (throw err)))))
+     p)))
 
 (defn- make-runner
   "Instantiate BusyTexRunner configured to load assets under core/busytex."
@@ -70,11 +83,11 @@
        (let [^js runner (make-runner bp pkgs)
              p (-> (with-timeout (.initialize runner true)
                                  timeout-ms
-                                 "BusyTeX initialization")
+                                 "BusyTeX initialization"
+                                 #(evict-runner! cache-key runner))
                    (.then (fn [_] runner))
                    (.catch (fn [^js err]
-                             (swap! runner-atom dissoc cache-key)
-                             (try (.terminate runner) (catch :default _ nil))
+                             (evict-runner! cache-key runner)
                              (throw err))))]
          (swap! runner-atom assoc cache-key p)
          p)))))
@@ -127,17 +140,21 @@
   (let [payload (lw/build-compile-payload req)
         {:keys [driver input main-tex-path bibtex additional-files]} payload
         timeout-ms (or (:timeout-ms req) default-timeout-ms)
+        bp (or (:base-path req) (default-base-path))
+        pkgs (normalize-preload-pkgs (:preload-pkgs req))
+        cache-key [bp pkgs]
         opts #js {"input" input
                   "mainTexPath" main-tex-path
                   "bibtex" bibtex
                   "rerun" bibtex
                   "additionalFiles" (clj->additional-files additional-files)}]
-    (-> (ensure-runner! (:base-path req) (:preload-pkgs req) timeout-ms)
+    (-> (ensure-runner! bp pkgs timeout-ms)
         (.then (fn [^js runner]
                  (let [^js eng (make-engine runner driver)]
                    (with-timeout (.compile eng opts)
                                  timeout-ms
-                                 "BusyTeX compilation"))))
+                                 "BusyTeX compilation"
+                                 #(evict-runner! cache-key runner)))))
         (.then normalize-js-result))))
 
 (defn- dispatch-compile-fx!

@@ -83,9 +83,9 @@
 
 (defn- prompt-satisfies-contract?
   [fmt role notes]
-  (let [opts {:prompt/target-format fmt
-              :prompt/role-focus role
-              :prompt/extra-notes notes}
+  (let [opts (cond-> {:prompt/target-format fmt}
+               (some? role) (assoc :prompt/role-focus role)
+               (some? notes) (assoc :prompt/extra-notes notes))
         prompt (guide/build-llm-cv-prompt opts)]
     (and (m/validate guide/PromptOptions opts)
          (string? prompt)
