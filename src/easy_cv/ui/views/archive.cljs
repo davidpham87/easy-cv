@@ -407,7 +407,7 @@
   [common/card {:class (str "!shadow-none " t/bg-card)
                 :data-testid "tier-loader-card"}
    [common/section-header "Seeded Fake Archives"]
-   [:div {:class "flex flex-wrap sm:flex-nowrap gap-2 items-center"}
+   [:div {:class "cv-toolbar sm:flex-nowrap"}
     [common/select
      (with-val {:class "flex-grow min-w-0 text-sm" :data-testid "tier-select"
                 :on-change #(on-tier-change (keyword (.. % -target -value)))}
@@ -419,7 +419,7 @@
 (defn- sidebar-controls
   "Render Live Inspector and archive management sidebar cards."
   []
-  [:div {:class "p-4 lg:p-6 space-y-4 min-w-0"}
+  [:div {:class "cv-page space-y-4"}
    [inspector-sidebar-card]
    [tier-loader-card
     {:tier @(rf/subscribe [::selected-tier]) :tiers gen/all-tiers
@@ -482,7 +482,7 @@
         sort-k @(rf/subscribe [::sort-by])
         sort-d @(rf/subscribe [::sort-dir])
         sel-id @(rf/subscribe [::selected-id])]
-    [:div {:class "p-4 lg:p-6 min-w-0"}
+    [:div {:class "cv-page"}
      [common/page-header "Fact Archive"
       [:span {:class (str "text-sm " t/text-muted)}
        (str (count shown) " shown of " (count all-facts) " facts")]]

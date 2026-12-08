@@ -6,17 +6,12 @@
             [clojure.string :as str]
             [easy-cv.core.latex-wasm :as lw]
             [easy-cv.core.react-pdf :as rp]
+            [easy-cv.core.style-tokens :as tokens]
             [re-frame.core :as rf]))
 
 (defn- chip-radius
   [chip-style]
-  (case chip-style
-    :pill 10
-    :tonal 6
-    :outlined 4
-    :squared 0
-    :zenburn 3
-    10))
+  (get-in tokens/chip-radii [chip-style :pdf] 10))
 
 (defn- header-style-map
   [{:pdf/keys [header-bg chip-border]}]

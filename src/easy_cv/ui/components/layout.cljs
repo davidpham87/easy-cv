@@ -70,8 +70,8 @@
 (defn- tab-btn-cls
   [active? pad-cls text-cls]
   (if active?
-    (cls pad-cls "rounded-full font-semibold m3-interactive"
-         text-cls t/md-secondary-container t/md-on-secondary-container)
+    (cls pad-cls "rounded-full font-semibold m3-interactive cv-tonal-active"
+         text-cls)
     (cls pad-cls "rounded-full font-medium m3-interactive bg-transparent"
          "opacity-80 hover:opacity-100" text-cls t/text-secondary)))
 
@@ -90,8 +90,7 @@
                      "px-3 py-2 border-b" t/bg-toolbar t/md-outline-variant)}
    [:div {:role "tablist" :aria-label "Panel switcher"
           :data-testid "split-view-tabs"
-          :class (cls "grid grid-cols-2 gap-1 p-1 rounded-full border"
-                      t/md-surface-container t/md-outline-variant)}
+          :class "cv-panel grid grid-cols-2 gap-1 p-1 rounded-full"}
     [mobile-tab-btn active-tab :left left-label on-select]
     [mobile-tab-btn active-tab :right right-label on-select]]])
 
@@ -111,8 +110,7 @@
                      t/bg-toolbar t/md-outline-variant)}
    [:div {:role "group" :aria-label "Layout mode"
           :data-testid "split-view-desktop-mode"
-          :class (cls "inline-flex items-center gap-1 p-0.5 rounded-full"
-                      "border" t/md-surface-container t/md-outline-variant)}
+          :class "cv-panel inline-flex items-center gap-1 p-0.5 rounded-full"}
     [desktop-mode-btn active-mode :split "Split" on-select]
     [desktop-mode-btn active-mode :left left-label on-select]
     [desktop-mode-btn active-mode :right right-label on-select]]])

@@ -28,94 +28,113 @@
   (let [target (or ev-vec [fallback-kw])]
     (rf/dispatch (conj target payload))))
 
+(defn- progress-payload
+  [msg]
+  (select-keys msg [:status :file :progress :loaded :total]))
+
+(def ^:private message-routes
+  {"llm-progress"
+   {:slot :llm
+    :cb-key :on-progress
+    :fallback :ai/llm-progress
+    :payload progress-payload}
+
+   "llm-ready"
+   {:slot :llm
+    :cb-key :on-ready
+    :fallback :ai/llm-ready
+    :payload (fn [msg] {:model-id (:modelId msg) :device (:device msg)})}
+
+   "llm-error"
+   {:slot :llm
+    :cb-key :on-error
+    :fallback :ai/llm-error
+    :payload (fn [msg] {:model-id (:modelId msg) :error (:error msg)})}
+
+   "token"
+   {:slot :req
+    :cb-key :on-token
+    :fallback :ai/token
+    :payload (fn [msg] {:req-id (:reqId msg) :text (:text msg)})}
+
+   "generation-done"
+   {:slot :req
+    :cb-key :on-done
+    :fallback :ai/generation-done
+    :terminal? true
+    :payload (fn [msg]
+               {:req-id (:reqId msg)
+                :text (:text msg)
+                :aborted? (boolean (:aborted msg))})}
+
+   "generation-error"
+   {:slot :req
+    :cb-key :on-error
+    :fallback :ai/generation-error
+    :terminal? true
+    :payload (fn [msg] {:req-id (:reqId msg) :error (:error msg)})}
+
+   "aborted"
+   {:slot :req
+    :cb-key :on-abort
+    :fallback :ai/aborted
+    :terminal? true
+    :payload (fn [msg] {:req-id (:reqId msg)})}
+
+   "decision-progress"
+   {:slot :decision
+    :cb-key :on-progress
+    :fallback :ai/decision-progress
+    :payload progress-payload}
+
+   "decision-ready"
+   {:slot :decision
+    :cb-key :on-ready
+    :fallback :ai/decision-ready
+    :payload (fn [msg] {:engine (:engine msg) :model-id (:modelId msg)})}
+
+   "decision-results"
+   {:slot :req
+    :cb-key :on-results
+    :fallback :ai/decision-results
+    :terminal? true
+    :payload (fn [msg]
+               {:req-id (:reqId msg)
+                :engine (:engine msg)
+                :scores (:scores msg)})}
+
+   "decision-error"
+   {:slot :req-or-decision
+    :cb-key :on-error
+    :fallback :ai/decision-error
+    :terminal? true
+    :payload (fn [msg] {:req-id (:reqId msg) :error (:error msg)})}
+
+   "worker-error"
+   {:slot :none
+    :fallback :ai/worker-error
+    :payload (fn [msg] {:error (:error msg)})}})
+
+(defn- resolve-callback
+  [callbacks req-id {:keys [slot cb-key]}]
+  (case slot
+    :llm (get-in callbacks [:llm cb-key])
+    :decision (get-in callbacks [:decision cb-key])
+    :req (get-in callbacks [:requests req-id cb-key])
+    :req-or-decision (or (get-in callbacks [:requests req-id cb-key])
+                         (get-in callbacks [:decision cb-key]))
+    nil))
+
 (defn- handle-worker-message!
   [^js event]
-  (let [raw (.-data event)
-        msg (when raw (js->clj raw :keywordize-keys true))
-        msg-type (:type msg)
-        req-id (:reqId msg)
-        {:keys [llm decision requests]} @callbacks-atom
-        req-cb (get requests req-id)]
-    (case msg-type
-      "llm-progress"
-      (dispatch-ev! (:on-progress llm) :ai/llm-progress
-                    {:status (:status msg)
-                     :file (:file msg)
-                     :progress (:progress msg)
-                     :loaded (:loaded msg)
-                     :total (:total msg)})
-
-      "llm-ready"
-      (dispatch-ev! (:on-ready llm) :ai/llm-ready
-                    {:model-id (:modelId msg)
-                     :device (:device msg)})
-
-      "llm-error"
-      (dispatch-ev! (:on-error llm) :ai/llm-error
-                    {:model-id (:modelId msg)
-                     :error (:error msg)})
-
-      "token"
-      (dispatch-ev! (:on-token req-cb) :ai/token
-                    {:req-id req-id
-                     :text (:text msg)})
-
-      "generation-done"
-      (do
-        (swap! callbacks-atom update :requests dissoc req-id)
-        (dispatch-ev! (:on-done req-cb) :ai/generation-done
-                      {:req-id req-id
-                       :text (:text msg)
-                       :aborted? (boolean (:aborted msg))}))
-
-      "generation-error"
-      (do
-        (swap! callbacks-atom update :requests dissoc req-id)
-        (dispatch-ev! (:on-error req-cb) :ai/generation-error
-                      {:req-id req-id
-                       :error (:error msg)}))
-
-      "aborted"
-      (do
-        (when req-id
-          (swap! callbacks-atom update :requests dissoc req-id))
-        (dispatch-ev! (:on-abort req-cb) :ai/aborted
-                      {:req-id req-id}))
-
-      "decision-progress"
-      (dispatch-ev! (:on-progress decision) :ai/decision-progress
-                    {:status (:status msg)
-                     :file (:file msg)
-                     :progress (:progress msg)
-                     :loaded (:loaded msg)
-                     :total (:total msg)})
-
-      "decision-ready"
-      (dispatch-ev! (:on-ready decision) :ai/decision-ready
-                    {:engine (:engine msg)
-                     :model-id (:modelId msg)})
-
-      "decision-results"
-      (do
-        (swap! callbacks-atom update :requests dissoc req-id)
-        (dispatch-ev! (:on-results req-cb) :ai/decision-results
-                      {:req-id req-id
-                       :engine (:engine msg)
-                       :scores (:scores msg)}))
-
-      "decision-error"
-      (do
-        (when req-id
-          (swap! callbacks-atom update :requests dissoc req-id))
-        (dispatch-ev! (or (:on-error req-cb) (:on-error decision))
-                      :ai/decision-error
-                      {:req-id req-id
-                       :error (:error msg)}))
-
-      "worker-error"
-      (rf/dispatch [:ai/worker-error {:error (:error msg)}])
-
-      nil)))
+  (when-let [raw (.-data event)]
+    (let [msg (js->clj raw :keywordize-keys true)]
+      (when-let [route (get message-routes (:type msg))]
+        (let [req-id (:reqId msg)
+              cb (resolve-callback @callbacks-atom req-id route)]
+          (when (and (:terminal? route) req-id)
+            (swap! callbacks-atom update :requests dissoc req-id))
+          (dispatch-ev! cb (:fallback route) ((:payload route) msg)))))))
 
 (defn- handle-worker-error!
   [^js err]

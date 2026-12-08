@@ -1,7 +1,8 @@
 (ns easy-cv.core.react-pdf
   "Pure .cljc document model mapping CanonicalCV into @react-pdf/renderer data."
   (:require [clojure.string :as str]
-            [easy-cv.core.schema :as schema]))
+            [easy-cv.core.schema :as schema]
+            [easy-cv.core.style-tokens :as tokens]))
 
 (def PdfItemLine
   "Malli schema for one formatted resume entry row."
@@ -65,21 +66,6 @@
   (or (get section-headings sec-id)
       (-> (name sec-id) (str/replace "-" " ") str/capitalize)))
 
-(defn- theme->accent-hex
-  "Map design preset keyword to a hex accent color string."
-  [design]
-  (case design
-    :academic "#1e3a8a"
-    :modern "#3730a3"
-    :material-tonal "#3730a3"
-    :zenburn-cv "#8c5353"
-    :nordic-slate "#5e81ac"
-    :swiss-editorial "#b91c1c"
-    :nordic "#2e3440"
-    :solarized "#b58900"
-    :minimal "#111827"
-    "#1e3a8a"))
-
 (defn- font->pdf-family
   "Map Easy CV font preset keyword to built-in standard PDF font family."
   [font]
@@ -99,14 +85,18 @@
 
 (defn title-layout-spec
   "Compute adaptive font sizes and date stacking based on title length."
-  [{:keys [title subtitle meta layout]}]
-  (let [narrow? (contains? #{:two-col :sidebar :compact-grid} layout)
+  [item]
+  (let [title (or (:pdf/title item) (:title item))
+        subtitle (or (:pdf/subtitle item) (:subtitle item))
+        meta-str (or (:pdf/meta item) (:meta item))
+        layout (or (:pdf/layout item) (:layout item))
+        narrow? (contains? #{:two-col :sidebar :compact-grid} layout)
         inline-max (if narrow? 28 46)
         dense-max (if narrow? 42 64)
         tlen (count (str (or title "")))
         slen (count (str (or subtitle "")))
         has-sub? (not (str/blank? subtitle))
-        has-meta? (not (str/blank? meta))]
+        has-meta? (not (str/blank? meta-str))]
     {:font-size (cond (> tlen dense-max) 8.5
                       (> tlen inline-max) 9.1
                       :else 9.8)
@@ -202,99 +192,26 @@
        (remove str/blank?)
        (str/join "  |  ")))
 
-(def ^:private design->colors
-  {:academic
-   {:sheet-bg "#ffffff" :text "#1c1917" :muted "#57534e" :item-title "#1c1917"
-    :header-fg "#0c0a09" :accent "#292524"
-    :chip-bg "#f5f5f4" :chip-fg "#292524" :chip-border "#d6d3d1"}
-   :minimal
-   {:sheet-bg "#ffffff" :text "#171717" :muted "#737373" :item-title "#171717"
-    :header-fg "#0a0a0a" :accent "#525252"
-    :chip-bg "#f5f5f5" :chip-fg "#404040" :chip-border "#e5e5e5"}
-   :modern
-   {:sheet-bg "#ffffff" :text "#0f172a" :muted "#64748b" :item-title "#0f172a"
-    :header-fg "#020617" :accent "#3730a3" :top-border "#4f46e5"
-    :chip-bg "#eef2ff" :chip-fg "#3730a3" :chip-border "#c7d2fe"}
-   :classic
-   {:sheet-bg "#ffffff" :text "#111827" :muted "#4b5563" :item-title "#111827"
-    :header-fg "#030712" :accent "#111827"
-    :chip-bg "#f3f4f6" :chip-fg "#1f2937" :chip-border "#d1d5db"}
-   :material-tonal
-   {:sheet-bg "#f8fafc" :text "#0f172a" :muted "#475569" :item-title "#0f172a"
-    :header-bg "#eef2ff" :header-fg "#1e1b4b" :accent "#3730a3"
-    :chip-bg "#e0e7ff" :chip-fg "#312e81" :chip-border "#c7d2fe"}
-   :zenburn-cv
-   {:sheet-bg "#3f3f3f" :text "#dcdccc" :muted "#9fc59f" :item-title "#efdcbc"
-    :header-fg "#f0dfaf" :accent "#dfaf8f"
-    :chip-bg "#4f4f4f" :chip-fg "#cc9393" :chip-border "#6f6f6f"}
-   :nordic-slate
-   {:sheet-bg "#f8fafc" :text "#0f172a" :muted "#475569" :item-title "#0f172a"
-    :header-fg "#0f172a" :accent "#0c4a6e"
-    :chip-bg "#e0f2fe" :chip-fg "#0c4a6e" :chip-border "#bae6fd"}
-   :swiss-editorial
-   {:sheet-bg "#ffffff" :text "#0a0a0a" :muted "#525252" :item-title "#0a0a0a"
-    :header-fg "#0a0a0a" :accent "#b91c1c" :top-border "#dc2626"
-    :chip-bg "#0a0a0a" :chip-fg "#ffffff" :chip-border "#0a0a0a"}})
-
-(def ^:private color-palettes
-  {:indigo-material
-   {:header-bg "#eef2ff" :header-fg "#1e1b4b" :accent "#3730a3"
-    :chip-bg "#e0e7ff" :chip-fg "#312e81" :chip-border "#a5b4fc"
-    :sheet-bg "#ffffff"}
-   :zenburn
-   {:header-bg "#3f3f3f" :header-fg "#f0dfaf" :accent "#8c5353"
-    :chip-bg "#4f4f4f" :chip-fg "#efdcbc" :chip-border "#6f6f6f"
-    :sheet-bg "#faf8f2"}
-   :emerald-sage
-   {:header-bg "#ecfdf5" :header-fg "#064e3b" :accent "#047857"
-    :chip-bg "#d1fae5" :chip-fg "#065f46" :chip-border "#6ee7b7"
-    :sheet-bg "#ffffff"}
-   :nord-frost
-   {:header-bg "#2e3440" :header-fg "#eceff4" :accent "#5e81ac"
-    :chip-bg "#e5e9f0" :chip-fg "#2e3440" :chip-border "#88c0d0"
-    :sheet-bg "#f8fafc"}
-   :terracotta
-   {:header-bg "#fff7ed" :header-fg "#7c2d12" :accent "#c2410c"
-    :chip-bg "#ffedd5" :chip-fg "#9a3412" :chip-border "#fdba74"
-    :sheet-bg "#fffbf7"}
-   :monochrome
-   {:header-bg "#18181b" :header-fg "#fafafa" :accent "#27272a"
-    :chip-bg "#f4f4f5" :chip-fg "#18181b" :chip-border "#d4d4d8"
-    :sheet-bg "#ffffff"}})
-
-(def ^:private design-aliases
-  {:modern-minimal :modern
-   :swiss-grid :modern
-   :academic-classic :academic
-   :executive-serif :classic
-   :compact-ats :minimal
-   :nordic :nordic-slate
-   :solarized :academic})
-
 (defn- resolve-pdf-colors
   [canonical style-cfg design]
-  (let [palette (or (:palette style-cfg) (get-in canonical [:cv/style :palette]))
-        raw-colors (or (:colors style-cfg) (get-in canonical [:cv/style :colors]))
-        base (cond
-               (and palette (get color-palettes palette))
-               (get color-palettes palette)
-               design
-               (get design->colors (get design-aliases design design) {})
-               :else {})
-        custom (into {} (filter #(string? (val %))) raw-colors)
-        colors (merge base custom)
-        accent (or (:accent colors) (theme->accent-hex design))]
+  (let [colors (tokens/resolve-cv-colors
+                {:palette (or (:palette style-cfg)
+                              (get-in canonical [:cv/style :palette]))
+                 :design design
+                 :colors (or (:colors style-cfg)
+                             (get-in canonical [:cv/style :colors]))})
+        accent (:accent colors)]
     {:pdf/accent-hex accent
      :pdf/section-hex accent
      :pdf/header-bg (:header-bg colors)
      :pdf/header-fg (or (:header-fg colors) accent)
-     :pdf/chip-bg (or (:chip-bg colors) "#f1f5f9")
-     :pdf/chip-fg (or (:chip-fg colors) "#1e293b")
-     :pdf/chip-border (or (:chip-border colors) "#cbd5e1")
-     :pdf/sheet-bg (or (:sheet-bg colors) "#ffffff")
-     :pdf/text-hex (or (:text colors) "#0f172a")
-     :pdf/muted-hex (or (:muted colors) "#475569")
-     :pdf/item-title-hex (or (:item-title colors) "#0f172a")
+     :pdf/chip-bg (:chip-bg colors)
+     :pdf/chip-fg (:chip-fg colors)
+     :pdf/chip-border (:chip-border colors)
+     :pdf/sheet-bg (:sheet-bg colors)
+     :pdf/text-hex (:text colors)
+     :pdf/muted-hex (:muted colors)
+     :pdf/item-title-hex (:item-title colors)
      :pdf/top-border-hex (:top-border colors)}))
 
 (defn- resolve-pdf-layout

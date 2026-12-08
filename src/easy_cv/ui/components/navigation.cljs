@@ -155,8 +155,8 @@
                              "rounded-full text-sm font-medium"
                              "transition-colors m3-interactive"
                              (if active?
-                               (cls t/md-secondary-container
-                                    t/md-on-secondary-container
+                               (cls "cv-tonal-active"
+                                    t/md-secondary-container
                                     "font-semibold")
                                (cls "hover:bg-[var(--md-state-hover)]"
                                     t/text-primary)))
@@ -261,9 +261,7 @@
                              "rounded-full text-xs xl:text-sm whitespace-nowrap"
                              "transition-colors m3-interactive"
                              (if active?
-                               (cls t/md-secondary-container
-                                    t/md-on-secondary-container
-                                    "font-semibold")
+                               (cls "cv-tonal-active" "font-semibold")
                                (cls "font-medium"
                                     "hover:bg-[var(--md-state-hover)]"
                                     t/text-primary)))}

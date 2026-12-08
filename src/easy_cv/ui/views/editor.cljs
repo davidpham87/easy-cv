@@ -244,7 +244,7 @@
 
 (defn- source-load-buttons
   [archive-src cv-src]
-  [:div {:class "flex flex-wrap gap-2"}
+  [:div {:class "cv-toolbar"}
    [common/button
     {:size :sm
      :on-click #(rf/dispatch [::set-text (or archive-src "")])}
@@ -256,9 +256,8 @@
 
 (defn- format-selector-bar
   [active-fmt archive-src cv-src]
-  [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
-                     "pb-3 border-b" t/border-subtle)}
-   [:div {:class "flex flex-wrap gap-1.5"}
+  [:div {:class (cls "cv-header-row pb-3 border-b" t/border-subtle)}
+   [:div {:class "cv-chip-row"}
     (for [{:fmt/keys [key label]} editor-formats]
       ^{:key key}
       [common/button
@@ -271,7 +270,7 @@
 (defn- malli-error-card
   [errors import-msg]
   [common/card {:class "mt-4 rounded-2xl transition-all duration-200"}
-   [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-2"}
+   [:div {:class "cv-header-row mb-2"}
     [:h3 {:class "text-sm font-semibold"} "Validation & Import Status"]
     (when import-msg
       [common/badge {} import-msg])]
@@ -298,7 +297,7 @@
 
 (defn- editor-left-pane
   [fmt text diags errors import-msg archive-src cv-src]
-  [:div {:class "p-4 lg:p-6 min-w-0"}
+  [:div {:class "cv-page"}
    [layout/header {}
     [:h2 {:class "text-xl font-bold"} "Code Editor & I/O"]
     [:p {:class (cls "text-sm mt-1" t/text-muted)}
@@ -309,7 +308,7 @@
 
 (defn- editor-right-pane
   [fmt]
-  [:div {:class "p-4 lg:p-6 min-w-0"}
+  [:div {:class "cv-page"}
    [helpers/helper-workspace-panel fmt]])
 
 (defn view

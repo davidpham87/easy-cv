@@ -49,6 +49,77 @@
     background-color: var(--md-surface-container-high, var(--bg-card));
     box-shadow: none;
   }
+
+  .cv-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .cv-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .cv-header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .cv-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 9999px;
+    border: 1px solid var(--md-outline-variant);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .cv-tonal-active {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+  }
+
+  .cv-panel {
+    border-radius: 0.75rem;
+    border: 1px solid var(--md-outline-variant);
+    background-color: var(--md-surface-container);
+  }
+
+  .cv-page {
+    padding: 1rem;
+    min-width: 0;
+  }
+
+  @media (min-width: 1024px) {
+    .cv-page {
+      padding: 1.5rem;
+    }
+  }
+
+  .cv-field {
+    background-color: var(--bg-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-default);
+    transition:
+      color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .cv-field:focus {
+    border-color: var(--border-focus);
+    outline: none;
+  }
 }
 
 @keyframes m3-fade-up {

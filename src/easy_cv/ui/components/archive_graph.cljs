@@ -26,12 +26,8 @@
   "Compute flat MD3 pill classes for active vs inactive filter/sort chips."
   [active?]
   (if active?
-    (str "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full "
-         "text-xs font-semibold m3-interactive cursor-pointer "
-         t/md-secondary-container " " t/md-on-secondary-container)
-    (str "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full "
-         "text-xs font-medium border m3-interactive cursor-pointer "
-         t/bg-card " " t/text-secondary " " t/md-outline-variant)))
+    "cv-chip cv-tonal-active font-semibold border-transparent m3-interactive"
+    (str "cv-chip m3-interactive " t/bg-card " " t/text-secondary)))
 
 (defn- tag-chip-btn
   "Render a single clickable tag facet chip button."
@@ -50,7 +46,7 @@
   [{:keys [facets active-tag on-select-tag]}]
   (let [norm (str/lower-case (str/trim (str active-tag)))]
     (when (seq facets)
-      [:div {:class "mt-3 flex flex-wrap items-center gap-1.5"
+      [:div {:class "mt-3 cv-chip-row items-center"
              :data-testid "tag-facet-chips"}
        [:span {:class (str "text-xs font-semibold uppercase mr-1 "
                            t/text-muted)}
@@ -67,9 +63,9 @@
   [{:keys [sort-by sort-dir on-sort-by on-toggle-dir]}]
   (let [cur-by (or sort-by :label)
         cur-dir (or sort-dir :asc)]
-    [:div {:class "mb-4 flex flex-wrap items-center justify-between gap-2"
+    [:div {:class "mb-4 cv-header-row"
            :data-testid "archive-sort-controls"}
-     [:div {:class "flex flex-wrap items-center gap-1.5"}
+     [:div {:class "cv-chip-row items-center"}
       [:span {:class (str "text-xs font-semibold uppercase mr-1 " t/text-muted)}
        "Sort:"]
       (for [[k lbl] sort-options]
@@ -87,7 +83,7 @@
   (let [kinds (->> nodes (map (juxt :node/kind :node/color)) distinct
                    (sort-by (comp kind-name first)))]
     (when (seq kinds)
-      [:div {:class "flex flex-wrap items-center gap-2 mb-2"
+      [:div {:class "cv-toolbar mb-2"
              :data-testid "graph-kind-legend"}
        (for [[k color] kinds]
          [:span {:key (kind-name k)
@@ -115,9 +111,8 @@
   [nodes hovered-id]
   (let [node (when hovered-id
                (first (filter #(= hovered-id (:node/id %)) nodes)))]
-    [:div {:class (str "mb-2 px-3 py-1.5 rounded-xl border text-xs flex "
-                       "items-center justify-between min-h-[30px] "
-                       t/bg-page " " t/md-outline-variant)
+    [:div {:class (str "cv-panel cv-header-row mb-2 px-3 py-1.5 text-xs "
+                       "min-h-[30px] " t/bg-page)
            :data-testid "graph-hover-tooltip"}
      (if node
        [hover-node-info node]
@@ -185,7 +180,7 @@
 (defn- graph-toolbar-actions
   "Render layout toggle and reset selection buttons for graph header."
   [nodes edges mode selected-id on-toggle on-reset]
-  [:div {:class "flex flex-wrap items-center gap-1.5"}
+  [:div {:class "cv-chip-row items-center"}
    [common/badge {} (str (count nodes) " nodes · " (count edges) " edges")]
    [layout-btn :clustered mode "Clustered" "layout-clustered-btn" on-toggle]
    [layout-btn :radial mode "Radial" "layout-radial-btn" on-toggle]
@@ -201,8 +196,7 @@
     [:svg {:data-testid "archive-network-graph"
            :viewBox (or (:graph/viewbox graph) ag/graph-viewbox)
            :role "img" :aria-label "Archive Knowledge Network Graph"
-           :class (str "w-full h-72 rounded-xl border "
-                       t/md-outline-variant " " t/bg-page)}
+           :class (str "cv-panel w-full h-72 " t/bg-page)}
      [:g {:class "graph-edges"}
       (for [edge edges] (graph-edge-el edge selected-id))]
      [:g {:class "graph-nodes"}
@@ -210,9 +204,8 @@
 
 (defn- empty-graph-box
   []
-  [:div {:class (str "h-48 flex items-center justify-center rounded-xl "
-                     "border text-sm " t/bg-page " "
-                     t/md-outline-variant " " t/text-muted)}
+  [:div {:class (str "cv-panel h-48 flex items-center justify-center "
+                     "text-sm " t/bg-page " " t/text-muted)}
    "Load a tier or add facts to visualize archive relationships."])
 
 (defn network-graph-panel
@@ -262,7 +255,7 @@
 
 (defn- inspector-action-buttons
   [eid err? on-save on-reset on-remove]
-  [:div {:class "flex flex-wrap items-center gap-1.5"}
+  [:div {:class "cv-chip-row items-center"}
    [common/button {:variant :primary :size :xs :disabled err?
                    :data-testid "inspector-save-btn"
                    :on-click #(when on-save (on-save))}
@@ -282,7 +275,7 @@
   (let [[s-lbl s-cls] (status-text-and-cls status)
         eid (ag/entity-id-str entity)
         err? (boolean (seq diagnostics))]
-    [:div {:class "flex flex-wrap items-center justify-between gap-2 pt-1"}
+    [:div {:class "cv-header-row pt-1"}
      [inspector-action-buttons eid err? on-save on-reset on-remove]
      [:span {:class (str "text-xs font-medium " s-cls)
              :data-testid "inspector-status"}
@@ -306,7 +299,7 @@
            on-draft-change on-save on-reset on-remove]}]
   (if entity
     [:div {:class "space-y-2"}
-     [:div {:class "flex flex-wrap items-center gap-2 text-xs"}
+     [:div {:class "cv-toolbar text-xs"}
       [common/badge {} (kind-name (ag/fact-kind entity))]
       [:span {:class (str "font-semibold truncate " t/text-primary)}
        (ag/fact-label entity)]]
@@ -314,8 +307,8 @@
      [inspector-action-bar
       {:entity entity :diagnostics diagnostics :status status
        :on-save on-save :on-reset on-reset :on-remove on-remove}]]
-    [:div {:class (str "rounded-xl border p-4 text-xs text-center "
-                       t/bg-page " " t/md-outline-variant " " t/text-muted)}
+    [:div {:class (str "cv-panel p-4 text-xs text-center "
+                       t/bg-page " " t/text-muted)}
      "Click a table row or network graph node to inspect and edit."]))
 
 (defn inspector-card
@@ -359,9 +352,7 @@
   "Render a single clickable fact row with per-row Remove button."
   [fact eid selected-id on-select on-remove]
   (let [sel? (and selected-id (= eid selected-id))
-        row-cls (str "cursor-pointer "
-                     (when sel? (str t/md-secondary-container " "
-                                     t/md-on-secondary-container)))]
+        row-cls (str "cursor-pointer " (when sel? "cv-tonal-active"))]
     [common/tr {:key eid :class row-cls :data-testid (str "fact-row-" eid)
                 :on-click #(when on-select (on-select eid))}
      [common/td {} [common/badge {} (name (ag/fact-kind fact))]]
@@ -370,7 +361,7 @@
       (ag/fact-date fact)]
      [common/td {:class (str "text-xs " t/text-muted)} (ag/fact-summary fact)]
      [common/td {}
-      [:div {:class "flex flex-wrap gap-1"}
+      [:div {:class "cv-chip-row gap-1"}
        (for [tag (:item/tags fact)]
          [common/badge {:key (name tag)} (name tag)])]]
      [common/td {} [remove-row-btn eid on-remove]]]))

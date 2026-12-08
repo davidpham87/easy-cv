@@ -328,7 +328,7 @@
   [{:keys [pdf-bytes error pdf-uint8] status :latex/status}]
   [:div {:class "space-y-1"}
    (when (= status :ready)
-     [:div {:class "flex flex-wrap items-center gap-2"}
+     [:div {:class "cv-toolbar"}
       [:span {:data-testid "latex-compile-status"
               :class "text-xs font-medium text-emerald-500"}
        (str "Compiled PDF (" pdf-bytes " bytes)")]
@@ -363,13 +363,13 @@
   [canonical style-cfg outputs latex-state]
   (let [busy? (= :compiling (:latex/status latex-state))]
     [common/card {:class "p-4 space-y-2"}
-     [:div {:class "flex items-center justify-between gap-2"}
+     [:div {:class "cv-header-row"}
       [:h3 {:class "text-sm font-bold"} "PDF Build (React-PDF / BusyTeX)"]
       [common/button {:size :xs :data-testid "open-latex-studio-btn"
                       :on-click #(rf/dispatch
                                   [::set-preview-mode :latex-studio])}
        "LaTeX Config & Editor"]]
-     [:div {:class "flex flex-wrap items-center gap-2"}
+     [:div {:class "cv-toolbar"}
       [common/button
        {:size :xs :variant :primary :disabled busy?
         :data-testid "compile-react-pdf-btn"
@@ -391,7 +391,7 @@
 
 (defn- live-sheet-action-bar
   [canonical style-cfg html-str busy?]
-  [:div {:class "flex flex-wrap items-center gap-2 mb-3 print:hidden"
+  [:div {:class "cv-toolbar mb-3 print:hidden"
          :data-testid "live-sheet-actions"}
    [common/button {:size :xs :variant :primary
                    :data-testid "live-sheet-print-btn"
@@ -436,16 +436,16 @@
 
 (defn- preview-toolbar
   [mode tab]
-  [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
-                     "pb-3 mb-4 border-b print:hidden" t/border-subtle)}
-   [:div {:class "flex flex-wrap gap-2"}
+  [:div {:class (cls "cv-header-row pb-3 mb-4 border-b print:hidden"
+                     t/border-subtle)}
+   [:div {:class "cv-toolbar"}
     (for [[m lbl] preview-modes]
       ^{:key m}
       [common/button {:size :sm :variant (when (= mode m) :primary)
                       :data-testid (str "preview-mode-" (name m))
                       :on-click #(rf/dispatch [::set-preview-mode m])} lbl])]
    (when (= mode :source)
-     [:div {:class "flex flex-wrap gap-2"}
+     [:div {:class "cv-toolbar"}
       (for [{:fmt/keys [key label]} source-tabs]
         ^{:key key}
         [common/button {:size :xs :variant (when (= tab key) :primary)
@@ -459,7 +459,7 @@
    [:p {:class (str "text-sm mb-3 " t/text-muted)}
     (str "No CVConfig found in DataScript archive. Create a default config "
          "or add a new person & CV in Multi-CV Solver.")]
-   [:div {:class "flex flex-wrap gap-2"}
+   [:div {:class "cv-toolbar"}
     [common/button
      {:variant :primary :size :sm
       :data-testid "preview-create-default-config-btn"
@@ -493,8 +493,8 @@
 
 (defn- preview-pane
   [canonical style-cfg outputs mode tab latex-state]
-  [:div {:class (cls "p-4 lg:p-6 print:p-0 overflow-auto"
-                     "print:overflow-visible h-full min-w-0")}
+  [:div {:class (cls "cv-page print:p-0 overflow-auto"
+                     "print:overflow-visible h-full")}
    [preview-toolbar mode tab]
    (if canonical
      [render-mode-pane canonical style-cfg outputs mode tab latex-state]
@@ -502,7 +502,7 @@
 
 (defn- preview-sidebar
   [canonical style-cfg outputs export-msg latex-state auto]
-  [:div {:class "p-4 lg:p-6 space-y-4 print:hidden min-w-0"}
+  [:div {:class "cv-page space-y-4 print:hidden"}
    [preview-latex/autocompile-observer
     {:tex (get-in outputs [:latex :tex]) :bib (get-in outputs [:latex :bib])
      :last-seen-tex (:last-seen-tex auto)
