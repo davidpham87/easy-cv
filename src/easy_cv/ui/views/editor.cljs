@@ -23,10 +23,6 @@
    {:fmt/key :csl-json :fmt/label "CSL-JSON"}
    {:fmt/key :latex :fmt/label "LaTeX"}])
 
-(defn- cls
-  [& parts]
-  (str/join " " (remove str/blank? parts)))
-
 (defn- flatten-errors
   "Turns Malli humanized errors or strings into diagnostic entries."
   [errs]
@@ -255,8 +251,8 @@
 
 (defn- format-selector-bar
   [active-fmt archive-src cv-src]
-  [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
-                     "pb-3 border-b" t/border-subtle)}
+  [:div {:class (t/cls "flex flex-wrap items-center justify-between gap-2"
+                       "pb-3 border-b" t/border-subtle)}
    [:div {:class "flex flex-wrap gap-1.5"}
     (for [{:fmt/keys [key label]} editor-formats]
       ^{:key key}
@@ -276,7 +272,7 @@
       [common/badge {} import-msg])]
    (if errors
      [common/pre-block {:content (pr-str errors)}]
-     [:p {:class (cls "text-xs" t/text-muted)}
+     [:p {:class (t/cls "text-xs" t/text-muted)}
       "No Malli validation errors."])])
 
 (defn- editor-body
@@ -284,6 +280,7 @@
   [:div {:class "mt-4"}
    [editor-comp/editor-panel
     {:editor/format fmt
+     :editor/formats editor-formats
      :editor/text text
      :editor/diagnostics diags
      :editor/read-only? (= fmt :latex)
@@ -297,7 +294,7 @@
   [:div {:class "p-4 lg:p-6 min-w-0"}
    [layout/header {}
     [:h2 {:class "text-xl font-bold"} "Code Editor & I/O"]
-    [:p {:class (cls "text-sm mt-1" t/text-muted)}
+    [:p {:class (t/cls "text-sm mt-1" t/text-muted)}
      "Edit EDN, YAML, JSON-LD, BibTeX, or CSL-JSON with live checks."]]
    [format-selector-bar fmt archive-src cv-src]
    [editor-body fmt text diags]

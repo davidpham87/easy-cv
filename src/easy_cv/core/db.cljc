@@ -61,20 +61,10 @@
        label (assoc :snapshot/label label)
        created-at (assoc :snapshot/created-at created-at)))))
 
-(defn migrate-snapshot
-  "Apply additive migrations when loading a snapshot from older versions."
-  [snap-db from-version to-version]
-  (if (< (or from-version 1) to-version)
-    snap-db
-    snap-db))
-
 (defn restore-snapshot
   "Restore an immutable DataScript db value from a captured snapshot."
   [snapshot]
-  (let [from-v (:snapshot/schema-version snapshot)
-        payload (or (:snapshot/db snapshot) snapshot)
-        migrated (migrate-snapshot payload from-v schema/schema-version)]
-    (d/from-serializable migrated)))
+  (d/from-serializable (or (:snapshot/db snapshot) snapshot)))
 
 (defn all-facts
   "Query all entities with :item/uuid from db as clean maps."

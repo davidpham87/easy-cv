@@ -32,10 +32,6 @@
    {:fmt/key :json-ld :fmt/label "JSON-LD"}
    {:fmt/key :site :fmt/label "Static Site"}])
 
-(defn- cls
-  [& parts]
-  (str/join " " (remove str/blank? parts)))
-
 (defn- font-preset->cv-font
   [font-key]
   (let [fam (get-in styles/font-presets [font-key :font-family] "Inter")]
@@ -338,7 +334,7 @@
      {:size :xs :on-click #(rf/dispatch [::export-sql-json])}
      "SQL JSON"]]
    (when export-msg
-     [:p {:class (cls "text-xs" t/text-muted)} export-msg])])
+     [:p {:class (t/cls "text-xs" t/text-muted)} export-msg])])
 
 (defn- live-sheet-preview
   [canonical style-cfg]
@@ -371,7 +367,7 @@
 
 (defn- preview-toolbar
   [mode tab]
-  [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
+  [:div {:class (t/cls "flex flex-wrap items-center justify-between gap-2"
                      "pb-3 mb-4 border-b print:hidden" t/border-subtle)}
    [:div {:class "flex flex-wrap gap-2"}
     (for [[m lbl] [[:sheet "Live Sheet"]

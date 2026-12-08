@@ -1,7 +1,6 @@
 (ns easy-cv.ui.views.preview-style
   "Style and personalized color customizer subcomponents for preview view."
-  (:require [clojure.string :as str]
-            [easy-cv.ui.components.common :as common]
+  (:require [easy-cv.ui.components.common :as common]
             [easy-cv.ui.styles :as styles]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]))
@@ -18,14 +17,10 @@
    {:color/key :chip-fg :color/label "Chip / Badge Text"
     :color/testid "cv-color-chip-fg"}])
 
-(defn- cls
-  [& parts]
-  (str/join " " (remove str/blank? parts)))
-
 (defn- style-select
   [label opt-key current-val options]
   [:div {:class "flex flex-col gap-1"}
-   [:label {:class (cls "text-xs font-semibold uppercase" t/text-muted)} label]
+   [:label {:class (t/cls "text-xs font-semibold uppercase" t/text-muted)} label]
    [common/select
     (assoc {:on-change #(rf/dispatch [:easy-cv.ui.views.preview/set-style-opt
                                       opt-key
@@ -40,10 +35,10 @@
   [:button
    (assoc {:data-testid (str "cv-palette-" (name pk))
            :on-click #(rf/dispatch [:easy-cv.ui.views.preview/apply-palette pk])
-           :class (cls "inline-flex items-center gap-1.5 px-2 py-1 rounded-lg"
+           :class (t/cls "inline-flex items-center gap-1.5 px-2 py-1 rounded-lg"
                        "text-xs border transition-all cursor-pointer"
                        (if active?
-                         (cls "border-indigo-500 ring-1"
+                         (t/cls "border-indigo-500 ring-1"
                               "ring-indigo-500 font-semibold")
                          t/border-subtle))}
           (keyword "type") "button")
@@ -58,7 +53,7 @@
 (defn- color-swatch-bar
   [active-palette]
   [:div {:class "space-y-1.5"}
-   [:span {:class (cls "text-xs font-semibold uppercase block" t/text-muted)}
+   [:span {:class (t/cls "text-xs font-semibold uppercase block" t/text-muted)}
     "Color Palettes"]
    [:div {:class "flex flex-wrap gap-1.5"}
     (for [[pk pal] styles/color-palettes]
@@ -71,7 +66,7 @@
                                [:easy-cv.ui.views.preview/set-color-opt
                                 key
                                 (.. % -target -value)])
-                  :class (cls "w-7 h-6 rounded border cursor-pointer"
+                  :class (t/cls "w-7 h-6 rounded border cursor-pointer"
                               "bg-transparent")}
                  (keyword "type") "color"
                  (keyword "value") hex)])
@@ -80,9 +75,9 @@
   [resolved-colors {:color/keys [key label testid]}]
   (let [hex (get resolved-colors key "#1e293b")]
     [:div {:class "flex items-center justify-between gap-2"}
-     [:label {:class (cls "text-xs" t/text-secondary)} label]
+     [:label {:class (t/cls "text-xs" t/text-secondary)} label]
      [:div {:class "flex items-center gap-1.5"}
-      [:span {:class (cls "text-[11px] font-mono px-1.5 py-0.5 rounded border"
+      [:span {:class (t/cls "text-[11px] font-mono px-1.5 py-0.5 rounded border"
                           t/border-subtle t/text-muted)}
        hex]
       [color-input testid key hex]]]))
@@ -94,7 +89,7 @@
     [:div {:class "space-y-2 pt-2 border-t border-slate-200/30"}
      [color-swatch-bar (:palette style-cfg)]
      [:div {:class "flex items-center justify-between pt-1"}
-      [:span {:class (cls "text-xs font-semibold uppercase" t/text-muted)}
+      [:span {:class (t/cls "text-xs font-semibold uppercase" t/text-muted)}
        "Custom Colors"]
       (when custom?
         [common/button

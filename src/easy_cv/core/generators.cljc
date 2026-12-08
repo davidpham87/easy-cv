@@ -114,16 +114,29 @@
      :org/type org-type
      :org/location loc}))
 
+(defn- pad-two
+  "Zero-pad integers < 10 to two digits."
+  [n]
+  (if (< n 10) (str "0" n) (str n)))
+
+(def ^:private date-iso-gen
+  "Generator for ISO partial dates YYYY-MM or YYYY-MM-DD."
+  (gen/let [y (gen/choose 1985 2026)
+            m (gen/choose 1 12)
+            d (gen/one-of [(gen/return nil) (gen/choose 1 28)])]
+    (if d
+      (str y "-" (pad-two m) "-" (pad-two d))
+      (str y "-" (pad-two m)))))
+
 (defn- gen-work-item
   "Generator for one work HistoryItem linked to an org."
   [tier org-ids]
-  (let [titles (get-in tier-profiles [tier :tier/titles])
-        date-gen (mg/generator schema/DateISO)]
+  (let [titles (get-in tier-profiles [tier :tier/titles])]
     (gen/let [uid (mg/generator :uuid)
               org-id (gen/elements org-ids)
               title (gen/elements titles)
-              start-d date-gen
-              end-d (gen/one-of [(gen/return nil) date-gen])
+              start-d date-iso-gen
+              end-d (gen/one-of [(gen/return nil) date-iso-gen])
               tags (gen-tags)]
       (cond-> {:item/uuid uid :item/type :history :item/tags tags
                :history/type :work :history/organization org-id
@@ -139,8 +152,8 @@
             org-id (gen/elements org-ids)
             deg (gen/elements ["B.Sc. Computer Science"
                                "M.Sc. Distributed Systems"])
-            start-d (mg/generator schema/DateISO)
-            end-d (mg/generator schema/DateISO)
+            start-d date-iso-gen
+            end-d date-iso-gen
             tags (gen-tags)]
     (cond-> {:item/uuid uid
              :item/type :history
@@ -175,7 +188,7 @@
     (gen/let [uid (mg/generator :uuid)
               pname (gen/elements ["Query Engine" "CV Compiler" "Sync Bus"
                                    "Ledger CLI" "Schema Checker" "Task Graph"])
-              start-d (mg/generator schema/DateISO)
+              start-d date-iso-gen
               tags (gen-tags)
               refs (gen/vector (gen/elements skill-ids) 1 max-refs)]
       {:item/uuid uid
@@ -191,7 +204,7 @@
   [idx]
   (gen/let [uid (mg/generator :uuid)
             dtype (gen/elements [:publication :talk :diploma :reference])
-            pub-d (mg/generator schema/DateISO)
+            pub-d date-iso-gen
             tags (gen-tags)]
     {:item/uuid uid
      :item/type :document

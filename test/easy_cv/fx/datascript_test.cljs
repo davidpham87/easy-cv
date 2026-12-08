@@ -65,15 +65,18 @@
        (is (= {:cv/active :student} (:solver @rf-db/app-db)))
        (is (= {:theme :light} (:ui @rf-db/app-db)))))))
 
-(deftest polymorphic-editor-component-test
+(deftest editor-panel-component-test
   (testing "editor-panel renders hiccup for formats and diagnostics"
     (let [view (editor/editor-panel
                 {:editor/format :edn
+                 :editor/formats [{:fmt/key :edn :fmt/label "EDN"}
+                                  {:fmt/key :latex :fmt/label "LaTeX"}]
                  :editor/text "{:cv/id :student}"
                  :editor/diagnostics
                  [{:diag/severity :error :diag/line 1 :diag/message "Bad"}]})]
-      (is (= editor/render-editor (first view)))
-      (let [rendered (editor/render-editor
+      (is (= :div (first view)))
+      (let [rendered (editor/editor-panel
                       {:editor/format :latex
+                       :editor/formats [{:fmt/key :latex :fmt/label "LaTeX"}]
                        :editor/text "\\section{Skills}"})]
         (is (= :div (first rendered)))))))

@@ -2,26 +2,18 @@
   "Re-frame effect handler wrapping texlyre-busytex for in-browser LaTeX WASM."
   (:require ["texlyre-busytex" :refer [BusyTexRunner LuaLatex PdfLatex XeLatex]]
             [easy-cv.core.latex-wasm :as lw]
+            [easy-cv.fx.assets :as assets]
             [re-frame.core :as rf]))
 
 (defonce ^:private runner-atom (atom nil))
 
-(defn resolve-asset-url
-  "Resolve a relative asset path against document.baseURI when available."
-  [rel-path]
-  (if (and (exists? js/document)
-           (not-empty (.-baseURI js/document))
-           (exists? js/URL))
-    (.-href (js/URL. rel-path (.-baseURI js/document)))
-    rel-path))
-
 (defn- default-base-path
   []
-  (resolve-asset-url "core/busytex"))
+  (assets/resolve-asset-url "core/busytex"))
 
 (defn- default-preload-packages
   []
-  #js [(resolve-asset-url "core/busytex/texlive-recommended.js")])
+  #js [(assets/resolve-asset-url "core/busytex/texlive-recommended.js")])
 
 (defn- make-runner
   "Instantiate BusyTexRunner configured to load assets under core/busytex."

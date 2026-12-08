@@ -1,6 +1,12 @@
 (ns easy-cv.ui.theme
   "Semantic CSS custom-property tokens, MD3 vars, presets, and Re-frame slice."
-  (:require [re-frame.core :as rf]))
+  (:require [clojure.string :as str]
+            [re-frame.core :as rf]))
+
+(defn cls
+  "Joins non-blank CSS class fragments with a single space."
+  [& parts]
+  (str/join " " (remove str/blank? parts)))
 
 (def colors
   "Semantic CSS variable references for app chrome and MD3 surfaces."

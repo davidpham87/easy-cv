@@ -29,10 +29,6 @@
        (map keyword)
        set))
 
-(defn fact-kind [fact] (ag/fact-kind fact))
-(defn fact-label [fact] (ag/fact-label fact))
-(defn fact-summary [fact] (ag/fact-summary fact))
-
 (defn- entity-id-str
   "Return canonical string identifier matching archive-graph node ids."
   [e]
@@ -42,15 +38,15 @@
 (defn- matches-filter?
   "True when fact satisfies type-k, tag-q, and text-q filters."
   [fact type-k tag-q text-q]
-  (let [kind-ok? (or (= :all type-k) (= type-k (fact-kind fact)))
+  (let [kind-ok? (or (= :all type-k) (= type-k (ag/fact-kind fact)))
         tags (set (map name (:item/tags fact)))
         tq (str/lower-case (str/trim (str tag-q)))
         sq (str/lower-case (str/trim (str text-q)))
         tag-ok? (or (str/blank? tq)
                     (boolean (some #(str/includes? (str/lower-case %) tq)
                                    tags)))
-        haystack (str/lower-case (str (fact-label fact) " "
-                                      (fact-summary fact)))
+        haystack (str/lower-case (str (ag/fact-label fact) " "
+                                      (ag/fact-summary fact)))
         text-ok? (or (str/blank? sq) (str/includes? haystack sq))]
     (and kind-ok? tag-ok? text-ok?)))
 
@@ -76,7 +72,7 @@
 
 (defn- facts->sql-rows
   [facts ts]
-  (mapv (fn [f] {:uuid (str (:item/uuid f)) :entity_type (name (fact-kind f))
+  (mapv (fn [f] {:uuid (str (:item/uuid f)) :entity_type (name (ag/fact-kind f))
                  :attrs_transit (pr-str f) :updated_at ts
                  :archived (if (:item/archived? f) 1 0)})
         (remove :cv/id facts)))
@@ -265,7 +261,7 @@
 (rf/reg-sub ::cv-configs :<- [:easy-cv.fx.datascript/db]
             (fn [ds-db _] (db/list-cv-configs ds-db)))
 (rf/reg-sub ::fact-counts :<- [::all-facts]
-            (fn [facts _] (frequencies (map fact-kind facts))))
+            (fn [facts _] (frequencies (map ag/fact-kind facts))))
 (rf/reg-sub ::tag-facets :<- [::all-facts]
             (fn [facts _] (ag/extract-tag-facets facts)))
 

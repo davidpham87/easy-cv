@@ -1,7 +1,6 @@
 (ns easy-cv.core.schema
   "DataScript fact schema and Malli boundary contracts for Easy CV."
-  (:require [clojure.test.check.generators :as gen]
-            [malli.core :as m]
+  (:require [malli.core :as m]
             [malli.error :as me]))
 
 (def schema-version
@@ -96,24 +95,9 @@
    :snapshot/created-at  {}
    :snapshot/schema-version {}})
 
-(defn- pad-two
-  "Zero-pad integers < 10 to two digits."
-  [n]
-  (if (< n 10) (str "0" n) (str n)))
-
-(def ^:private date-iso-gen
-  "Generator for ISO partial dates YYYY-MM or YYYY-MM-DD."
-  (gen/let [y (gen/choose 1985 2026)
-            m (gen/choose 1 12)
-            d (gen/one-of [(gen/return nil) (gen/choose 1 28)])]
-    (if d
-      (str y "-" (pad-two m) "-" (pad-two d))
-      (str y "-" (pad-two m)))))
-
 (def DateISO
   "ISO date string matching YYYY, YYYY-MM, or YYYY-MM-DD."
   [:and
-   {:gen/gen date-iso-gen}
    :string
    [:re #"^\d{4}(-\d{2}(-\d{2})?)?$"]])
 

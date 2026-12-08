@@ -1,16 +1,11 @@
 (ns easy-cv.ui.components.navigation
   "MD3 top navigation bar, desktop pill nav, mobile slide-over drawer, and top-bar portal."
   (:require ["react-dom" :as rdom]
-            [clojure.string :as str]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]
             [reagent.core :as r]
             [reitit.frontend.easy :as rfe]))
-
-(defn- cls
-  [& parts]
-  (str/join " " (remove str/blank? parts)))
 
 (defn- nav-svg
   [& paths]
@@ -132,19 +127,19 @@
                     :role "dialog"
                     :aria-modal "true"
                     :aria-label "Navigation menu"
-                    :class (cls "relative z-10 flex flex-col w-72 max-w-[85vw] h-full"
+                    :class (t/cls "relative z-10 flex flex-col w-72 max-w-[85vw] h-full"
                                 "border-r m3-menu-surface m3-menu-enter shadow-xl"
                                 t/md-outline-variant)}
-            [:div {:class (cls "flex items-center justify-between h-14 px-4"
+            [:div {:class (t/cls "flex items-center justify-between h-14 px-4"
                                "border-b shrink-0"
                                t/md-outline-variant)}
-             [:div {:class (cls "flex items-center gap-2 font-bold text-base"
+             [:div {:class (t/cls "flex items-center gap-2 font-bold text-base"
                                 "tracking-tight" t/text-accent)}
               [:span {:class "inline-block w-2.5 h-2.5 rounded-full bg-current"
                       :aria-hidden "true"}]
               "Easy CV"]
              [:button {:type "button"
-                       :class (cls "w-10 h-10 rounded-full flex items-center"
+                       :class (t/cls "w-10 h-10 rounded-full flex items-center"
                                    "justify-center m3-interactive"
                                    "hover:bg-[var(--md-state-hover)]"
                                    t/text-primary)
@@ -158,20 +153,20 @@
                    :let [active? (= route current)]]
                ^{:key (name route)}
                [:a (cond-> {:href (safe-href route)
-                            :class (cls "flex items-center gap-3 min-h-11 px-3.5 py-2.5"
+                            :class (t/cls "flex items-center gap-3 min-h-11 px-3.5 py-2.5"
                                         "rounded-full text-sm transition-colors m3-interactive"
                                         (if active?
-                                          (cls t/md-secondary-container
+                                          (t/cls t/md-secondary-container
                                                t/md-on-secondary-container
                                                "font-semibold")
-                                          (cls "font-medium hover:bg-[var(--md-state-hover)]"
+                                          (t/cls "font-medium hover:bg-[var(--md-state-hover)]"
                                                t/text-primary)))
                             :on-click on-close}
                      active? (assoc :aria-current "page"))
                 icon
                 [:span {:class "truncate"} label]])]
             (when drawer-footer
-              [:div {:class (cls "shrink-0 border-t p-3" t/md-outline-variant)}
+              [:div {:class (t/cls "shrink-0 border-t p-3" t/md-outline-variant)}
                drawer-footer])]]))})))
 
 (defn menu-button
@@ -182,9 +177,9 @@
          close-fn #(reset! open? false)]
      (fn [& [render-opts]]
        (let [{:keys [active-route drawer-footer class]} (or render-opts initial-opts)]
-         [:div {:class (cls "relative shrink-0" class)}
+         [:div {:class (t/cls "relative shrink-0" class)}
           [:button {:type "button"
-                    :class (cls "w-10 h-10 rounded-full flex items-center"
+                    :class (t/cls "w-10 h-10 rounded-full flex items-center"
                                 "justify-center m3-interactive"
                                 "hover:bg-[var(--md-state-hover)]"
                                 t/text-primary)
@@ -217,14 +212,14 @@
            :let [active? (= route current)]]
        ^{:key (name route)}
        [:a (cond-> {:href (safe-href route)
-                    :class (cls "inline-flex items-center gap-1.5 px-3 py-1.5"
+                    :class (t/cls "inline-flex items-center gap-1.5 px-3 py-1.5"
                                 "rounded-full text-xs xl:text-sm whitespace-nowrap"
                                 "transition-colors m3-interactive"
                                 (if active?
-                                  (cls t/md-secondary-container
+                                  (t/cls t/md-secondary-container
                                        t/md-on-secondary-container
                                        "font-semibold")
-                                  (cls "font-medium hover:bg-[var(--md-state-hover)]"
+                                  (t/cls "font-medium hover:bg-[var(--md-state-hover)]"
                                        t/text-primary)))}
              active? (assoc :aria-current "page"))
         icon
@@ -233,13 +228,13 @@
 (defn top-bar
   "Renders the MD3 top application bar with desktop inline nav, mobile drawer, and portal."
   [{:keys [active-route active-label help-href drawer-footer]}]
-  [:div {:class (cls "flex items-center gap-2 lg:gap-3 w-full h-14 px-3 lg:px-4"
+  [:div {:class (t/cls "flex items-center gap-2 lg:gap-3 w-full h-14 px-3 lg:px-4"
                      "border-b m3-tonal-surface shrink-0"
                      t/md-outline-variant t/bg-toolbar)}
    [menu-button {:active-route active-route
                  :drawer-footer drawer-footer
                  :class "lg:hidden"}]
-   [:div {:class (cls "flex items-center gap-2 font-bold text-base lg:text-lg"
+   [:div {:class (t/cls "flex items-center gap-2 font-bold text-base lg:text-lg"
                       "tracking-tight min-w-0 shrink lg:shrink-0" t/text-accent)}
     [:span {:class "inline-block w-2.5 h-2.5 rounded-full bg-current shrink-0"
             :aria-hidden "true"}]
