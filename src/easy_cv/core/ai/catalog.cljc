@@ -35,13 +35,24 @@
    {:model/id :smollm2-360m
     :model/role :llm
     :model/name "SmolLM2 360M Instruct (Mobile-Safe)"
-    :model/repo "onnx-community/SmolLM2-360M-Instruct"
+    :model/repo "HuggingFaceTB/SmolLM2-360M-Instruct"
     :model/backend :transformers-js
     :model/dtype "q4"
     :model/fallback-dtype "q8"
     :model/mobile-safe? true
     :model/default? false
     :model/description "Lightweight ~220 MB instruction-tuned LLM safe for iPhone/iOS Safari (WASM & WebGPU)."}
+
+   :chrome-builtin
+   {:model/id :chrome-builtin
+    :model/role :llm
+    :model/name "Chrome Built-in AI (Gemini Nano)"
+    :model/repo "chrome-builtin-language-model"
+    :model/backend :chrome-prompt-api
+    :model/size "Browser-managed"
+    :model/mobile-safe? false
+    :model/default? false
+    :model/description "On-device Gemini Nano via Chrome's built-in Prompt API (window.LanguageModel), zero manual weights download."}
 
    :mediapipe-embeddinggemma-2
    {:model/id :mediapipe-embeddinggemma-2

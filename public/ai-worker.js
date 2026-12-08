@@ -20,7 +20,7 @@ const ONNX_EMBEDDING_MODEL_ID = "onnx-community/embeddinggemma-2-ONNX";
 const ONNX_EMBEDDING_WASM_MODEL_ID = "sjenit/embeddinggemma-2-ONNX-wasm";
 const ONNX_EMBEDDING_FALLBACK_MODEL_ID = "Xenova/all-MiniLM-L6-v2";
 const DEFAULT_LLM_MODEL_ID = "onnx-community/gemma-4-E2B-it-ONNX";
-const MOBILE_SAFE_LLM_MODEL_ID = "onnx-community/SmolLM2-360M-Instruct";
+const MOBILE_SAFE_LLM_MODEL_ID = "HuggingFaceTB/SmolLM2-360M-Instruct";
 const DECISION_QUESTION =
   "Is this candidate background fact relevant to the job offer?";
 const MATRYOSHKA_DIM = 256;

@@ -22,6 +22,7 @@
    :llm-device nil
    :llm-progress nil
    :llm-error nil
+   :chrome-llm-availability nil
    :decision-status :idle
    :decision-engine nil
    :decision-progress nil
@@ -135,10 +136,16 @@
 
 (rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::init
- (fn [db _]
-   (update db :ai-chat #(merge default-slice %))))
+ (fn [{:keys [db]} _]
+   {:db (update db :ai-chat #(merge default-slice %))
+    :ai/probe-chrome-llm {:on-result [::chrome-llm-availability]}}))
+
+(rf/reg-event-db
+ ::chrome-llm-availability
+ (fn [db [_ {:keys [status]}]]
+   (assoc-in db [:ai-chat :chrome-llm-availability] (or status "unavailable"))))
 
 (rf/reg-event-db
  ::set-selected-llm
@@ -183,12 +190,15 @@
  (fn [{:keys [db]} _]
    (let [model-id (get-in db [:ai-chat :selected-llm-id] ai/default-llm-id)
          model-entry (ai/get-model model-id)
-         repo (or (:model/repo model-entry) "onnx-community/gemma-4-E2B-it-ONNX")]
+         backend (or (:model/backend model-entry) :transformers-js)
+         repo (or (:model/repo model-entry) "onnx-community/gemma-4-E2B-it-ONNX")
+         label (or (:model/name model-entry) repo)]
      {:db (-> db
               (assoc-in [:ai-chat :llm-status] :loading)
               (assoc-in [:ai-chat :llm-error] nil)
-              (assoc-in [:ai-chat :llm-progress] {:status "initiate" :file repo :progress 0}))
-      :ai/load-llm {:model-id repo
+              (assoc-in [:ai-chat :llm-progress] {:status "initiate" :file label :progress 0}))
+      :ai/load-llm {:backend backend
+                    :model-id repo
                     :on-progress [::llm-progress]
                     :on-ready [::llm-ready]
                     :on-error [::llm-error]}})))
@@ -201,18 +211,20 @@
 (rf/reg-event-db
  ::llm-ready
  (fn [db [_ {:keys [device model-id]}]]
-   (-> db
-       (assoc-in [:ai-chat :llm-status] :ready)
-       (assoc-in [:ai-chat :llm-device] (or device "webgpu"))
-       (assoc-in [:ai-chat :llm-progress] {:status "ready" :file model-id :progress 100})
-       (assoc-in [:ai-chat :llm-error] nil))))
+   (cond-> (-> db
+               (assoc-in [:ai-chat :llm-status] :ready)
+               (assoc-in [:ai-chat :llm-device] (or device "webgpu"))
+               (assoc-in [:ai-chat :llm-progress] {:status "ready" :file model-id :progress 100})
+               (assoc-in [:ai-chat :llm-error] nil))
+     (= device "chrome-builtin")
+     (assoc-in [:ai-chat :chrome-llm-availability] "available"))))
 
 (rf/reg-event-db
  ::llm-error
  (fn [db [_ {:keys [error]}]]
    (-> db
        (assoc-in [:ai-chat :llm-status] :error)
-       (assoc-in [:ai-chat :llm-error] (or error "Failed to load Gemma 4 model.")))))
+       (assoc-in [:ai-chat :llm-error] (or error "Failed to load local LLM model.")))))
 
 (rf/reg-event-fx
  ::load-decision-model

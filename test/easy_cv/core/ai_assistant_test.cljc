@@ -105,12 +105,26 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest model-catalog-test
-  (testing "Model catalog contains expected Gemma 4 LLMs and Decision Models"
+  (testing "Model catalog contains expected Gemma 4, SmolLM2, Chrome Built-in AI, and Decision Models"
     (is (= "onnx-community/gemma-4-E2B-it-ONNX"
            (get-in ai/model-catalog [:gemma-4-e2b :model/repo])))
     (is (true? (get-in ai/model-catalog [:gemma-4-e2b :model/default?])))
     (is (= "onnx-community/gemma-4-E4B-it-ONNX"
            (get-in ai/model-catalog [:gemma-4-e4b :model/repo])))
+    (is (= "HuggingFaceTB/SmolLM2-360M-Instruct"
+           (get-in ai/model-catalog [:smollm2-360m :model/repo])))
+    (is (= "q4" (get-in ai/model-catalog [:smollm2-360m :model/dtype])))
+    (is (= "q8" (get-in ai/model-catalog [:smollm2-360m :model/fallback-dtype])))
+    (is (true? (get-in ai/model-catalog [:smollm2-360m :model/mobile-safe?])))
+    (is (= :chrome-builtin (get-in ai/model-catalog [:chrome-builtin :model/id])))
+    (is (= "chrome-builtin-language-model"
+           (get-in ai/model-catalog [:chrome-builtin :model/repo])))
+    (is (= :chrome-prompt-api
+           (get-in ai/model-catalog [:chrome-builtin :model/backend])))
+    (is (= "Chrome Built-in AI (Gemini Nano)"
+           (get-in ai/model-catalog [:chrome-builtin :model/name])))
+    (is (some #(= :chrome-builtin (:model/id %)) (ai/llm-models)))
+    (is (some #(= :smollm2-360m (:model/id %)) (ai/llm-models)))
     (is (= "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/main/embeddinggemma-2-text-270m.litertlm"
            (get-in ai/model-catalog [:mediapipe-embeddinggemma-2 :model/url])))
     (is (= :mediapipe-decision-maker

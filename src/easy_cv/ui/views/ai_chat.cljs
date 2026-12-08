@@ -21,7 +21,8 @@
 (def ^:private llm-display-labels
   {:gemma-4-e2b "Gemma 4 E2B (WebGPU)"
    :gemma-4-e4b "Gemma 4 E4B (WebGPU)"
-   :smollm2-360m "SmolLM2 360M (Mobile-Safe)"})
+   :smollm2-360m "SmolLM2 360M (Mobile-Safe)"
+   :chrome-builtin "Chrome Built-in AI (Gemini Nano)"})
 
 (defn- ios-device?
   []
@@ -62,9 +63,58 @@
   [status device]
   (case status
     :loading "Downloading"
-    :ready (str "Ready (" (str/upper-case (or device "WebGPU")) ")")
+    :ready (if (= device "chrome-builtin")
+             "Ready (Chrome AI)"
+             (str "Ready (" (str/upper-case (or device "WebGPU")) ")"))
     :error "Error"
     "Idle"))
+
+(defn- chrome-availability-info
+  [availability]
+  (case availability
+    "available"
+    {:badge "Ready"
+     :cls "!border-emerald-500/40 !text-emerald-600 dark:!text-emerald-400"
+     :hint "Gemini Nano is ready in Chrome — click Load to start instantly without downloading ONNX weights."}
+    "downloadable"
+    {:badge "Ready to download via Chrome"
+     :cls "!border-blue-500/40 !text-blue-600 dark:!text-blue-400"
+     :hint "Chrome supports Built-in AI and will download Gemini Nano when you click Load."}
+    "downloading"
+    {:badge "Downloading via Chrome"
+     :cls "!border-blue-500/40 !text-blue-600 dark:!text-blue-400"
+     :hint "Chrome is downloading Gemini Nano in the background."}
+    "unavailable"
+    {:badge "Not available in this browser"
+     :cls "!border-amber-500/40 !text-amber-600 dark:!text-amber-400"
+     :hint "Requires desktop Chrome 138+/148+ with Gemini Nano Prompt API enabled. Choose Gemma 4 or SmolLM2 instead."}
+    {:badge "Checking..."
+     :cls ""
+     :hint "Probing window.LanguageModel availability in this browser..."}))
+
+(defn- chrome-builtin-hint
+  [selected-llm-id availability]
+  (when (= selected-llm-id :chrome-builtin)
+    (let [{:keys [badge hint] badge-cls :cls} (chrome-availability-info availability)]
+      [:div {:data-testid "ai-chrome-builtin-hint"
+             :class (cls "flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px]"
+                         t/md-surface-container-high t/text-secondary t/md-outline-variant)}
+       [common/badge {:data-testid "ai-chrome-availability-badge"
+                      :class badge-cls}
+        badge]
+       [:span hint]])))
+
+(defn- llm-load-button-label
+  [selected-llm-id llm-status]
+  (if (= selected-llm-id :chrome-builtin)
+    (case llm-status
+      :loading "Loading Chrome AI..."
+      :ready "Reload Chrome AI"
+      "Load Chrome Built-in AI")
+    (case llm-status
+      :loading "Loading Model..."
+      :ready "Reload Model"
+      "Download / Load Model")))
 
 (defn- decision-status-label
   [status engine]
@@ -109,12 +159,12 @@
         "Use SmolLM2 360M"])]))
 
 (defn- llm-controls-row
-  [{:keys [selected-llm-id llm-status llm-device llm-progress llm-error]}]
+  [{:keys [selected-llm-id llm-status llm-device llm-progress llm-error chrome-llm-availability]}]
   [:div {:class "space-y-2"}
    [:div {:class "flex flex-wrap items-center gap-2"}
     [common/select
      {:data-testid "ai-llm-select"
-      :aria-label "Select Gemma 4 Model"
+      :aria-label "Select Local LLM Model"
       :class "text-xs !py-1.5 !px-2.5 font-medium"
       :value (name (or selected-llm-id ai/default-llm-id))
       :on-change-event [::ev/set-selected-llm]}
@@ -128,13 +178,11 @@
       :variant (if (= llm-status :ready) :tonal :primary)
       :disabled (= llm-status :loading)
       :on-click #(rf/dispatch [::ev/load-llm])}
-     (case llm-status
-       :loading "Loading Gemma 4..."
-       :ready "Reload Gemma 4"
-       "Download / Load Gemma 4")]
+     (llm-load-button-label selected-llm-id llm-status)]
     [common/badge {:data-testid "ai-llm-status"
                    :class (status-badge-cls llm-status)}
      (llm-status-label llm-status llm-device)]]
+   [chrome-builtin-hint selected-llm-id chrome-llm-availability]
    (when (= llm-status :loading)
      [progress-bar llm-progress])
    (when llm-error
