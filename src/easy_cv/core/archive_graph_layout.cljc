@@ -58,8 +58,8 @@
                       (map-indexed
                        (fn [i n]
                          [(:node/id n) (init-cluster-pos i tot anchor)])
-                       sgrp)))
-                  grouped))))
+                       sgrp))))
+          grouped)))
 
 (defn repulse-step
   "Compute deterministic pairwise repulsion force on node id at pos."
@@ -88,17 +88,18 @@
                      [ax ay] (get anchors nid [380.0 190.0])
                      nx (+ x rx (* 0.08 (- ax x)))
                      ny (+ y ry (* 0.08 (- ay y)))]
-                 [nid [(clamp nx 42.0 718.0) (clamp ny 38.0 342.0)]]))
-             coords)))
+                 [nid [(clamp nx 42.0 718.0) (clamp ny 38.0 342.0)]])))
+        coords))
 
 (defn relax-coords
   "Run deterministic repulsion + anchor pull iterations over coords map."
   [nodes coords]
-  (let [anchors (into {} (map (fn [n]
-                                [(:node/id n)
-                                 (get cluster-anchors (:node/kind n)
-                                      [380.0 190.0])])
-                              nodes))]
+  (let [anchors (into {}
+                      (map (fn [n]
+                             [(:node/id n)
+                              (get cluster-anchors (:node/kind n)
+                                   [380.0 190.0])]))
+                      nodes)]
     (nth (iterate #(relax-step anchors %) coords) 12)))
 
 (defn radial-ring-coords
@@ -127,19 +128,18 @@
           (mapcat (fn [[idx kind-set]]
                     (let [grp (filter #(contains? kind-set (:node/kind %))
                                       nodes)]
-                      (radial-ring-coords idx grp)))
-                  (map-indexed vector radial-rings)))
+                      (radial-ring-coords idx grp))))
+          (map-indexed vector radial-rings))
     (relax-coords nodes (init-clustered-coords nodes))))
 
 (defn apply-node-coords
   "Attach :node/x and :node/y from coords map onto sorted nodes."
   [nodes coords]
   (->> nodes
+       (sort-by :node/id)
        (mapv (fn [n]
                (let [[x y] (get coords (:node/id n) [380.0 190.0])]
-                 (assoc n :node/x (double x) :node/y (double y)))))
-       (sort-by :node/id)
-       vec))
+                 (assoc n :node/x (double x) :node/y (double y)))))))
 
 (defn attach-edge-coords
   "Attach endpoint coordinates and :edge/highlighted? onto edges."
@@ -161,7 +161,7 @@
 (defn filter-visible-edges
   "Keep only edges whose both endpoints are in vis-nodes."
   [edges vis-nodes]
-  (let [vis-ids (set (map :node/id vis-nodes))]
+  (let [vis-ids (into #{} (map :node/id) vis-nodes)]
     (filterv #(and (contains? vis-ids (:edge/from %))
                    (contains? vis-ids (:edge/to %)))
              edges)))

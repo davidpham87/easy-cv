@@ -91,14 +91,14 @@
           (el Text #js {"style" (.-detail styles)} detail))
         (when (seq tags)
           (el View #js {"style" (.-chipWrap styles)}
-              (clj->js
+              (into-array
                (map-indexed #(render-chip styles (str "t-" idx "-" %1) %2)
                             tags)))))))
 
 (defn- render-skill-chips
   [^js styles items]
   (el View #js {"style" (.-chipWrap styles)}
-      (clj->js
+      (into-array
        (map-indexed
         (fn [idx {:pdf/keys [title meta]}]
           (render-chip styles (str "sk-" idx)
@@ -112,13 +112,13 @@
       (el Text #js {"style" (.-secHead styles)} heading)
       (if (= section-id :skills)
         (render-skill-chips styles items)
-        (clj->js (map-indexed #(render-item-el styles %1 %2) items)))))
+        (into-array (map-indexed #(render-item-el styles %1 %2) items)))))
 
 (defn build-pdf-element
   "Construct root @react-pdf <Document> React element from ReactPdfDoc."
   [{:pdf/keys [page-size person-name contact-line summary sections] :as doc}]
   (let [^js styles (make-styles doc)
-        sec-els (clj->js (mapv #(render-section-el styles %) sections))]
+        sec-els (into-array (map #(render-section-el styles %) sections))]
     (el Document #js {"title" person-name}
         (el Page #js {"size" page-size "style" (.-page styles)}
             (el View #js {"style" (.-header styles)}

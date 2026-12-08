@@ -83,17 +83,27 @@
       (when (or (:history/start-date item) (:project/start-date item))
         "9999-12-31")))
 
+(defn- normalize-rules
+  "Pre-convert collection rule predicates into sets once per solve."
+  [rules]
+  (when (seq rules)
+    (cond-> rules
+      (seq (:tags-any rules)) (update :tags-any set)
+      (seq (:tags-all rules)) (update :tags-all set)
+      (seq (:include-types rules)) (update :include-types set)
+      (seq (:exclude-types rules)) (update :exclude-types set))))
+
 (defn- matches-tags?
-  "Check :tags-any and :tags-all predicates against item tags."
+  "Check pre-normalized :tags-any and :tags-all sets against item tags."
   [tags {:keys [tags-any tags-all]}]
-  (and (or (empty? tags-any) (boolean (some (set tags-any) tags)))
-       (or (empty? tags-all) (set/subset? (set tags-all) tags))))
+  (and (or (empty? tags-any) (boolean (some tags-any tags)))
+       (or (empty? tags-all) (set/subset? tags-all tags))))
 
 (defn- matches-types?
-  "Check :include-types and :exclude-types against item type set."
+  "Check pre-normalized :include-types and :exclude-types sets against item types."
   [types {:keys [include-types exclude-types]}]
-  (and (or (empty? include-types) (boolean (some (set include-types) types)))
-       (or (empty? exclude-types) (not-any? (set exclude-types) types))))
+  (and (or (empty? include-types) (boolean (some include-types types)))
+       (or (empty? exclude-types) (not-any? exclude-types types))))
 
 (defn- matches-dates?
   "Check :after-date and :before-date bounds against item dates."
@@ -117,18 +127,13 @@
          (matches-types? types rules)
          (matches-dates? item rules))))
 
-(defn- gather-candidates
-  "Pull all non-person, non-org, non-config facts with resolved refs."
+(defn- pull-raw-candidates
+  "Pull all entities with :item/uuid and resolved refs."
   [dval]
-  (->> (d/q '[:find [(pull ?e [* {:history/organization [*]
-                                  :project/skills [*]}]) ...]
-              :where [?e :item/uuid _]]
-            dval)
-       (mapv strip-db-ids)
-       (remove #(or (contains? % :cv/id)
-                    (contains? % :person/email)
-                    (contains? % :org/name)))
-       vec))
+  (d/q '[:find [(pull ?e [* {:history/organization [*]
+                             :project/skills [*]}]) ...]
+         :where [?e :item/uuid _]]
+       dval))
 
 (defn- resolve-person
   "Pull target :cv/person entity and apply overrides and summary override."
@@ -229,13 +234,11 @@
   [sec-id items cfg]
   (let [order-vec (get-in cfg [:cv/order sec-id] [])
         rank-map (zipmap order-vec (range))
-        sorted (vec (sort #(compare-sort-keys (item-sort-key rank-map %1)
-                                              (item-sort-key rank-map %2))
-                          items))
+        sorted (sort-by #(item-sort-key rank-map %) compare-sort-keys items)
         limit (get-in cfg [:cv/rules :max-items sec-id])]
     (if (pos-int? limit)
-      (vec (take limit sorted))
-      sorted)))
+      (into [] (take limit) sorted)
+      (vec sorted))))
 
 (defn- apply-overrides
   "Merge per-CV overrides onto an item without mutating source facts."
@@ -243,6 +246,18 @@
   (if-let [ov (get overrides (:item/uuid item))]
     (merge item ov)
     item))
+
+(defn- solve-candidates
+  "Filter, strip :db/id, and apply overrides to candidate facts in one pass."
+  [dval inc-set exc-set rules overrides]
+  (let [norm-rules (normalize-rules rules)
+        xf (comp (remove #(or (contains? % :cv/id)
+                              (contains? % :person/email)
+                              (contains? % :org/name)))
+                 (filter #(keep-item? % inc-set exc-set norm-rules))
+                 (map strip-db-ids)
+                 (map #(apply-overrides overrides %)))]
+    (into [] xf (pull-raw-candidates dval))))
 
 (defn- build-sections
   "Group, sort, and budget kept items according to :cv/section-order."
@@ -265,9 +280,8 @@
           inc-set (into (set (:cv/include cfg))
                         (legacy-included-uuids dval cfg))
           exc-set (set (:cv/exclude cfg))
-          kept (->> (gather-candidates dval)
-                    (filter #(keep-item? % inc-set exc-set (:cv/rules cfg)))
-                    (mapv #(apply-overrides (:cv/overrides cfg) %)))]
+          kept (solve-candidates dval inc-set exc-set
+                                 (:cv/rules cfg) (:cv/overrides cfg))]
       {:cv/id (:cv/id cfg)
        :cv/title (:cv/title cfg)
        :cv/schema-version schema/schema-version
@@ -284,14 +298,15 @@
 (defn diff-cvs
   "Compare two solved CanonicalCVs by :item/uuid and overridden fields."
   [cv-a cv-b]
-  (let [items-a (into {} (map (juxt :item/uuid identity))
-                      (mapcat :section/items (:cv/sections cv-a)))
-        items-b (into {} (map (juxt :item/uuid identity))
-                      (mapcat :section/items (:cv/sections cv-b)))
+  (let [index-xf (comp (mapcat :section/items)
+                       (map (juxt :item/uuid identity)))
+        items-a (into {} index-xf (:cv/sections cv-a))
+        items-b (into {} index-xf (:cv/sections cv-b))
         ids-a (set (keys items-a))
         ids-b (set (keys items-b))
         shared (set/intersection ids-a ids-b)]
     {:diff/only-a (set/difference ids-a ids-b)
      :diff/only-b (set/difference ids-b ids-a)
-     :diff/overridden (set (filter #(not= (get items-a %) (get items-b %))
-                                   shared))}))
+     :diff/overridden (into #{}
+                            (filter #(not= (get items-a %) (get items-b %)))
+                            shared)}))

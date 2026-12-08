@@ -80,7 +80,7 @@
   "Serializes current archive facts or solved CV into the target format."
   [dval fmt target cv-id]
   (when dval
-    (let [facts (vec (db/all-facts dval))
+    (let [facts (db/all-facts dval)
           canonical (when cv-id
                       (try (solver/solve-cv dval cv-id)
                            (catch :default _ nil)))]

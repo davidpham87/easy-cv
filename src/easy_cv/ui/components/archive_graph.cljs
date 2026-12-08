@@ -113,7 +113,7 @@
   "Render MD3 tonal tooltip bar for the hovered graph node."
   [nodes hovered-id]
   (let [node (when hovered-id
-               (first (filter #(= hovered-id (:node/id %)) nodes)))]
+               (some #(when (= hovered-id (:node/id %)) %) nodes))]
     [:div {:class (str "mb-2 px-3 py-1.5 rounded-xl border text-xs flex "
                        "items-center justify-between min-h-[30px] "
                        "m3-tonal-surface " t/md-outline-variant)

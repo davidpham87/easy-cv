@@ -71,17 +71,25 @@
      :json-ld (render/render-cv :json-ld canonical {})
      :site (render/render-cv :site canonical {})}))
 
-(defn- format-source-text
-  [outputs tab]
-  (let [v (get outputs tab)]
-    (cond
-      (string? v) v
-      (= :latex tab) (str (:tex v) "\n\n% --- BibTeX ---\n" (:bib v))
-      (= :site tab)
-      (str/join "\n"
-                (for [[fname content] (sort-by key v)]
-                  (str "=== " fname " (" (count content) " chars) ===")))
-      :else "")))
+(defn- format-rendered-output
+  "Format a single rendered output payload for the source inspector."
+  [tab v]
+  (cond
+    (string? v) v
+    (= :latex tab) (str (:tex v) "\n\n% --- BibTeX ---\n" (:bib v))
+    (= :site tab)
+    (str/join "\n"
+              (for [[fname content] (sort-by key v)]
+                (str "=== " fname " (" (count content) " chars) ===")))
+    :else ""))
+
+(defn- render-export-content
+  "Render export payload for fmt-key on demand from canonical CV."
+  [canonical fmt-key]
+  (case fmt-key
+    :latex (:tex (render/render-cv :latex canonical {}))
+    :bibtex (:bib (render/render-cv :latex canonical {}))
+    (render/render-cv fmt-key canonical {})))
 
 (rf/reg-fx
  :render/print!
@@ -136,6 +144,15 @@
                        :io/mime-type mime-type}}))
 
 (rf/reg-event-fx
+ ::export-format
+ (fn [_ [_ canonical fmt-key]]
+   (when canonical
+     (let [{:fmt/keys [filename mime]} (io/format-meta fmt-key)]
+       {:io/download-file {:io/content (render-export-content canonical fmt-key)
+                           :io/filename filename
+                           :io/mime-type mime}}))))
+
+(rf/reg-event-fx
  ::export-sql-json
  (fn [_ _]
    {:worker/send {:worker/op :persistence/export-sql-json
@@ -171,8 +188,10 @@
 
 (rf/reg-event-fx
  ::compile-latex-pdf
- (fn [{:keys [db]} [_ outputs]]
-   (let [latex-out (:latex outputs)
+ (fn [{:keys [db]} [_ canonical-or-outputs]]
+   (let [latex-out (or (:latex canonical-or-outputs)
+                       (when canonical-or-outputs
+                         (render/render-cv :latex canonical-or-outputs {})))
          wasm-state (get-in db [:render :latex-wasm])
          engine (lw/normalize-engine (:engine wasm-state))]
      {:db (update-in db [:render :latex-wasm] merge
@@ -251,22 +270,17 @@
  (fn [canonical _]
    (render-all-formats canonical)))
 
-(defn- export-spec-entry
-  [fmt-key content]
-  (let [{:fmt/keys [ext filename mime]} (io/format-meta fmt-key)]
-    {:export/label ext
-     :export/file filename
-     :export/mime mime
-     :export/content content}))
+(rf/reg-sub
+ ::active-source-text
+ :<- [::resolved-cv]
+ :<- [::preview-mode]
+ :<- [::source-tab]
+ (fn [[canonical mode tab] _]
+   (when (and canonical (= mode :source))
+     (format-rendered-output tab (render/render-cv tab canonical {})))))
 
-(defn- export-specs
-  [outputs]
-  (let [tex-bib (:latex outputs)]
-    [(export-spec-entry :html (:html outputs))
-     (export-spec-entry :latex (:tex tex-bib))
-     (export-spec-entry :bibtex (:bib tex-bib))
-     (export-spec-entry :markdown (:markdown outputs))
-     (export-spec-entry :json-ld (:json-ld outputs))]))
+(def ^:private export-format-keys
+  [:html :latex :bibtex :markdown :json-ld])
 
 (defn- latex-compile-status-bar
   [{:keys [pdf-bytes error pdf-uint8] status :latex/status}]
@@ -288,7 +302,7 @@
       error])])
 
 (defn- busytex-controls
-  [engine outputs busy?]
+  [engine canonical busy?]
   [:<>
    [common/select
     (assoc {:data-testid "latex-engine-select"
@@ -300,11 +314,11 @@
       [:option (assoc {} :value (name key)) label])]
    [common/button
     {:size :xs :disabled busy? :data-testid "compile-latex-pdf-btn"
-     :on-click #(rf/dispatch [::compile-latex-pdf outputs])}
+     :on-click #(rf/dispatch [::compile-latex-pdf canonical])}
     (if busy? "Compiling..." "Compile PDF (BusyTeX)")]])
 
 (defn- pdf-engine-panel
-  [canonical style-cfg outputs latex-state]
+  [canonical style-cfg latex-state]
   (let [busy? (= :compiling (:latex/status latex-state))]
     [common/card {:class "p-4 space-y-2"}
      [:h3 {:class "text-sm font-bold"} "PDF Build (React-PDF / BusyTeX)"]
@@ -314,23 +328,24 @@
         :data-testid "compile-react-pdf-btn"
         :on-click #(rf/dispatch [::compile-react-pdf canonical style-cfg])}
        (if busy? "Building..." "Instant PDF (React-PDF)")]
-      [busytex-controls (:engine latex-state) outputs busy?]]
+      [busytex-controls (:engine latex-state) canonical busy?]]
      [latex-compile-status-bar latex-state]]))
 
 (defn- export-buttons-panel
-  [outputs export-msg]
+  [canonical export-msg]
   [common/card {:class "p-4 space-y-2"}
    [:h3 {:class "text-sm font-bold"} "Export & Print"]
    [:div {:class "flex flex-wrap gap-2"}
     [common/button {:size :xs :variant :primary
                     :on-click #(rf/dispatch [::print-pdf])}
      "Print / PDF"]
-    (for [{:export/keys [label file mime content]} (export-specs outputs)]
-      ^{:key label}
+    (for [fmt-key export-format-keys
+          :let [{:fmt/keys [ext]} (io/format-meta fmt-key)]]
+      ^{:key fmt-key}
       [common/button
        {:size :xs
-        :on-click #(rf/dispatch [::download-export file mime content])}
-       label])
+        :on-click #(rf/dispatch [::export-format canonical fmt-key])}
+       ext])
     [common/button
      {:size :xs :on-click #(rf/dispatch [::export-sql-json])}
      "SQL JSON"]]
@@ -370,7 +385,7 @@
 (defn- preview-toolbar
   [mode tab]
   [:div {:class (t/cls "flex flex-wrap items-center justify-between gap-2"
-                     "pb-3 mb-4 border-b print:hidden" t/border-subtle)}
+                       "pb-3 mb-4 border-b print:hidden" t/border-subtle)}
    [:div {:class "flex flex-wrap gap-2"}
     (for [[m lbl] [[:sheet "Live Sheet"]
                    [:source "Source Inspector"]
@@ -388,12 +403,12 @@
          label])])])
 
 (defn- preview-pane
-  [canonical style-cfg outputs mode tab latex-state]
+  [canonical style-cfg source-text mode tab latex-state]
   [:div {:class "p-4 lg:p-6 overflow-auto h-full min-w-0"}
    [preview-toolbar mode tab]
    (if canonical
      (case mode
-       :source [common/pre-block {:content (format-source-text outputs tab)}]
+       :source [common/pre-block {:content (or source-text "")}]
        :pdf [compiled-pdf-pane latex-state]
        [live-sheet-preview canonical style-cfg])
      [common/card {} "No CVConfig found in DataScript archive."])])
@@ -405,7 +420,7 @@
         mode @(rf/subscribe [::preview-mode])
         tab @(rf/subscribe [::source-tab])
         canonical @(rf/subscribe [::resolved-cv])
-        outputs @(rf/subscribe [::rendered-outputs])
+        source-text @(rf/subscribe [::active-source-text])
         export-msg @(rf/subscribe [::export-msg])
         latex-state @(rf/subscribe [::latex-wasm])]
     [layout/split-view {:ratio :1-2
@@ -413,8 +428,8 @@
                         :right-label "Live Preview"}
      [:div {:class "p-4 lg:p-6 space-y-4 print:hidden min-w-0"}
       [preview-style/style-customizer-panel style-cfg]
-      (when outputs
+      (when canonical
         [:<>
-         [export-buttons-panel outputs export-msg]
-         [pdf-engine-panel canonical style-cfg outputs latex-state]])]
-     [preview-pane canonical style-cfg outputs mode tab latex-state]]))
+         [export-buttons-panel canonical export-msg]
+         [pdf-engine-panel canonical style-cfg latex-state]])]
+     [preview-pane canonical style-cfg source-text mode tab latex-state]]))

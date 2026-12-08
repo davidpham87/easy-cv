@@ -30,11 +30,11 @@
       (:document/name item) (:hobby/name item) (str (:item/uuid item))))
 
 (defn- fact-membership
-  "Return :excluded, :included, or :auto for item-uuid under cfg."
-  [cfg item-uuid]
+  "Return :excluded, :included, or :auto for item-uuid under include/exclude sets."
+  [inc-set exc-set item-uuid]
   (cond
-    (contains? (set (:cv/exclude cfg)) item-uuid) :excluded
-    (contains? (set (:cv/include cfg)) item-uuid) :included
+    (contains? exc-set item-uuid) :excluded
+    (contains? inc-set item-uuid) :included
     :else :auto))
 
 (defn- swap-section-order
@@ -238,7 +238,7 @@
  :<- [::configs]
  :<- [::active-cv-id]
  (fn [[cfgs cv-id] _]
-   (first (filter #(= cv-id (:cv/id %)) cfgs))))
+   (some #(when (= cv-id (:cv/id %)) %) cfgs)))
 
 (rf/reg-sub
  ::candidate-items
@@ -315,10 +315,9 @@
 
 (defn- fact-toggle-row
   "Render a single candidate fact with include/exclude/override buttons."
-  [cfg item]
-  (let [cv-id (:cv/id cfg)
-        uid (:item/uuid item)
-        state (fact-membership cfg uid)]
+  [cv-id inc-set exc-set item]
+  (let [uid (:item/uuid item)
+        state (fact-membership inc-set exc-set uid)]
     [common/tr {:key (str uid)}
      [common/td {:class "font-medium"} (item-label item)]
      [common/td {} [common/badge {} (name state)]]
@@ -333,17 +332,20 @@
 (defn- fact-inclusion-card
   "Render candidate facts table for toggling include/exclude rules."
   [cfg items]
-  [common/card {:class "mb-4"}
-   [common/section-header "Fact Include / Exclude"]
-   [common/table-container {:class "overflow-x-auto"}
-    [common/table {}
-     [common/thead {}
-      [common/tr {}
-       [common/th {} "Fact"] [common/th {} "State"] [common/th {} "Actions"]]]
-     [common/tbody {}
-      (if (empty? items)
-        [common/tr {} [common/td {:col-span 3} "No candidate facts in store."]]
-        (for [item items] (fact-toggle-row cfg item)))]]]])
+  (let [cv-id (:cv/id cfg)
+        inc-set (set (:cv/include cfg))
+        exc-set (set (:cv/exclude cfg))]
+    [common/card {:class "mb-4"}
+     [common/section-header "Fact Include / Exclude"]
+     [common/table-container {:class "overflow-x-auto"}
+      [common/table {}
+       [common/thead {}
+        [common/tr {}
+         [common/th {} "Fact"] [common/th {} "State"] [common/th {} "Actions"]]]
+       [common/tbody {}
+        (if (empty? items)
+          [common/tr {} [common/td {:col-span 3} "No candidate facts in store."]]
+          (for [item items] (fact-toggle-row cv-id inc-set exc-set item)))]]]]))
 
 (defn- override-actions
   "Render Apply Override and Clear action buttons."
@@ -398,7 +400,7 @@
   "Render section order controls and solved item counts per section."
   [cfg counts]
   (let [cv-id (:cv/id cfg)
-        count-map (into {} (map (juxt :section/id :section/count) counts))
+        count-map (into {} (map (juxt :section/id :section/count)) counts)
         order (or (seq (:cv/section-order cfg)) solver/default-section-order)]
     [common/card {:class "mb-4"}
      [common/section-header "Section Order & Solved Counts"]
@@ -410,8 +412,8 @@
   "Render solved CanonicalCV summary counts and optional live preview."
   [solved]
   (let [show? @(rf/subscribe [::show-preview?])
-        total (reduce + 0 (map (comp count :section/items)
-                               (:cv/sections solved)))]
+        total (transduce (map (comp count :section/items)) + 0
+                         (:cv/sections solved))]
     [common/card {}
      [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-2"}
       [:h3 {:class "font-semibold"}

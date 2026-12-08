@@ -49,10 +49,10 @@
 (defn- clj->additional-files
   "Convert Clojure {:path :content} maps into BusyTeX JS file entries."
   [files]
-  (clj->js
-   (mapv (fn [{:keys [path content]}]
-           #js {"path" path "content" content})
-         files)))
+  (into-array
+   (map (fn [{:keys [path content]}]
+          #js {"path" path "content" content})
+        files)))
 
 (defn- replace-pdf-url!
   "Revoke previous blob URL if present and return a fresh PDF blob URL."

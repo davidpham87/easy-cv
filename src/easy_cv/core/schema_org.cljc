@@ -263,9 +263,12 @@
         _ (assert-valid-person-jld! jld)
         works (mapv parse-work-role (as-vec (get jld "worksFor")))
         raw-creds (as-vec (get jld "hasCredential"))
-        creds (mapv (if (seq raw-creds) parse-credential #(identity %))
-                    (if (seq raw-creds) raw-creds (parse-alumni-fallback jld)))
-        exs (mapv parse-work-example (as-vec (get jld "workExample")))]
+        creds (if (seq raw-creds)
+                (mapv parse-credential raw-creds)
+                (parse-alumni-fallback jld))
+        exs-by-kind (group-by :kind
+                              (map parse-work-example
+                                   (as-vec (get jld "workExample"))))]
     {:person (parse-person jld)
      :orgs (vec (concat (mapcat :orgs works) (mapcat :orgs creds)))
      :work (vec (mapcat :items works))
@@ -273,8 +276,8 @@
      :skills (mapv #(-> {:item/uuid (random-uuid) :item/type :skill
                          :skill/name (str %)})
                    (as-vec (get jld "knowsAbout")))
-     :projects (vec (keep #(when (= :projects (:kind %)) (:fact %)) exs))
-     :documents (vec (keep #(when (= :documents (:kind %)) (:fact %)) exs))}))
+     :projects (mapv :fact (:projects exs-by-kind))
+     :documents (mapv :fact (:documents exs-by-kind))}))
 
 (defn json-ld->facts
   "Convert Schema.org Person JSON-LD into a vector of DataScript fact maps."

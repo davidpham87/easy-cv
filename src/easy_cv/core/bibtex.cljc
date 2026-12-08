@@ -123,10 +123,9 @@
   [{:strs [year month]}]
   (when (and year (re-matches #"\d{4}" (str/trim year)))
     (let [y (str/trim year)
-          m-key (some-> month str/trim str/lower-case
-                        (subs 0 (min 3 (count (str/trim (or month ""))))))
-          mm (or (get month-map (some-> month str/trim str/lower-case))
-                 (get month-map m-key))]
+          m (some-> month str/trim str/lower-case)
+          m-key (when (seq m) (subs m 0 (min 3 (count m))))
+          mm (or (get month-map m) (get month-map m-key))]
       (if mm (str y "-" mm) y))))
 
 (defn- parse-authors
@@ -280,8 +279,7 @@
   [doc]
   (let [etype (if (= :talk (:document/type doc)) "misc" "article")
         key (or (:document/citekey doc) "citekey")
-        year (some-> (:document/date doc) (str/split #"-") first)
-        month (some-> (:document/date doc) (str/split #"-") second)
+        [year month] (some-> (:document/date doc) (str/split #"-"))
         flds (cond-> [["title" (:document/name doc)]]
                (seq (:document/authors doc))
                (conj ["author" (str/join " and " (:document/authors doc))])

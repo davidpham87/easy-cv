@@ -23,11 +23,11 @@
 (defn- parse-tags
   "Parse comma-separated tags string into a set of keywords."
   [s]
-  (->> (str/split (str s) #",")
-       (map (comp str/lower-case str/trim))
-       (remove str/blank?)
-       (map keyword)
-       set))
+  (into #{}
+        (comp (map (comp str/lower-case str/trim))
+              (remove str/blank?)
+              (map keyword))
+        (str/split (str s) #",")))
 
 (defn- entity-id-str
   "Return canonical string identifier matching archive-graph node ids."
@@ -36,18 +36,17 @@
       (some-> (:cv/id e) str)))
 
 (defn- matches-filter?
-  "True when fact satisfies type-k, tag-q, and text-q filters."
-  [fact type-k tag-q text-q]
+  "True when fact satisfies type-k and pre-normalized tq / sq filters."
+  [fact type-k tq sq]
   (let [kind-ok? (or (= :all type-k) (= type-k (ag/fact-kind fact)))
-        tags (set (map name (:item/tags fact)))
-        tq (str/lower-case (str/trim (str tag-q)))
-        sq (str/lower-case (str/trim (str text-q)))
         tag-ok? (or (str/blank? tq)
-                    (boolean (some #(str/includes? (str/lower-case %) tq)
-                                   tags)))
-        haystack (str/lower-case (str (ag/fact-label fact) " "
-                                      (ag/fact-summary fact)))
-        text-ok? (or (str/blank? sq) (str/includes? haystack sq))]
+                    (boolean (some #(str/includes? (str/lower-case (name %)) tq)
+                                   (:item/tags fact))))
+        text-ok? (or (str/blank? sq)
+                     (str/includes?
+                      (str/lower-case (str (ag/fact-label fact) " "
+                                           (ag/fact-summary fact)))
+                      sq))]
     (and kind-ok? tag-ok? text-ok?)))
 
 (defn build-quick-fact
@@ -221,7 +220,7 @@
  ::restore-snapshot
  (fn [{:keys [db]} [_ snap-id]]
    (let [snaps (get-in db [:archive :snapshots] [])
-         snap (first (filter #(= snap-id (:snapshot/id %)) snaps))]
+         snap (some #(when (= snap-id (:snapshot/id %)) %) snaps)]
      (if snap {:ds/restore-snapshot snap} {}))))
 
 (rf/reg-event-fx
@@ -270,8 +269,10 @@
             :<- [::filter-tag] :<- [::search-text]
             :<- [::sort-by] :<- [::sort-dir]
             (fn [[facts type-k tag-q text-q sort-k sort-d] _]
-              (-> (filterv #(matches-filter? % type-k tag-q text-q) facts)
-                  (ag/sort-facts sort-k sort-d))))
+              (let [tq (str/lower-case (str/trim (str tag-q)))
+                    sq (str/lower-case (str/trim (str text-q)))]
+                (-> (filterv #(matches-filter? % type-k tq sq) facts)
+                    (ag/sort-facts sort-k sort-d)))))
 
 (rf/reg-sub ::network-graph-base
             :<- [::all-facts] :<- [::cv-configs]
@@ -289,8 +290,8 @@
             :<- [::all-facts] :<- [::cv-configs] :<- [::selected-id]
             (fn [[facts cfgs sel-id] _]
               (when sel-id
-                (first (filter #(= sel-id (entity-id-str %))
-                               (concat facts cfgs))))))
+                (some #(when (= sel-id (entity-id-str %)) %)
+                      (concat facts cfgs)))))
 
 (defn- with-val [props v] (assoc props (keyword "value") v))
 (defn- select-opt [v lbl] [:option (with-val {:key v} v) lbl])

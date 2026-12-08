@@ -175,19 +175,17 @@
 
 (defn sort-facts
   "Deterministically sort facts by :type/:kind, :title/:label, :date, tags."
-  [facts sort-by sort-dir]
-  (let [norm-by (normalize-sort-by sort-by)
+  [facts sort-by-key sort-dir]
+  (let [norm-by (normalize-sort-by sort-by-key)
         by (if (m/validate SortBy norm-by) norm-by :title)
         dir (if (m/validate SortDir sort-dir) sort-dir :asc)
-        cmp (fn [a b]
-              (let [ka (sort-primary-val a by)
-                    kb (sort-primary-val b by)
-                    c (if (= :desc dir) (compare kb ka) (compare ka kb))]
-                (if (zero? c)
-                  (compare (str (:item/uuid a) (fact-label a))
-                           (str (:item/uuid b) (fact-label b)))
-                  c)))]
-    (vec (sort cmp facts))))
+        key-fn (fn [f]
+                 [(sort-primary-val f by)
+                  (str (:item/uuid f) (fact-label f))])
+        cmp (fn [[ka ta] [kb tb]]
+              (let [c (if (= :desc dir) (compare kb ka) (compare ka kb))]
+                (if (zero? c) (compare ta tb) c)))]
+    (vec (sort-by key-fn cmp facts))))
 
 (defn extract-tag-facets
   "Compute deterministic tag frequency facets sorted by count desc, tag asc."
@@ -215,14 +213,16 @@
                       {}
                       all)
         ents (vec (vals by-id))
-        db-map (into {} (keep (fn [e]
-                                (when-let [did (:db/id e)]
-                                  [did (entity-id e)]))
-                              ents))
-        sk-map (into {} (keep (fn [e]
-                                (when-let [sn (:skill/name e)]
-                                  [sn (entity-id e)]))
-                              ents))]
+        db-map (into {}
+                     (keep (fn [e]
+                             (when-let [did (:db/id e)]
+                               [did (entity-id e)])))
+                     ents)
+        sk-map (into {}
+                     (keep (fn [e]
+                             (when-let [sn (:skill/name e)]
+                               [sn (entity-id e)])))
+                     ents)]
     [ents {:by-id by-id :db-map db-map :sk-map sk-map}]))
 
 (defn- resolve-ref-id
@@ -304,19 +304,19 @@
 (defn- cfg-target-ids
   "Collect fact node ids targeted by a CVConfig node."
   [cfg-e nodes lookups]
-  (let [exc (set (keep #(resolve-ref-id % lookups) (:cv/exclude cfg-e)))
+  (let [exc (into #{} (keep #(resolve-ref-id % lookups)) (:cv/exclude cfg-e))
         direct-refs (concat (:cv/include cfg-e) (:cv/history cfg-e)
                             (:cv/skills cfg-e) (:cv/projects cfg-e)
                             (:cv/documents cfg-e) (:cv/hobbies cfg-e))
-        direct-ids (set (keep #(resolve-ref-id % lookups) direct-refs))
+        direct-ids (into #{} (keep #(resolve-ref-id % lookups)) direct-refs)
         rule-ids (when (and (empty? direct-ids) (seq (:cv/rules cfg-e)))
-                   (->> nodes
-                        (remove #(contains? #{:person :org :cv/config}
-                                            (:node/kind %)))
-                        (filter #(cfg-matches-fact? cfg-e (:node/entity %)))
-                        (map :node/id)
-                        (take 6)
-                        set))]
+                   (into #{}
+                         (comp (remove #(contains? #{:person :org :cv/config}
+                                                   (:node/kind %)))
+                               (filter #(cfg-matches-fact? cfg-e (:node/entity %)))
+                               (map :node/id)
+                               (take 6))
+                         nodes))]
     (set/difference (if (seq direct-ids) direct-ids (or rule-ids #{})) exc)))
 
 (defn- cv-config-edges
