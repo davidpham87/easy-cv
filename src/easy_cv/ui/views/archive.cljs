@@ -277,13 +277,17 @@
               (-> (filterv #(matches-filter? % type-k tag-q text-q) facts)
                   (ag/sort-facts sort-k sort-d))))
 
-(rf/reg-sub ::network-graph
+(rf/reg-sub ::network-graph-base
             :<- [::all-facts] :<- [::cv-configs]
-            :<- [::filter-type] :<- [::selected-id] :<- [::graph-layout]
-            (fn [[facts cfgs type-k sel-id layout] _]
+            :<- [::filter-type] :<- [::graph-layout]
+            (fn [[facts cfgs type-k layout] _]
               (ag/archive->network-graph
-               facts cfgs
-               {:filter-kind type-k :selected-id sel-id :layout layout})))
+               facts cfgs {:filter-kind type-k :layout layout})))
+
+(rf/reg-sub ::network-graph
+            :<- [::network-graph-base] :<- [::selected-id]
+            (fn [[graph sel-id] _]
+              (ag/apply-selection graph sel-id)))
 
 (rf/reg-sub ::selected-entity
             :<- [::all-facts] :<- [::cv-configs] :<- [::selected-id]

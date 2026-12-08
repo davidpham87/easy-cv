@@ -141,15 +141,17 @@
      [:title (:edge/label edge)]]))
 
 (defn- node-circles
-  "Render highlight ring and main circle for a graph node."
+  "Render main circle and optional highlight ring for a graph node."
   [node r sel? selected-id]
   [:<>
-   (when sel?
-     [:circle {:r (+ r 5.5) :fill "none" :stroke "var(--md-primary, #6366f1)"
-               :stroke-width 2.5 :stroke-dasharray "4 2"}])
-   [:circle {:r r :fill (:node/color node)
+   [:circle {:key :dot :r r :fill (:node/color node)
              :fill-opacity (if (and selected-id (not sel?)) 0.65 0.95)
-             :stroke "#ffffff" :stroke-width 1.8}]])
+             :stroke "#ffffff" :stroke-width 1.8}]
+   (when sel?
+     [:circle {:key :ring :r (+ r 5.5) :fill "none"
+               :stroke "var(--md-primary, #6366f1)"
+               :stroke-width 2.5 :stroke-dasharray "4 2"
+               :pointer-events "none"}])])
 
 (def ^:private node-transition-css
   (str "transform 320ms var(--md-ease-standard, cubic-bezier(0.2,0,0,1)), "

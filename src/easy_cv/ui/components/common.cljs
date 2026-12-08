@@ -140,8 +140,7 @@
   "Renders a MD3 elevated tonal card container."
   [props & children]
   (let [base (cls "rounded-2xl border p-5 m3-card-elevated m3-enter"
-                  "m3-hover-lift" t/text-primary t/md-outline-variant
-                  (:class props))]
+                  t/text-primary t/md-outline-variant (:class props))]
     (into [:div (assoc (dissoc props :class) :class base)] children)))
 
 (defn table-container

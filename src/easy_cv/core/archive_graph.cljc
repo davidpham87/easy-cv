@@ -392,6 +392,21 @@
      :graph/height graph-height
      :graph/layout (or layout :clustered)}))
 
+(defn apply-selection
+  "Update :node/selected? and :edge/highlighted? without recomputing layout."
+  [graph selected-id]
+  (let [sel (some-> selected-id str)
+        hl? (fn [e]
+              (boolean (and sel
+                            (or (= sel (:edge/from e))
+                                (= sel (:edge/to e))))))]
+    (-> graph
+        (update :graph/nodes
+                #(mapv (fn [n] (assoc n :node/selected? (= sel (:node/id n))))
+                       %))
+        (update :graph/edges
+                #(mapv (fn [e] (assoc e :edge/highlighted? (hl? e))) %)))))
+
 (defn- json-normalize
   "Normalize Clojure types (UUID, keyword, set) for clean JSON encoding."
   [v]
