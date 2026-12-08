@@ -18,9 +18,6 @@
   [:all :work :education :volunteer :project :skill
    :document :hobby :person :org :cv/config])
 
-(defn- now-ms [] (.now js/Date))
-(defn- iso-now [] (.toISOString (js/Date.)))
-
 (defn- parse-tags
   "Parse comma-separated tags string into a set of keywords."
   [s]
@@ -52,23 +49,24 @@
 
 (defn build-quick-fact
   "Build a schema-compatible DataScript fact map from quick-entry fields."
-  [{:fact/keys [kind title detail tags-text]}]
-  (let [uid (random-uuid)
-        tags (parse-tags tags-text)
-        base (cond-> {:item/uuid uid}
-               (seq tags) (assoc :item/tags tags))]
-    (case kind
-      :skill (assoc base :skill/name title :skill/category
-                    (if (str/blank? detail) "General" detail))
-      :project (assoc base :project/name title :project/description detail)
-      :hobby (assoc base :hobby/name title :hobby/description detail)
-      :document (assoc base :document/name title :document/type :publication
-                       :document/venue detail)
-      :education (assoc base :history/type :education :history/title title
-                        :history/start-date "2024-01"
-                        :history/description detail)
-      (assoc base :history/type :work :history/title title
-             :history/start-date "2024-01" :history/description detail))))
+  ([qf] (build-quick-fact qf (random-uuid)))
+  ([{:fact/keys [kind title detail tags-text]} uid]
+   (let [uid (or uid (random-uuid))
+         tags (parse-tags tags-text)
+         base (cond-> {:item/uuid uid}
+                (seq tags) (assoc :item/tags tags))]
+     (case kind
+       :skill (assoc base :skill/name title :skill/category
+                     (if (str/blank? detail) "General" detail))
+       :project (assoc base :project/name title :project/description detail)
+       :hobby (assoc base :hobby/name title :hobby/description detail)
+       :document (assoc base :document/name title :document/type :publication
+                        :document/venue detail)
+       :education (assoc base :history/type :education :history/title title
+                         :history/start-date "2024-01"
+                         :history/description detail)
+       (assoc base :history/type :work :history/title title
+              :history/start-date "2024-01" :history/description detail)))))
 
 (defn- facts->sql-rows
   [facts ts]
@@ -114,6 +112,7 @@
    :selected-id nil :hovered-id nil :graph-layout :clustered
    :inspector-format :edn :inspector-copied? false
    :selected-tier :junior :snapshot-label "" :snapshots []
+   :archive/current-snapshot-id nil
    :quick-fact {:fact/kind :skill :fact/title ""
                 :fact/detail "" :fact/tags-text ""}})
 
@@ -182,51 +181,77 @@
 
 (rf/reg-event-fx
  ::add-quick-fact
- (fn [{:keys [db]} _]
+ [(rf/inject-cofx :uuid)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db uuid now-ms]} _]
    (let [qf (get-in db [:archive :quick-fact])]
      (if (str/blank? (:fact/title qf))
        {}
-       {:db (assoc-in db [:archive :quick-fact]
-                      {:fact/kind (:fact/kind qf :skill)
-                       :fact/title "" :fact/detail "" :fact/tags-text ""})
-        :ds/transact [(build-quick-fact qf)]}))))
+       (let [fact (build-quick-fact qf uuid)]
+         (cond-> {:db (assoc-in db [:archive :quick-fact]
+                                {:fact/kind (:fact/kind qf :skill)
+                                 :fact/title "" :fact/detail "" :fact/tags-text ""})
+                  :ds/transact [fact]}
+           (fx-ds/persistence-ready? db)
+           (assoc :worker/send
+                  {:worker/op :persistence/upsert-fact
+                   :worker/payload (fx-ds/fact->persistence-payload
+                                    fact (ag/fact-kind fact) now-ms)})))))))
 
 (rf/reg-event-fx
  ::load-tier-archive
- (fn [{:keys [db]} [_ tier-override]]
+ [(rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms]} [_ tier-override]]
    (let [tier (or tier-override (get-in db [:archive :selected-tier]) :junior)
-         archive (gen/generate-archive tier {:seed (mod (now-ms) 100000)})]
+         archive (gen/generate-archive tier {:seed (mod now-ms 100000)})]
      {:db (assoc-in db [:archive :selected-tier] tier)
       :ds/transact (:archive/tx-data archive)})))
 
 (rf/reg-event-fx
  ::capture-snapshot
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} _]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :uuid)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db uuid now-ms]} _]
    (let [snaps (get-in db [:archive :snapshots] [])
-         parent (:snapshot/id (last snaps))
+         parent (get-in db [:archive :archive/current-snapshot-id])
          raw-lbl (get-in db [:archive :snapshot-label])
          lbl (if (str/blank? raw-lbl)
                (str "Snapshot #" (inc (count snaps))) raw-lbl)
          snap (db/capture-snapshot
-               ds-db {:snapshot/parent parent :snapshot/label lbl
-                      :snapshot/created-at (now-ms)})]
-     {:db (-> db (update-in [:archive :snapshots] (fnil conj []) snap)
-              (assoc-in [:archive :snapshot-label] ""))})))
+               ds-db {:snapshot/id uuid
+                      :snapshot/parent parent
+                      :snapshot/label lbl
+                      :snapshot/created-at now-ms})]
+     (cond-> {:db (-> db
+                      (update-in [:archive :snapshots] (fnil conj []) snap)
+                      (assoc-in [:archive :archive/current-snapshot-id]
+                                (:snapshot/id snap))
+                      (assoc-in [:archive :snapshot-label] ""))}
+       (fx-ds/persistence-ready? db)
+       (assoc :worker/send
+              {:worker/op :persistence/save-snapshot
+               :worker/payload (fx-ds/snapshot->persistence-payload snap)})))))
 
 (rf/reg-event-fx
  ::restore-snapshot
  (fn [{:keys [db]} [_ snap-id]]
    (let [snaps (get-in db [:archive :snapshots] [])
          snap (some #(when (= snap-id (:snapshot/id %)) %) snaps)]
-     (if snap {:ds/restore-snapshot snap} {}))))
+     (if snap
+       {:db (assoc-in db [:archive :archive/current-snapshot-id]
+                      (:snapshot/id snap))
+        :ds/restore-snapshot snap}
+       {}))))
 
 (rf/reg-event-fx
  ::export-sql-json
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} _]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :now-ms)
+  (rf/inject-cofx :iso-now)]
+ (fn [{:keys [db ds-db now-ms iso-now]} _]
    (let [snaps (get-in db [:archive :snapshots] [])
-         payload (build-sql-export-payload ds-db snaps (now-ms) (iso-now))
+         payload (build-sql-export-payload ds-db snaps now-ms iso-now)
          json-str (js/JSON.stringify (clj->js payload) nil 2)]
      {:io/download-file {:io/content json-str
                          :io/filename "easy-cv-sql-export.json"
@@ -247,6 +272,7 @@
          [::inspector-copied? :inspector-copied? false]
          [::selected-tier :selected-tier :junior]
          [::snapshots :snapshots []]
+         [::current-snapshot-id :archive/current-snapshot-id nil]
          [::snapshot-label :snapshot-label ""]
          [::quick-fact :quick-fact
           {:fact/kind :skill :fact/title ""

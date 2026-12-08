@@ -1,6 +1,7 @@
 (ns easy-cv.ui.core
   "Root browser entrypoint, boot effects, and Re-frame MD3 shell."
-  (:require [easy-cv.core.schema :as schema]
+  (:require [clojure.string :as str]
+            [easy-cv.core.schema :as schema]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.fx.persistence]
             [easy-cv.fx.router :as fx-router]
@@ -39,7 +40,39 @@
 (rf/reg-event-fx
  ::persistence-ready
  (fn [{:keys [db]} [_ payload]]
-   {:db (assoc-in db [:ui :persistence] (or payload {:persistence/ok true}))}))
+   (let [info (merge {:persistence/ok true} payload)]
+     {:db (assoc-in db [:ui :persistence] info)
+      :worker/send {:worker/op :persistence/load-all
+                    :worker/payload {:include-archived? false}
+                    :worker/on-success [::persistence-loaded]
+                    :worker/on-error [::persistence-load-error]}})))
+
+(rf/reg-event-fx
+ ::persistence-loaded
+ (fn [{:keys [db]} [_ {:keys [facts cv_configs snapshots]}]]
+   (let [decoded-facts (fx-ds/decode-persisted-facts facts)
+         decoded-configs (fx-ds/decode-persisted-cv-configs cv_configs)
+         decoded-snaps (fx-ds/decode-persisted-snapshots snapshots)
+         has-data? (boolean (or (seq decoded-facts)
+                                (seq decoded-configs)
+                                (seq decoded-snaps)))
+         db1 (assoc-in db [:ui :persistence :persistence/hydrated?] true)]
+     (if-not has-data?
+       {:db db1}
+       {:db (if (seq decoded-snaps)
+              (-> db1
+                  (assoc-in [:archive :snapshots] decoded-snaps)
+                  (assoc-in [:archive :archive/current-snapshot-id]
+                            (:snapshot/id (last decoded-snaps))))
+              db1)
+        :ds/hydrate {:facts decoded-facts
+                     :cv-configs decoded-configs
+                     :latest-snapshot (last decoded-snaps)}}))))
+
+(rf/reg-event-db
+ ::persistence-load-error
+ (fn [db [_ err]]
+   (assoc-in db [:ui :persistence :persistence/load-error] err)))
 
 (rf/reg-event-db
  ::persistence-event
@@ -161,11 +194,31 @@
   []
   (mount-root))
 
+(defn initial-fragment-path
+  "Extracts the SPA route path from a browser hash string (e.g. \"#/editor\" -> \"/editor\")."
+  [hash-str]
+  (let [s (or hash-str "")
+        trimmed (if (str/starts-with? s "#") (subs s 1) s)
+        path (first (str/split trimmed #"\?" 2))]
+    (cond
+      (str/blank? path) "/"
+      (str/starts-with? path "/") path
+      :else (str "/" path))))
+
+(defn- sync-initial-route!
+  "Synchronously seeds [:router :current-route] from window.location.hash before first render."
+  []
+  (when (and (exists? js/window) (.-location js/window))
+    (when-let [match (fx-router/match-path
+                      (initial-fragment-path (.. js/window -location -hash)))]
+      (rf/dispatch-sync [::fx-router/navigated match]))))
+
 (defn ^:export init
   "Application entrypoint invoked on page load."
   []
   (init-malli-registry!)
   (fx-ds/seed-demo-archive!)
+  (sync-initial-route!)
   (fx-router/init-routes!)
   (rf/dispatch-sync [::boot])
   (mount-root))

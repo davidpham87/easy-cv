@@ -1,6 +1,7 @@
 (ns easy-cv.ui.views.editor
   "Code Editor and multi-format I/O view with isolated [:editor] slice."
   (:require [clojure.string :as str]
+            [easy-cv.core.archive-graph :as ag]
             [easy-cv.core.db :as db]
             [easy-cv.core.importer-guide :as guide]
             [easy-cv.core.io :as io]
@@ -130,17 +131,37 @@
          ex (guide/example-payload fmt)]
      (apply-text-to-db db fmt ex "Loaded starter example"))))
 
+(defn- persistence-fx-for-tx
+  [tx-data now-ms]
+  (into []
+        (keep (fn [item]
+                (when (and (map? item) (:item/uuid item))
+                  (if (:cv/id item)
+                    [:worker/send
+                     {:worker/op :persistence/upsert-cv-config
+                      :worker/payload (fx-ds/cv-config->persistence-payload
+                                       item now-ms)}]
+                    [:worker/send
+                     {:worker/op :persistence/upsert-fact
+                      :worker/payload (fx-ds/fact->persistence-payload
+                                       item (ag/fact-kind item) now-ms)}]))))
+        tx-data))
+
 (rf/reg-event-fx
  ::apply-import
- (fn [{:keys [db]} _]
+ [(rf/inject-cofx :now-ms)]
+ (fn [{:keys [db now-ms]} _]
    (let [fmt (get-in db [:editor :format] :edn)
          text (get-in db [:editor :text] "")
          res (parse-editor-source fmt text)]
      (if (:editor/ok? res)
-       (let [tx-data (parsed->tx-data (:editor/data res))]
-         {:db (assoc-in db [:editor :import-msg]
-                        (str "Imported " (count tx-data) " item(s)"))
-          :ds/transact tx-data})
+       (let [tx-data (parsed->tx-data (:editor/data res))
+             persist-fx (when (fx-ds/persistence-ready? db)
+                          (persistence-fx-for-tx tx-data now-ms))]
+         (cond-> {:db (assoc-in db [:editor :import-msg]
+                                (str "Imported " (count tx-data) " item(s)"))
+                  :ds/transact tx-data}
+           (seq persist-fx) (assoc :fx persist-fx)))
        {:db (update db :editor merge
                     {:diagnostics (:editor/diagnostics res)
                      :errors (:editor/errors res)

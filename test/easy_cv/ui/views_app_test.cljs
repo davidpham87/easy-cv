@@ -133,3 +133,53 @@
                :persistence/error-op :persistence/init-error
                :error/message "OPFS denied"}
               (get-in @rf-db/app-db [:ui :persistence])))))))
+
+(deftest persistence-hydration-and-initial-route-test
+  (testing "Persistence ready triggers load-all and hydrates non-empty SQLite state"
+    (reset-demo-conn!)
+    (let [sent (atom [])
+          demo-cnt (count (db/all-facts @fx-ds/conn))
+          snap-u (uuid "99999999-9999-9999-9999-999999999999")
+          fact-u (uuid "88888888-8888-8888-8888-888888888888")
+          snap (db/capture-snapshot @fx-ds/conn
+                                    {:snapshot/id snap-u
+                                     :snapshot/label "Persisted Epoch"
+                                     :snapshot/created-at 1700000005000})
+          snap-payload (fx-ds/snapshot->persistence-payload snap)
+          fact-payload (fx-ds/fact->persistence-payload
+                        {:item/uuid fact-u :skill/name "HydratedSkill"}
+                        :skill 1700000006000)]
+      (rf-test/run-test-sync
+       (rf/reg-fx :worker/send #(swap! sent conj %))
+       (rf/dispatch [::ui-core/persistence-ready {:storage/tier :opfs}])
+       (is (= :persistence/load-all (:worker/op (first @sent))))
+       (is (true? (fx-ds/persistence-ready? @rf-db/app-db)))
+       ;; Empty load-all leaves seeded demo archive intact
+       (rf/dispatch [::ui-core/persistence-loaded
+                     {:facts [] :cv_configs [] :snapshots []}])
+       (is (= demo-cnt (count (db/all-facts @fx-ds/conn))))
+       (is (true? (get-in @rf-db/app-db [:ui :persistence :persistence/hydrated?])))
+       ;; Non-empty load-all hydrates DataScript + snapshots + current-snapshot-id
+       (rf/dispatch [::ui-core/persistence-loaded
+                     {:facts [{:uuid (str fact-u)
+                               :entity_type "skill"
+                               :attrs_transit (:fact/attrs-transit fact-payload)
+                               :updated_at 1700000006000
+                               :archived 0}]
+                      :cv_configs []
+                      :snapshots [{:id (str snap-u)
+                                   :parent_id nil
+                                   :label "Persisted Epoch"
+                                   :schema_version 1
+                                   :db_transit (:snapshot/db-transit snap-payload)
+                                   :created_at 1700000005000}]}])
+       (is (= (inc demo-cnt) (count (db/all-facts @fx-ds/conn))))
+       (is (= snap-u (get-in @rf-db/app-db [:archive :archive/current-snapshot-id])))
+       (is (= 1 (count (get-in @rf-db/app-db [:archive :snapshots])))))))
+  (testing "initial-fragment-path parses hash fragments cleanly for sync routing"
+    (is (= "/" (ui-core/initial-fragment-path "")))
+    (is (= "/" (ui-core/initial-fragment-path "#")))
+    (is (= "/" (ui-core/initial-fragment-path "#/")))
+    (is (= "/editor" (ui-core/initial-fragment-path "#/editor")))
+    (is (= "/preview" (ui-core/initial-fragment-path "#/preview?mode=source")))
+    (is (= "/solver" (ui-core/initial-fragment-path "solver")))))

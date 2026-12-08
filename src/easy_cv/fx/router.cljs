@@ -4,24 +4,51 @@
             [reitit.frontend :as rfront]
             [reitit.frontend.easy :as rfe]))
 
-(defn- route-node
-  [path route-kw]
-  [path (hash-map :name route-kw)])
+(def route-table
+  "Single canonical SPA route table with route key, path segment, and label."
+  [{:route/key :home    :route/path ""        :route/label "Fact Archive"     :route/nav? false}
+   {:route/key :archive :route/path "archive" :route/label "Fact Archive"     :route/nav? true}
+   {:route/key :solver  :route/path "solver"  :route/label "CV Solver"        :route/nav? true}
+   {:route/key :styles  :route/path "styles"  :route/label "Styles"           :route/nav? true}
+   {:route/key :preview :route/path "preview" :route/label "Preview & Export" :route/nav? true}
+   {:route/key :editor  :route/path "editor"  :route/label "Code Editor"      :route/nav? true}
+   {:route/key :io      :route/path "io"      :route/label "Import / Export"  :route/nav? true}])
 
 (def routes
   "SPA route table supporting fragment navigation."
-  ["/"
-   (route-node "" :home)
-   (route-node "archive" :archive)
-   (route-node "solver" :solver)
-   (route-node "styles" :styles)
-   (route-node "preview" :preview)
-   (route-node "editor" :editor)
-   (route-node "io" :io)])
+  (into ["/"]
+        (map (fn [{:route/keys [path key]}]
+               [path {:name key}])
+             route-table)))
 
 (def router
   "Compiled Reitit frontend router."
   (rfront/router routes))
+
+(defn normalize-route
+  "Normalizes nil or :home route keywords to the canonical :archive route."
+  [route-kw]
+  (if (or (nil? route-kw) (= :home route-kw))
+    :archive
+    route-kw))
+
+(defn route-label
+  "Returns the display label for a route keyword from route-table."
+  [route-kw]
+  (let [k (normalize-route route-kw)]
+    (or (some #(when (= k (:route/key %)) (:route/label %)) route-table)
+        "Easy CV")))
+
+(defn href-for
+  "Returns the fragment href for route-kw via Reitit, with safe fallback."
+  ([route-kw] (href-for route-kw nil nil))
+  ([route-kw params] (href-for route-kw params nil))
+  ([route-kw params query]
+   (let [k (normalize-route route-kw)]
+     (try
+       (or (rfe/href k params query) (str "#/" (name k)))
+       (catch :default _
+         (str "#/" (name k)))))))
 
 (defn match-path
   "Purely matches a URL path string against the SPA router."
@@ -64,7 +91,4 @@
  ::route-name
  :<- [::current-route]
  (fn [match _]
-   (let [kw (get-in match [:data :name])]
-     (if (or (nil? kw) (= kw :home))
-       :archive
-       kw))))
+   (normalize-route (get-in match [:data :name]))))

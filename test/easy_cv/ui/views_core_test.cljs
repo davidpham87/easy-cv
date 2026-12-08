@@ -180,3 +180,81 @@
      (and (m/validate schema/CanonicalCV cv)
           (= :article (first hiccup))
           (honeysql/valid-export? export-map)))))
+
+(deftest causal-snapshot-dag-and-coeffects-test
+  (testing "Causal snapshot DAG branches from restored epoch and uses injected coeffects"
+    (reset-test-conn!)
+    (let [uuids (atom [(uuid "11111111-1111-1111-1111-111111111111")
+                       (uuid "22222222-2222-2222-2222-222222222222")
+                       (uuid "33333333-3333-3333-3333-333333333333")
+                       (uuid "44444444-4444-4444-4444-444444444444")])
+          next-uuid! #(let [u (first @uuids)] (swap! uuids rest) u)
+          downloaded (atom nil)]
+      (rf-test/run-test-sync
+       (rf/reg-cofx :uuid (fn [c _] (assoc c :uuid (next-uuid!))))
+       (rf/reg-cofx :now-ms (fn [c _] (assoc c :now-ms 1700000000000)))
+       (rf/reg-cofx :iso-now (fn [c _] (assoc c :iso-now "2026-06-01T12:00:00.000Z")))
+       (rf/reg-fx :io/download-file #(reset! downloaded %))
+       (rf/dispatch [::archive/init])
+       (rf/dispatch [::archive/set-snapshot-label "Root"])
+       (rf/dispatch [::archive/capture-snapshot])
+       (rf/dispatch [::archive/update-quick-fact :fact/title "Clojure"])
+       (rf/dispatch [::archive/add-quick-fact])
+       (rf/dispatch [::archive/set-snapshot-label "Child A"])
+       (rf/dispatch [::archive/capture-snapshot])
+       (let [[s1 s2] @(rf/subscribe [::archive/snapshots])]
+         (is (= (uuid "11111111-1111-1111-1111-111111111111") (:snapshot/id s1)))
+         (is (nil? (:snapshot/parent s1)))
+         (is (= 1700000000000 (:snapshot/created-at s1)))
+         (is (= (uuid "33333333-3333-3333-3333-333333333333") (:snapshot/id s2)))
+         (is (= (:snapshot/id s1) (:snapshot/parent s2)))
+         (is (= (:snapshot/id s2) @(rf/subscribe [::archive/current-snapshot-id])))
+         ;; Restore Root S1 and capture S3 -> parent must be S1 (not S2)
+         (rf/dispatch [::archive/restore-snapshot (:snapshot/id s1)])
+         (is (= (:snapshot/id s1) @(rf/subscribe [::archive/current-snapshot-id])))
+         (rf/dispatch [::archive/set-snapshot-label "Branch B"])
+         (rf/dispatch [::archive/capture-snapshot])
+         (let [s3 (last @(rf/subscribe [::archive/snapshots]))]
+           (is (= (uuid "44444444-4444-4444-4444-444444444444") (:snapshot/id s3)))
+           (is (= (:snapshot/id s1) (:snapshot/parent s3)))
+           (is (= (:snapshot/id s3) @(rf/subscribe [::archive/current-snapshot-id]))))
+         ;; Export uses deterministic :iso-now
+         (rf/dispatch [::archive/export-sql-json])
+         (is (re-find #"2026-06-01T12:00:00\.000Z" (:io/content @downloaded))))))))
+
+(deftest persistence-write-sync-test
+  (testing "Domain writes emit :worker/send payloads when persistence is ready"
+    (reset-test-conn!)
+    (let [sent (atom [])
+          u-fact (uuid "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+          u-snap (uuid "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+          u-cv (uuid "cccccccc-cccc-cccc-cccc-cccccccccccc")
+          uuids (atom [u-fact u-snap u-cv])
+          next-uuid! #(let [u (first @uuids)] (swap! uuids rest) u)]
+      (rf-test/run-test-sync
+       (rf/reg-cofx :uuid (fn [c _] (assoc c :uuid (next-uuid!))))
+       (rf/reg-cofx :now-ms (fn [c _] (assoc c :now-ms 1700000001234)))
+       (rf/reg-fx :worker/send #(swap! sent conj %))
+       (rf/reg-event-db ::mark-ready
+                        (fn [db _]
+                          (assoc-in db [:ui :persistence]
+                                    {:persistence/ok true :storage/tier :opfs})))
+       (rf/dispatch [::mark-ready])
+       (rf/dispatch [::archive/init])
+       (rf/dispatch [::solver/init])
+       (rf/dispatch [::archive/update-quick-fact :fact/title "SQLite"])
+       (rf/dispatch [::archive/add-quick-fact])
+       (rf/dispatch [::archive/capture-snapshot])
+       (rf/dispatch [::solver/set-new-cv-title "Staff Engineer"])
+       (rf/dispatch [::solver/create-cv-target])
+       (rf/dispatch [::solver/include-fact :staff-engineer u-fact])
+       (is (= [:persistence/upsert-fact
+               :persistence/save-snapshot
+               :persistence/upsert-cv-config
+               :persistence/upsert-cv-config]
+              (mapv :worker/op @sent)))
+       (is (= u-fact (get-in @sent [0 :worker/payload :fact/uuid])))
+       (is (= 1700000001234 (get-in @sent [0 :worker/payload :fact/updated-at])))
+       (is (= u-snap (get-in @sent [1 :worker/payload :snapshot/id])))
+       (is (= u-cv (get-in @sent [2 :worker/payload :cv/uuid])))
+       (is (= u-cv (get-in @sent [3 :worker/payload :cv/uuid])))))))

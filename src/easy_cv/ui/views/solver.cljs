@@ -105,14 +105,16 @@
 
 (rf/reg-event-fx
  ::create-cv-target
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [db ds-db]} _]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :uuid)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db uuid now-ms]} _]
    (let [title (str/trim (get-in db [:solver :new-cv-title] ""))]
      (if (str/blank? title)
        {}
        (let [cv-id (slug->cv-id title)
              person-id (first-person-uuid ds-db)
-             cfg (cond-> {:item/uuid (random-uuid)
+             cfg (cond-> {:item/uuid uuid
                           :cv/id cv-id
                           :cv/title title
                           :cv/include #{}
@@ -121,53 +123,69 @@
                           :cv/section-order solver/default-section-order
                           :cv/style solver/default-style}
                    person-id (assoc :cv/person person-id))]
-         {:db (-> db
-                  (assoc-in [:solver :active-cv-id] cv-id)
-                  (assoc-in [:solver :new-cv-title] ""))
-          :ds/transact [cfg]})))))
+         (cond-> {:db (-> db
+                          (assoc-in [:solver :active-cv-id] cv-id)
+                          (assoc-in [:solver :new-cv-title] ""))
+                  :ds/transact [cfg]}
+           (fx-ds/persistence-ready? db)
+           (assoc :worker/send
+                  {:worker/op :persistence/upsert-cv-config
+                   :worker/payload (fx-ds/cv-config->persistence-payload
+                                    ds-db cfg now-ms)})))))))
 
 (defn- update-config-tx
-  "Build :ds/transact effect updating active CVConfig via f."
-  [ds-db cv-id f]
+  "Build :ds/transact (and optional :worker/send) effect updating active CVConfig via f."
+  [db ds-db now-ms cv-id f]
   (if-let [cfg (db/find-cv-config ds-db cv-id)]
-    {:ds/transact [(merge {:db/id [:cv/id cv-id]} (f cfg))]}
+    (let [patch (f cfg)
+          updated-cfg (merge cfg patch)]
+      (cond-> {:ds/transact [(merge {:db/id [:cv/id cv-id]} patch)]}
+        (fx-ds/persistence-ready? db)
+        (assoc :worker/send
+               {:worker/op :persistence/upsert-cv-config
+                :worker/payload (fx-ds/cv-config->persistence-payload
+                                 ds-db updated-cfg now-ms)})))
     {}))
 
 (rf/reg-event-fx
  ::include-fact
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [ds-db]} [_ cv-id item-uuid]]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
    (update-config-tx
-    ds-db cv-id
+    db ds-db now-ms cv-id
     (fn [cfg]
       {:cv/include (conj (set (:cv/include cfg)) item-uuid)
        :cv/exclude (disj (set (:cv/exclude cfg)) item-uuid)}))))
 
 (rf/reg-event-fx
  ::exclude-fact
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [ds-db]} [_ cv-id item-uuid]]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
    (update-config-tx
-    ds-db cv-id
+    db ds-db now-ms cv-id
     (fn [cfg]
       {:cv/exclude (conj (set (:cv/exclude cfg)) item-uuid)}))))
 
 (rf/reg-event-fx
  ::reset-fact
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [ds-db]} [_ cv-id item-uuid]]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
    (update-config-tx
-    ds-db cv-id
+    db ds-db now-ms cv-id
     (fn [cfg]
       {:cv/include (disj (set (:cv/include cfg)) item-uuid)
        :cv/exclude (disj (set (:cv/exclude cfg)) item-uuid)}))))
 
 (rf/reg-event-fx
  ::set-override
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [ds-db]} [_ cv-id item-uuid field text]]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid field text]]
    (update-config-tx
-    ds-db cv-id
+    db ds-db now-ms cv-id
     (fn [cfg]
       (let [ov (or (:cv/overrides cfg) {})
             cur (get ov item-uuid {})
@@ -180,19 +198,21 @@
 
 (rf/reg-event-fx
  ::clear-override
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [ds-db]} [_ cv-id item-uuid]]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db now-ms]} [_ cv-id item-uuid]]
    (update-config-tx
-    ds-db cv-id
+    db ds-db now-ms cv-id
     (fn [cfg]
       {:cv/overrides (dissoc (or (:cv/overrides cfg) {}) item-uuid)}))))
 
 (rf/reg-event-fx
  ::move-section
- [(rf/inject-cofx ::ds-db)]
- (fn [{:keys [ds-db]} [_ cv-id sec-id dir]]
+ [(rf/inject-cofx ::ds-db)
+  (rf/inject-cofx :now-ms)]
+ (fn [{:keys [db ds-db now-ms]} [_ cv-id sec-id dir]]
    (update-config-tx
-    ds-db cv-id
+    db ds-db now-ms cv-id
     (fn [cfg]
       {:cv/section-order (swap-section-order (:cv/section-order cfg)
                                              sec-id dir)}))))
