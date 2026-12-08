@@ -110,10 +110,11 @@
       (str "· " (:node/sublabel node))])])
 
 (defn- hover-tooltip-bar
-  "Render MD3 tonal tooltip bar for the hovered graph node."
-  [nodes hovered-id]
-  (let [node (when hovered-id
-               (some #(when (= hovered-id (:node/id %)) %) nodes))]
+  "Render MD3 tonal tooltip bar for the hovered or selected graph node."
+  [nodes hovered-id selected-id]
+  (let [active-id (or hovered-id selected-id)
+        node (when active-id
+               (some #(when (= active-id (:node/id %)) %) nodes))]
     [:div {:class (str "mb-2 px-3 py-1.5 rounded-xl border text-xs flex "
                        "items-center justify-between min-h-[30px] "
                        "m3-tonal-surface " t/md-outline-variant)
@@ -121,7 +122,7 @@
      (if node
        [hover-node-info node]
        [:span {:class t/text-muted}
-        "Hover a node for details; click any node or row to inspect."])]))
+        "Tap or click any node or row to inspect; hover for quick details."])]))
 
 (defn- graph-edge-el
   "Render one SVG relationship edge line with highlight transition."
@@ -141,9 +142,10 @@
      [:title (:edge/label edge)]]))
 
 (defn- node-circles
-  "Render main circle and optional highlight ring for a graph node."
+  "Render enlarged transparent tap target, main circle, and optional highlight ring."
   [node r sel? selected-id]
   [:<>
+   [:circle {:key :hit :r (max 18 (+ r 8)) :fill "transparent" :stroke "none"}]
    [:circle {:key :dot :r r :fill (:node/color node)
              :fill-opacity (if (and selected-id (not sel?)) 0.65 0.95)
              :stroke "#ffffff" :stroke-width 1.8}]
@@ -157,19 +159,33 @@
   (str "transform 320ms var(--md-ease-standard, cubic-bezier(0.2,0,0,1)), "
        "opacity 200ms ease"))
 
+(defn- mouse-pointer?
+  "Return true only for actual mouse pointer events (avoids touch hover-swallow)."
+  [e]
+  (= "mouse" (.-pointerType e)))
+
 (defn- graph-node-el
-  "Render one clickable, GPU-animated SVG node group."
+  "Render one clickable/tappable, GPU-animated SVG node group."
   [node selected-id on-select on-hover]
   (let [nid (:node/id node)
         r (:node/r node)
+        sel? (boolean (:node/selected? node))
         xform (str "translate(" (:node/x node) "," (:node/y node) ")")]
-    [:g {:key nid :class "graph-node cursor-pointer"
+    [:g {:key nid :class "graph-node cursor-pointer touch-manipulation"
+         :role "button" :tab-index 0 :aria-pressed sel?
+         :aria-label (:node/label node)
          :data-testid (str "graph-node-" nid) :transform xform
          :style {:transition node-transition-css}
          :on-click #(when on-select (on-select nid))
-         :on-mouse-enter #(when on-hover (on-hover nid))
-         :on-mouse-leave #(when on-hover (on-hover nil))}
-     [node-circles node r (:node/selected? node) selected-id]
+         :on-key-down (fn [e]
+                        (when (or (= "Enter" (.-key e)) (= " " (.-key e)))
+                          (.preventDefault e)
+                          (when on-select (on-select nid))))
+         :on-pointer-enter #(when (and on-hover (mouse-pointer? %))
+                              (on-hover nid))
+         :on-pointer-leave #(when (and on-hover (mouse-pointer? %))
+                              (on-hover nil))}
+     [node-circles node r sel? selected-id]
      [:text {:y (+ r 12) :text-anchor "middle" :font-size "9"
              :fill "var(--text-secondary, #64748b)"
              :class "pointer-events-none select-none"}
@@ -202,12 +218,14 @@
     [:svg {:data-testid "archive-network-graph"
            :viewBox (or (:graph/viewbox graph) ag/graph-viewbox)
            :role "img" :aria-label "Archive Knowledge Network Graph"
-           :class (str "w-full h-72 rounded-xl border "
+           :class (str "w-full h-72 rounded-xl border touch-manipulation "
                        t/md-outline-variant " " t/bg-input)}
-     [:g {:class "graph-edges"}
-      (for [edge edges] (graph-edge-el edge selected-id))]
-     [:g {:class "graph-nodes"}
-      (for [node nodes] (graph-node-el node selected-id on-select on-hover))]]))
+     (into [:g {:class "graph-edges"}]
+           (map #(graph-edge-el % selected-id))
+           edges)
+     (into [:g {:class "graph-nodes"}]
+           (map #(graph-node-el % selected-id on-select on-hover))
+           nodes)]))
 
 (defn network-graph-panel
   "Render MD3 interactive SVG Network Graph panel with legend and tooltips."
@@ -222,7 +240,7 @@
       [graph-toolbar-actions
        nodes edges mode selected-id on-toggle-layout on-reset]]
      [legend-bar nodes]
-     [hover-tooltip-bar nodes hovered-id]
+     [hover-tooltip-bar nodes hovered-id selected-id]
      (if (empty? nodes)
        [:div {:class (str "h-48 flex items-center justify-center rounded-xl "
                           "border text-sm " t/md-outline-variant " "
