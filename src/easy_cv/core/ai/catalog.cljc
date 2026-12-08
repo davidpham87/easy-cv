@@ -31,6 +31,18 @@
     :model/default? false
     :model/description "Larger Gemma 4 4B instruction-tuned model for higher-accuracy resume parsing and tailoring."}
 
+   :smollm2-360m
+   {:model/id :smollm2-360m
+    :model/role :llm
+    :model/name "SmolLM2 360M Instruct (Mobile-Safe)"
+    :model/repo "onnx-community/SmolLM2-360M-Instruct"
+    :model/backend :transformers-js
+    :model/dtype "q4"
+    :model/fallback-dtype "q8"
+    :model/mobile-safe? true
+    :model/default? false
+    :model/description "Lightweight ~220 MB instruction-tuned LLM safe for iPhone/iOS Safari (WASM & WebGPU)."}
+
    :mediapipe-embeddinggemma-2
    {:model/id :mediapipe-embeddinggemma-2
     :model/role :decision
@@ -44,12 +56,34 @@
    :onnx-embeddinggemma-2
    {:model/id :onnx-embeddinggemma-2
     :model/role :decision
-    :model/name "EmbeddingGemma 2 ONNX (q4 fallback)"
+    :model/name "EmbeddingGemma 2 ONNX (WebGPU q4)"
     :model/repo "onnx-community/embeddinggemma-2-ONNX"
     :model/backend :transformers-js
     :model/dtype "q4"
     :model/default? false
-    :model/description "Transformers.js q4 EmbeddingGemma 2 fallback for cosine-similarity fact ranking."}})
+    :model/description "Transformers.js WebGPU q4 EmbeddingGemma 2 for cosine-similarity fact ranking."}
+
+   :onnx-embeddinggemma-2-wasm
+   {:model/id :onnx-embeddinggemma-2-wasm
+    :model/role :decision
+    :model/name "EmbeddingGemma 2 ONNX (WASM-Safe)"
+    :model/repo "sjenit/embeddinggemma-2-ONNX-wasm"
+    :model/backend :transformers-js
+    :model/dtype "q4"
+    :model/mobile-safe? true
+    :model/default? false
+    :model/description "EmbeddingGemma 2 ONNX with standard WASM ops (avoids GatherBlockQuantized)."}
+
+   :minilm-l6-v2
+   {:model/id :minilm-l6-v2
+    :model/role :decision
+    :model/name "All-MiniLM-L6-v2 (~23 MB Mobile-Safe)"
+    :model/repo "Xenova/all-MiniLM-L6-v2"
+    :model/backend :transformers-js
+    :model/dtype "q8"
+    :model/mobile-safe? true
+    :model/default? false
+    :model/description "Compact ~23 MB universal WASM embedding model for mobile and low-memory browsers."}})
 
 (def default-llm-id :gemma-4-e2b)
 (def default-decision-model-id :mediapipe-embeddinggemma-2)

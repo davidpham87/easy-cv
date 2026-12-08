@@ -248,6 +248,28 @@
        (assoc-in [:ai-chat :decision-error] (or error "Failed to load Decision Model."))
        (assoc-in [:ai-chat :job-scoring?] false))))
 
+(defn- reset-status-on-worker-error
+  [status]
+  (if (= status :loading) :error :idle))
+
+(rf/reg-event-db
+ :ai/worker-error
+ (fn [db [_ {:keys [error]}]]
+   (let [msg (or error "AI Web Worker failed unexpectedly. Try reloading the model.")
+         llm-st (get-in db [:ai-chat :llm-status])
+         dec-st (get-in db [:ai-chat :decision-status])]
+     (-> db
+         (assoc-in [:ai-chat :llm-status] (reset-status-on-worker-error llm-st))
+         (assoc-in [:ai-chat :decision-status] (reset-status-on-worker-error dec-st))
+         (assoc-in [:ai-chat :llm-error] msg)
+         (assoc-in [:ai-chat :decision-error] msg)
+         (assoc-in [:ai-chat :generating?] false)
+         (assoc-in [:ai-chat :active-req-id] nil)
+         (assoc-in [:ai-chat :streaming-text] "")
+         (assoc-in [:ai-chat :job-scoring?] false)
+         (append-msg {:role :system
+                      :text (str "AI Worker error: " msg)})))))
+
 ;; ---------------------------------------------------------------------------
 ;; Document Upload & Extraction Events
 ;; ---------------------------------------------------------------------------

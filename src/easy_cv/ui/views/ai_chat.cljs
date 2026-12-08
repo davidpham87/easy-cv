@@ -20,7 +20,18 @@
 
 (def ^:private llm-display-labels
   {:gemma-4-e2b "Gemma 4 E2B (WebGPU)"
-   :gemma-4-e4b "Gemma 4 E4B (WebGPU)"})
+   :gemma-4-e4b "Gemma 4 E4B (WebGPU)"
+   :smollm2-360m "SmolLM2 360M (Mobile-Safe)"})
+
+(defn- ios-device?
+  []
+  (when (exists? js/navigator)
+    (let [ua (or (.-userAgent js/navigator) "")
+          platform (or (.-platform js/navigator) "")
+          touch (or (.-maxTouchPoints js/navigator) 0)]
+      (boolean
+       (or (re-find #"(?i)iPhone|iPad|iPod" ua)
+           (and (= platform "MacIntel") (> touch 1)))))))
 
 (def ^:private starter-prompts
   ["Extract facts from pasted text"
@@ -80,6 +91,23 @@
       [:div {:class (cls "h-full transition-all duration-200 rounded-full" t/bg-button-primary)
              :style {:width (str pct "%")}}]]]))
 
+(defn- ios-mobile-hint
+  [selected-llm-id]
+  (when (ios-device?)
+    [:div {:data-testid "ai-ios-hint"
+           :class (cls "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px]"
+                       t/md-secondary-container t/md-on-secondary-container t/md-outline-variant)}
+     [:span
+      "iOS Safari limits tab RAM (~1.5–2 GB). Use "
+      [:strong "SmolLM2 360M (Mobile-Safe)"]
+      " instead of 3–5 GB Gemma 4 E2B/E4B; Decision Model automatically uses WASM-safe EmbeddingGemma 2 / MiniLM."]
+     (when (not= selected-llm-id :smollm2-360m)
+       [common/button
+        {:size :xs
+         :variant :tonal
+         :on-click #(rf/dispatch [::ev/set-selected-llm :smollm2-360m])}
+        "Use SmolLM2 360M"])]))
+
 (defn- llm-controls-row
   [{:keys [selected-llm-id llm-status llm-device llm-progress llm-error]}]
   [:div {:class "space-y-2"}
@@ -109,7 +137,7 @@
      (llm-status-label llm-status llm-device)]]
    (when (= llm-status :loading)
      [progress-bar llm-progress])
-   (when (and (= llm-status :error) llm-error)
+   (when llm-error
      [:div {:class (cls "text-xs" t/text-danger)} llm-error])])
 
 (defn- decision-controls-row
@@ -133,13 +161,14 @@
      "Instant local BM25 scoring works immediately before download."]]
    (when (= decision-status :loading)
      [progress-bar decision-progress])
-   (when (and (= decision-status :error) decision-error)
+   (when decision-error
      [:div {:class (cls "text-xs" t/text-danger)} decision-error])])
 
 (defn- model-decision-bar
   [slice]
   [:div {:class (cls "p-3 border-b space-y-2.5 shrink-0"
                      t/md-surface-container t/md-outline-variant)}
+   [ios-mobile-hint (:selected-llm-id slice)]
    [llm-controls-row slice]
    [decision-controls-row slice]])
 

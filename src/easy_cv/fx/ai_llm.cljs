@@ -125,6 +125,13 @@
                          (get-in callbacks [:decision cb-key]))
     nil))
 
+(defn- reset-worker!
+  []
+  (when-let [^js w @worker-atom]
+    (try (.terminate w) (catch :default _ nil)))
+  (reset! worker-atom nil)
+  (reset! callbacks-atom {:llm nil :decision nil :requests {}}))
+
 (defn- handle-worker-message!
   [^js event]
   (when-let [raw (.-data event)]
@@ -132,13 +139,18 @@
       (when-let [route (get message-routes (:type msg))]
         (let [req-id (:reqId msg)
               cb (resolve-callback @callbacks-atom req-id route)]
+          (when (= "worker-error" (:type msg))
+            (swap! callbacks-atom assoc :requests {}))
           (when (and (:terminal? route) req-id)
             (swap! callbacks-atom update :requests dissoc req-id))
           (dispatch-ev! cb (:fallback route) ((:payload route) msg)))))))
 
 (defn- handle-worker-error!
   [^js err]
-  (let [message (or (.-message err) (str err))]
+  (let [message (or (and err (.-message err))
+                    (str err)
+                    "AI Web Worker encountered an unexpected error.")]
+    (reset-worker!)
     (rf/dispatch [:ai/worker-error {:error message}])))
 
 (defn ensure-worker!
@@ -227,10 +239,7 @@
 (defn terminate-worker!
   "Terminate the active AI Web Worker and clear callback state."
   [_]
-  (when-let [^js w @worker-atom]
-    (.terminate w)
-    (reset! worker-atom nil)
-    (reset! callbacks-atom {:llm nil :decision nil :requests {}})))
+  (reset-worker!))
 
 (rf/reg-fx :ai/load-llm load-llm-fx!)
 (rf/reg-fx :ai/load-decision-model load-decision-model-fx!)
