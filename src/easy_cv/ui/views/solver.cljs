@@ -280,8 +280,8 @@
 (defn- new-target-form
   "Render input and button to create a new CV target."
   [new-title]
-  [:div {:class "flex gap-2 items-end"}
-   [:div {:class "flex-grow"}
+  [:div {:class "flex flex-wrap sm:flex-nowrap gap-2 items-end"}
+   [:div {:class "flex-grow min-w-0"}
     [common/label "New CV Target"]
     [common/input (with-val {:placeholder "Staff Backend CV"
                              :on-change-event [::set-new-cv-title]}
@@ -335,7 +335,7 @@
   [cfg items]
   [common/card {:class "mb-4"}
    [common/section-header "Fact Include / Exclude"]
-   [common/table-container {}
+   [common/table-container {:class "overflow-x-auto"}
     [common/table {}
      [common/thead {}
       [common/tr {}
@@ -348,7 +348,7 @@
 (defn- override-actions
   "Render Apply Override and Clear action buttons."
   [cv-id uid fld txt]
-  [:div {:class "flex gap-2"}
+  [:div {:class "flex flex-wrap gap-2"}
    [common/button {:variant :primary :size :sm :disabled (nil? uid)
                    :on-click #(rf/dispatch [::set-override cv-id uid fld txt])}
     "Apply Override"]
@@ -376,7 +376,7 @@
     [common/card {}
      [common/section-header "Per-CV Overrides"]
      [:div {:class "space-y-2"}
-      [:div {:class (str "text-xs " t/text-muted)}
+      [:div {:class (str "text-xs break-all " t/text-muted)}
        (if uid (str "Selected UUID: " uid) "Pick a fact row -> Edit")]
       [override-field-select fld]
       [common/input (with-val {:placeholder "Override value..."
@@ -388,7 +388,7 @@
   "Render a single section row with count and Up/Down reorder buttons."
   [cv-id sec-id cnt]
   [:div {:key (name sec-id)
-         :class "flex items-center justify-between text-sm"}
+         :class "flex flex-wrap items-center justify-between gap-2 text-sm"}
    [:span (str (name sec-id) " (" cnt ")")]
    [:div {:class "flex gap-1"}
     [action-btn "Up" :default [::move-section cv-id sec-id :up]]
@@ -413,7 +413,7 @@
         total (reduce + 0 (map (comp count :section/items)
                                (:cv/sections solved)))]
     [common/card {}
-     [:div {:class "flex items-center justify-between mb-2"}
+     [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-2"}
       [:h3 {:class "font-semibold"}
        (str "Solved: " (or (:cv/title solved) "None") " (" total " items)")]
       [common/button {:size :xs :on-click #(rf/dispatch [::toggle-preview])}
@@ -430,8 +430,10 @@
         items @(rf/subscribe [::candidate-items])
         solved @(rf/subscribe [::solved-cv])
         counts @(rf/subscribe [::section-counts])]
-    [layout/split-view {:ratio :1-1}
-     [:div {:class "p-4"}
+    [layout/split-view {:ratio :1-1
+                        :left-label "Rules & Overrides"
+                        :right-label "Sections & Preview"}
+     [:div {:class "p-4 lg:p-6 min-w-0"}
       [common/page-header
        "Multi-CV Solver"
        [:span {:class (str "text-sm " t/text-muted)}
@@ -439,6 +441,6 @@
       [target-selector-card configs (:cv/id cfg)]
       (when cfg [fact-inclusion-card cfg items])
       (when cfg [override-editor-card cfg])]
-     [:div {:class "p-4"}
+     [:div {:class "p-4 lg:p-6 min-w-0"}
       (when cfg [section-order-card cfg counts])
       [solved-inspector-card solved]]]))

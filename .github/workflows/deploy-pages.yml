@@ -1,0 +1,107 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [ release ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Prepare java
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+    - name: Install clojure tools
+      uses: DeLaGuardo/setup-clojure@12.5
+      with:
+        cli: 'latest'
+    - name: Install Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Cache deps.edn, .shadow-cljs and node modules
+      uses: actions/cache@v4
+      with:
+        path: |
+          .shadow-cljs
+          ~/.m2/repository
+          ~/.gitlibs
+          ~/.deps.clj
+          .cpcache
+          node_modules
+        key: ${{ runner.os }}-ci-${{ hashFiles('deps.edn', 'package.json') }}
+        restore-keys: |
+          ${{ runner.os }}-ci-
+    - name: Cache BusyTeX LaTeX WASM assets
+      uses: actions/cache@v4
+      with:
+        path: public/core
+        key: ${{ runner.os }}-busytex-${{ hashFiles('package.json') }}
+    - name: Run Clojure tests
+      run: clojure -X:test
+    - name: Install npm dependencies
+      run: npm install
+    - name: Compile and run shadow-cljs node tests
+      run: npx shadow-cljs compile test
+    - name: Build release bundle
+      run: npm run release
+    - name: Download BusyTeX LaTeX WASM assets
+      run: |
+        set -euo pipefail
+        if [ ! -s public/core/busytex/busytex.wasm ] || [ ! -s public/core/busytex/texlive-recommended.data ]; then
+          npm run latex:assets
+        fi
+    - name: Verify release build and LaTeX WASM artifacts
+      run: |
+        set -euo pipefail
+        for f in \
+          public/index.html \
+          public/coi-serviceworker.js \
+          public/css/app.css \
+          public/js/main.js \
+          public/js/shared.js \
+          public/js/persistence-worker.js \
+          public/js/sqlite3.wasm \
+          public/js/sqlite3-opfs-async-proxy.js \
+          public/core/busytex/busytex.wasm \
+          public/core/busytex/busytex_worker.js \
+          public/core/busytex/texlive-recommended.js \
+          public/core/busytex/texlive-recommended.data; do
+          if [ ! -s "$f" ]; then
+            echo "Missing or empty required artifact: $f" >&2
+            exit 1
+          fi
+        done
+    - name: Stage dist-pages directory
+      run: |
+        set -euo pipefail
+        rm -rf dist-pages
+        mkdir -p dist-pages
+        cp -a public/. dist-pages/
+        rm -f dist-pages/css/input.css dist-pages/js/manifest.edn
+        touch dist-pages/.nojekyll
+    - name: Setup Pages
+      uses: actions/configure-pages@v5
+    - name: Upload Pages artifact
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: dist-pages
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v4

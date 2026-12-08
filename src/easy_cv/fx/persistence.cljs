@@ -6,7 +6,18 @@
 
 (defonce ^:private bus-atom (atom nil))
 
-(def ^:private default-worker-url "/js/persistence-worker.js")
+(defn resolve-asset-url
+  "Resolve a relative asset path against document.baseURI when available."
+  [rel-path]
+  (if (and (exists? js/document)
+           (not-empty (.-baseURI js/document))
+           (exists? js/URL))
+    (.-href (js/URL. rel-path (.-baseURI js/document)))
+    rel-path))
+
+(defn- default-worker-url
+  []
+  (resolve-asset-url "js/persistence-worker.js"))
 
 (defn download-file!
   "Triggers a browser file download from string or byte-array content."
@@ -23,11 +34,11 @@
 
 (defn init-persistence!
   "Starts or restarts the persistence Web Worker RPC bus."
-  [{:persistence/keys [worker-url factory on-ready on-event]
-    :or {worker-url default-worker-url}}]
+  [{:persistence/keys [worker-url factory on-ready on-event]}]
   (when-let [prev @bus-atom]
     (worker/terminate! prev))
-  (let [dispatch-ev! (fn [msg]
+  (let [resolved-url (or worker-url (default-worker-url))
+        dispatch-ev! (fn [msg]
                        (let [op (:msg/op msg)]
                          (cond
                            (and (= :persistence/ready op) on-ready)
@@ -35,7 +46,7 @@
                            on-event
                            (rf/dispatch (conj on-event msg)))))
         bus (worker/create-rpc-bus!
-             worker-url
+             resolved-url
              (cond-> {:worker/on-event dispatch-ev!}
                factory (assoc :worker/factory factory)))]
     (reset! bus-atom bus)

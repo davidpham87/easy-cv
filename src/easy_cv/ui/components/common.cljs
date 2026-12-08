@@ -195,8 +195,8 @@
 (defn page-header
   "Renders an MD3 headline page header with optional right actions."
   [text & children]
-  (into [:div {:class (cls "flex items-center justify-between mb-6 pb-3"
-                           "border-b" t/md-outline-variant)}
+  (into [:div {:class (cls "flex flex-wrap items-center justify-between gap-2"
+                           "mb-6 pb-3 border-b" t/md-outline-variant)}
          [:h2 {:class (cls "text-2xl font-bold tracking-tight"
                            t/text-accent)} text]]
         children))
@@ -204,7 +204,7 @@
 (defn section-header
   "Renders an MD3 section header with optional right actions."
   [text & children]
-  (into [:div {:class "flex items-center justify-between mb-4"}
+  (into [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-4"}
          [:h3 {:class (cls "text-lg font-semibold tracking-tight"
                            t/text-accent)} text]]
         children))
