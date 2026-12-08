@@ -149,8 +149,9 @@
         exp-sub (if (= :position-first title-order)
                   "Analytical Labs" "Principal Engineer")
         exp-htm (str "<div class=\"cv-item-title\"><strong>" exp-pri
-                     "</strong></div><div class=\"cv-item-sub\">"
-                     "<em class=\"cv-subtitle\">" exp-sub "</em>")]
+                     "</strong><span class=\"cv-dates\">2022-01 &ndash; Present"
+                     "</span></div><div class=\"cv-item-sub\">"
+                     "<em class=\"cv-subtitle\">" exp-sub "</em></div>")]
     (and (= exp-pri (:pdf/title pdf-it))
          (= exp-sub (:pdf/subtitle pdf-it))
          (str/includes? htm exp-htm)
@@ -290,3 +291,53 @@
       (is (str/includes? htm "https://ada.dev"))
       (is (str/includes? sw-css "--cv-top-border:#dc2626;"))
       (is (str/includes? sw-css "border-top:4px solid var(--cv-top-border)")))))
+
+(defn- date-align-fixture-cv
+  []
+  {:cv/id :date-align
+   :cv/title "Date Align CV"
+   :cv/schema-version 1
+   :cv/style {:theme :modern-minimal :layout :single-col}
+   :cv/person {:person/name "Ada Lovelace"}
+   :cv/sections
+   [{:section/id :work
+     :section/items [{:history/title "Staff Engineer"
+                      :history/organization {:org/name "Acme"}
+                      :history/start-date "2023-01"
+                      :history/end-date "2025-01"}]}
+    {:section/id :projects
+     :section/items [{:project/name "Easy CV"
+                      :project/start-date "2024-01"
+                      :project/end-date "2024-12"}]}]})
+
+(deftest date-aligned-with-title-test
+  (testing "Dates align on the title row for subtitle and no-subtitle entries"
+    (let [cv (date-align-fixture-cv)
+          htm (html/render-html cv)
+          ed-tex (latex/render-tex cv {:latex-template :editorial-two-col})]
+      (is (str/includes?
+           htm
+           (str ".cv-item-title{display:flex;justify-content:space-between;"
+                "align-items:baseline;gap:.5rem}")))
+      (is (str/includes?
+           htm
+           (str "<div class=\"cv-item-title\"><strong>Acme</strong>"
+                "<span class=\"cv-dates\">2023-01 &ndash; 2025-01</span></div>"
+                "<div class=\"cv-item-sub\"><em class=\"cv-subtitle\">"
+                "Staff Engineer</em></div>")))
+      (is (str/includes?
+           htm
+           (str "<div class=\"cv-item-title\"><strong>Easy CV</strong>"
+                "<span class=\"cv-dates\">2024-01 &ndash; 2024-12</span>"
+                "</div></li>")))
+      (is (= 1 (count-occurrences htm "class=\"cv-item-sub\"")))
+      (is (str/includes?
+           ed-tex
+           (str "\\newcommand{\\cventry}[4]{\\par\\noindent"
+                "\\textbf{\\color{cvlink}#1}"
+                "\\cvif{#3}{\\hfill\\textbf{#3}}"
+                "\\cvif{#2}{\\par\\noindent\\textit{#2}}")))
+      #?(:cljs
+         (let [tree (pr-str (cv-blocks/cv-preview cv))]
+           (is (str/includes? tree "\"2023-01 — 2025-01\""))
+           (is (str/includes? tree "\"2024-01 — 2024-12\"")))))))

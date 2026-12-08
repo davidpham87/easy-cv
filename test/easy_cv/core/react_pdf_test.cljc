@@ -50,12 +50,14 @@
                             {:title title :subtitle sub
                              :meta "2020 - 2024" :layout ly})
                       short-spec (rp/title-layout-spec
-                                  {:title "Short" :meta "2024" :layout ly})]
+                                  {:title "Short" :subtitle sub
+                                   :meta "2024" :layout ly})]
                   (and (<= (:font-size spec) (:font-size short-spec))
-                       (if (and (not has-sub?)
-                                (> n (if (= ly :single-col) 46 28)))
-                         (:stack-meta? spec)
-                         (not (:stack-meta? spec)))))))
+                       (not (:stack-meta? short-spec))
+                       (not (:stack-sub-meta? spec))
+                       (not (:stack-sub-meta? short-spec))
+                       (= (:stack-meta? spec)
+                          (> n (if (= ly :single-col) 46 28)))))))
 
 (defspec header-name-shrinks-for-long-names-pbt 40
   (prop/for-all [short-n (gen/choose 3 25)
