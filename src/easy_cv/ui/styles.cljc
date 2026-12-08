@@ -16,7 +16,11 @@
    [:chip-bg {:optional true} HexColor]
    [:chip-fg {:optional true} HexColor]
    [:chip-border {:optional true} HexColor]
-   [:sheet-bg {:optional true} HexColor]])
+   [:sheet-bg {:optional true} HexColor]
+   [:text {:optional true} HexColor]
+   [:muted {:optional true} HexColor]
+   [:item-title {:optional true} HexColor]
+   [:top-border {:optional true} HexColor]])
 
 (def StyleConfig
   "Malli schema for CV style preset and color selection."
@@ -175,9 +179,11 @@
     :main-col "w-full"
     :side-col "w-full"}
    :compact-grid
-   {:body "grid grid-cols-1 md:grid-cols-3 gap-4"
-    :main-col "md:col-span-2 grid grid-cols-1 gap-3"
-    :side-col "md:col-span-1 border-t md:border-t-0 md:border-l md:pl-4"}})
+   {:body "grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-4"
+    :main-col "md:col-span-2 print:col-span-2 grid grid-cols-1 gap-3"
+    :side-col (str "md:col-span-1 print:col-span-1 border-t md:border-t-0 "
+                   "print:border-t-0 md:border-l print:border-l "
+                   "md:pl-4 print:pl-4")}})
 
 (def font-presets
   "Typography presets pairing Tailwind font classes with CSS stacks."
@@ -263,6 +269,55 @@
     :chip-bg "#f4f4f5" :chip-fg "#18181b" :chip-border "#d4d4d8"
     :sheet-bg "#ffffff"}})
 
+(def design->colors
+  "Pure hex color map matching each design preset in design-presets."
+  {:academic
+   {:sheet-bg "#ffffff" :text "#1c1917" :muted "#57534e" :item-title "#1c1917"
+    :header-fg "#0c0a09" :accent "#292524"
+    :chip-bg "#f5f5f4" :chip-fg "#292524" :chip-border "#d6d3d1"}
+   :minimal
+   {:sheet-bg "#ffffff" :text "#171717" :muted "#737373" :item-title "#171717"
+    :header-fg "#0a0a0a" :accent "#525252"
+    :chip-bg "#f5f5f5" :chip-fg "#404040" :chip-border "#e5e5e5"}
+   :modern
+   {:sheet-bg "#ffffff" :text "#0f172a" :muted "#64748b" :item-title "#0f172a"
+    :header-fg "#020617" :accent "#3730a3" :top-border "#4f46e5"
+    :chip-bg "#eef2ff" :chip-fg "#3730a3" :chip-border "#c7d2fe"}
+   :classic
+   {:sheet-bg "#ffffff" :text "#111827" :muted "#4b5563" :item-title "#111827"
+    :header-fg "#030712" :accent "#111827"
+    :chip-bg "#f3f4f6" :chip-fg "#1f2937" :chip-border "#d1d5db"}
+   :material-tonal
+   {:sheet-bg "#f8fafc" :text "#0f172a" :muted "#475569" :item-title "#0f172a"
+    :header-bg "#eef2ff" :header-fg "#1e1b4b" :accent "#3730a3"
+    :chip-bg "#e0e7ff" :chip-fg "#312e81" :chip-border "#c7d2fe"}
+   :zenburn-cv
+   {:sheet-bg "#3f3f3f" :text "#dcdccc" :muted "#9fc59f" :item-title "#efdcbc"
+    :header-fg "#f0dfaf" :accent "#dfaf8f"
+    :chip-bg "#4f4f4f" :chip-fg "#cc9393" :chip-border "#6f6f6f"}
+   :nordic-slate
+   {:sheet-bg "#f8fafc" :text "#0f172a" :muted "#475569" :item-title "#0f172a"
+    :header-fg "#0f172a" :accent "#0c4a6e"
+    :chip-bg "#e0f2fe" :chip-fg "#0c4a6e" :chip-border "#bae6fd"}
+   :swiss-editorial
+   {:sheet-bg "#ffffff" :text "#0a0a0a" :muted "#525252" :item-title "#0a0a0a"
+    :header-fg "#0a0a0a" :accent "#b91c1c" :top-border "#dc2626"
+    :chip-bg "#0a0a0a" :chip-fg "#ffffff" :chip-border "#0a0a0a"}})
+
+(def ^:private design-aliases
+  {:modern-minimal :modern
+   :swiss-grid :modern
+   :academic-classic :academic
+   :executive-serif :classic
+   :compact-ats :minimal
+   :nordic :nordic-slate
+   :solarized :academic})
+
+(def ^:private default-text-colors
+  {:text "#0f172a"
+   :muted "#475569"
+   :item-title "#0f172a"})
+
 (def design->palette
   "Default curated color palette associated with each design preset."
   {:academic :monochrome
@@ -305,8 +360,11 @@
 (defn resolve-cv-colors
   "Resolves palette, design fallback, and custom color overrides."
   [{:keys [palette design colors]}]
-  (let [pal-k (or palette (get design->palette design :indigo-material))
-        base (get color-palettes pal-k (:indigo-material color-palettes))
+  (let [base (if-let [pal (and palette (get color-palettes palette))]
+               (merge default-text-colors pal)
+               (let [d (get design-aliases design design)]
+                 (merge default-text-colors
+                        (get design->colors d (:modern design->colors)))))
         valid-colors (into {} (filter #(string? (val %))) colors)]
     (merge base valid-colors)))
 

@@ -13,6 +13,7 @@
   "Renders the full-viewport top-level MD3 surface container."
   [props & children]
   (let [base (cls "h-dvh w-full flex overflow-hidden antialiased"
+                  "print:h-auto print:overflow-visible print:block"
                   t/bg-page t/text-primary (:class props))]
     (into [:div (assoc (dissoc props :class) :class base)] children)))
 
@@ -56,6 +57,7 @@
   "Renders the primary scrollable MD3 content area."
   [props & children]
   (let [base (cls "flex-grow flex flex-col overflow-hidden relative"
+                  "print:h-auto print:overflow-visible print:block"
                   "m3-panel-enter" (:class props))]
     (into [:main (assoc (dissoc props :class) :class base)] children)))
 

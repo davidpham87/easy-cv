@@ -87,7 +87,10 @@
           parts (rp/partition-pdf-sections :two-col (:pdf/sections doc))
           work-sec (first (:pdf/sections doc))]
       (is (= "Times-Roman" (:pdf/font-family doc)))
-      (is (= "#991b1b" (:pdf/section-hex doc)))
+      (is (= "#292524" (:pdf/section-hex doc)))
+      (is (= "#1c1917" (:pdf/text-hex doc)))
+      (is (= "#57534e" (:pdf/muted-hex doc)))
+      (is (= "#1c1917" (:pdf/item-title-hex doc)))
       (is (= "Professional Experience" (:pdf/heading work-sec)))
       (is (= ["Built Risk Engine" "Spoke at Conf"]
              (get-in work-sec [:pdf/items 0 :pdf/highlights])))
@@ -95,6 +98,32 @@
       (is (= 1 (count (:side parts))))
       (is (nil? (:side (rp/partition-pdf-sections
                         :two-col [(first (:pdf/sections doc))]))))))
+
+  (testing "design->colors parity for zenburn, material-tonal, modern, swiss"
+    (let [canon {:cv/id "c"
+                 :cv/person {:person/name "Ada"}
+                 :cv/sections [{:section/id :work
+                                :section/items [{:history/title "Eng"}]}]}
+          zb (rp/canonical->pdf-model canon {:design :zenburn-cv})
+          mt (rp/canonical->pdf-model canon {:design :material-tonal})
+          sw (rp/canonical->pdf-model canon {:design :swiss-editorial})
+          custom (rp/canonical->pdf-model
+                  canon {:design :academic
+                         :colors {:accent "#047857" :sheet-bg "#faf8f2"
+                                  :text "#112233" :muted "#445566"
+                                  :item-title "#778899" :top-border "#aabbcc"}})]
+      (is (m/validate rp/ReactPdfDoc zb))
+      (is (= "#3f3f3f" (:pdf/sheet-bg zb)))
+      (is (= "#dcdccc" (:pdf/text-hex zb)))
+      (is (= "#efdcbc" (:pdf/item-title-hex zb)))
+      (is (= "#9fc59f" (:pdf/muted-hex zb)))
+      (is (= "#eef2ff" (:pdf/header-bg mt)))
+      (is (= "#dc2626" (:pdf/top-border-hex sw)))
+      (is (= "#047857" (:pdf/section-hex custom)))
+      (is (= "#112233" (:pdf/text-hex custom)))
+      (is (= "#445566" (:pdf/muted-hex custom)))
+      (is (= "#778899" (:pdf/item-title-hex custom)))
+      (is (= "#aabbcc" (:pdf/top-border-hex custom)))))
 
   (testing "nil safety and fallback section formatting"
     (let [line (rp/format-item-lines :other {:x 1})]

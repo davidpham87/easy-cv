@@ -166,11 +166,92 @@
     :zenburn "4px"
     "9999px"))
 
-(defn- css-vars-block
+(def ^:private design->colors
+  {:academic
+   {:sheet-bg "#ffffff" :text "#1c1917" :muted "#57534e" :item-title "#1c1917"
+    :header-fg "#0c0a09" :accent "#292524"
+    :chip-bg "#f5f5f4" :chip-fg "#292524" :chip-border "#d6d3d1"}
+   :minimal
+   {:sheet-bg "#ffffff" :text "#171717" :muted "#737373" :item-title "#171717"
+    :header-fg "#0a0a0a" :accent "#525252"
+    :chip-bg "#f5f5f5" :chip-fg "#404040" :chip-border "#e5e5e5"}
+   :modern
+   {:sheet-bg "#ffffff" :text "#0f172a" :muted "#64748b" :item-title "#0f172a"
+    :header-fg "#020617" :accent "#3730a3" :top-border "#4f46e5"
+    :chip-bg "#eef2ff" :chip-fg "#3730a3" :chip-border "#c7d2fe"}
+   :classic
+   {:sheet-bg "#ffffff" :text "#111827" :muted "#4b5563" :item-title "#111827"
+    :header-fg "#030712" :accent "#111827"
+    :chip-bg "#f3f4f6" :chip-fg "#1f2937" :chip-border "#d1d5db"}
+   :material-tonal
+   {:sheet-bg "#f8fafc" :text "#0f172a" :muted "#475569" :item-title "#0f172a"
+    :header-bg "#eef2ff" :header-fg "#1e1b4b" :accent "#3730a3"
+    :chip-bg "#e0e7ff" :chip-fg "#312e81" :chip-border "#c7d2fe"}
+   :zenburn-cv
+   {:sheet-bg "#3f3f3f" :text "#dcdccc" :muted "#9fc59f" :item-title "#efdcbc"
+    :header-fg "#f0dfaf" :accent "#dfaf8f"
+    :chip-bg "#4f4f4f" :chip-fg "#cc9393" :chip-border "#6f6f6f"}
+   :nordic-slate
+   {:sheet-bg "#f8fafc" :text "#0f172a" :muted "#475569" :item-title "#0f172a"
+    :header-fg "#0f172a" :accent "#0c4a6e"
+    :chip-bg "#e0f2fe" :chip-fg "#0c4a6e" :chip-border "#bae6fd"}
+   :swiss-editorial
+   {:sheet-bg "#ffffff" :text "#0a0a0a" :muted "#525252" :item-title "#0a0a0a"
+    :header-fg "#0a0a0a" :accent "#b91c1c" :top-border "#dc2626"
+    :chip-bg "#0a0a0a" :chip-fg "#ffffff" :chip-border "#0a0a0a"}})
+
+(def ^:private color-palettes
+  {:indigo-material
+   {:header-bg "#eef2ff" :header-fg "#1e1b4b" :accent "#3730a3"
+    :chip-bg "#e0e7ff" :chip-fg "#312e81" :chip-border "#a5b4fc"
+    :sheet-bg "#ffffff"}
+   :zenburn
+   {:header-bg "#3f3f3f" :header-fg "#f0dfaf" :accent "#8c5353"
+    :chip-bg "#4f4f4f" :chip-fg "#efdcbc" :chip-border "#6f6f6f"
+    :sheet-bg "#faf8f2"}
+   :emerald-sage
+   {:header-bg "#ecfdf5" :header-fg "#064e3b" :accent "#047857"
+    :chip-bg "#d1fae5" :chip-fg "#065f46" :chip-border "#6ee7b7"
+    :sheet-bg "#ffffff"}
+   :nord-frost
+   {:header-bg "#2e3440" :header-fg "#eceff4" :accent "#5e81ac"
+    :chip-bg "#e5e9f0" :chip-fg "#2e3440" :chip-border "#88c0d0"
+    :sheet-bg "#f8fafc"}
+   :terracotta
+   {:header-bg "#fff7ed" :header-fg "#7c2d12" :accent "#c2410c"
+    :chip-bg "#ffedd5" :chip-fg "#9a3412" :chip-border "#fdba74"
+    :sheet-bg "#fffbf7"}
+   :monochrome
+   {:header-bg "#18181b" :header-fg "#fafafa" :accent "#27272a"
+    :chip-bg "#f4f4f5" :chip-fg "#18181b" :chip-border "#d4d4d8"
+    :sheet-bg "#ffffff"}})
+
+(def ^:private design-aliases
+  {:modern-minimal :modern
+   :swiss-grid :modern
+   :academic-classic :academic
+   :executive-serif :classic
+   :compact-ats :minimal
+   :nordic :nordic-slate
+   :solarized :academic})
+
+(defn- resolve-html-colors
   [style]
+  (let [palette (:palette style)
+        design (or (:design style) (:theme style))
+        base (cond
+               (and palette (get color-palettes palette))
+               (get color-palettes palette)
+               design
+               (get design->colors (get design-aliases design design) {})
+               :else {})
+        custom (into {} (filter #(string? (val %))) (:colors style))]
+    (merge base custom)))
+
+(defn- css-vars-block
+  [style colors]
   (let [font (get-in style [:font :body] "Inter")
-        hfont (get-in style [:font :heading] font)
-        colors (:colors style)]
+        hfont (get-in style [:font :heading] font)]
     (str ":root{--cv-font-body:\"" (escape-html font) "\",sans-serif;"
          "--cv-font-head:\"" (escape-html hfont) "\",sans-serif;"
          "--cv-accent:" (safe-hex (:accent colors) "#1e3a8a") ";"
@@ -179,14 +260,23 @@
          "--cv-chip-bg:" (safe-hex (:chip-bg colors) "#f1f5f9") ";"
          "--cv-chip-fg:" (safe-hex (:chip-fg colors) "#1e293b") ";"
          "--cv-chip-border:" (safe-hex (:chip-border colors) "#cbd5e1") ";"
-         "--cv-sheet-bg:" (safe-hex (:sheet-bg colors) "#ffffff") ";}")))
+         "--cv-sheet-bg:" (safe-hex (:sheet-bg colors) "#ffffff") ";"
+         "--cv-text:" (safe-hex (:text colors) "#0f172a") ";"
+         "--cv-muted:" (safe-hex (:muted colors) "#475569") ";"
+         "--cv-item-title:" (safe-hex (:item-title colors) "#0f172a") ";"
+         "--cv-top-border:" (safe-hex (:top-border colors) "transparent") ";}")))
 
 (defn- header-and-chip-css
-  [style]
-  (let [has-hdr-bg? (some? (get-in style [:colors :header-bg]))
+  [style colors]
+  (let [has-hdr-bg? (some? (:header-bg colors))
+        has-top-bdr? (some? (:top-border colors))
         rad (chip-radius (:chip-style style))]
-    (str ".cv-header{background:var(--cv-header-bg);color:var(--cv-header-fg);"
-         (when has-hdr-bg? "padding:1.25rem 1.5rem;border-radius:8px;")
+    (str (when has-top-bdr?
+           "#cv-sheet{border-top:4px solid var(--cv-top-border);padding-top:1rem}")
+         ".cv-header{background:var(--cv-header-bg);color:var(--cv-header-fg);"
+         (if has-hdr-bg?
+           "padding:1.25rem 1.5rem;border-radius:8px;"
+           "padding-bottom:.75rem;border-bottom:1.5px solid var(--cv-chip-border);")
          "margin-bottom:1.25rem}"
          ".cv-header h1,.cv-header .cv-contact,.cv-header .cv-summary"
          "{color:var(--cv-header-fg)}"
@@ -205,12 +295,12 @@
        ".cv-col-main,.cv-col-side{min-width:0}"
        ".cv-section>ul{list-style:none;padding-left:0;margin:.35rem 0 .9rem}"
        ".cv-item{margin-bottom:.65rem}"
-       ".cv-item-title strong{color:#1e3a8a}"
+       ".cv-item-title strong{color:var(--cv-item-title)}"
        ".cv-item-sub{display:flex;justify-content:space-between;"
        "align-items:baseline;gap:.5rem;margin-top:.1rem}"
-       ".cv-subtitle{font-style:italic;color:#334155}"
+       ".cv-subtitle{font-style:italic;color:var(--cv-muted)}"
        ".cv-sub-sep{display:none}"
-       ".cv-dates{color:#1e293b;font-size:.88em;font-weight:600;"
+       ".cv-dates{color:var(--cv-muted);font-size:.88em;font-weight:600;"
        "white-space:nowrap;margin-left:auto}"
        ".cv-item ul{list-style:disc;padding-left:1.15rem;margin:.25rem 0}"
        "@media (max-width:640px){.cv-columns{grid-template-columns:1fr}}"))
@@ -218,19 +308,25 @@
 (defn render-css
   "Generate self-contained CSS rules from CVStyle."
   [style]
-  (str (css-vars-block style)
-       "body{font-family:var(--cv-font-body);max-width:960px;"
-       "margin:1.5rem auto;padding:1.5rem;color:#111;line-height:1.45;"
-       "background:var(--cv-sheet-bg)}"
-       "h1,h2{font-family:var(--cv-font-head)}"
-       "h2{color:var(--cv-accent);"
-       "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.2rem}"
-       (layout-and-item-css)
-       (header-and-chip-css style)
-       "@media print{@page{size:A4;margin:0}"
-       "html,body,#cv-sheet{margin:0;padding:0;max-width:none;background:#fff}"
-       ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;gap:1.25rem}"
-       "nav,header.app-header,.no-print{display:none!important}}"))
+  (let [colors (resolve-html-colors style)]
+    (str (css-vars-block style colors)
+         "body{font-family:var(--cv-font-body);max-width:960px;"
+         "margin:1.5rem auto;padding:1.5rem;color:var(--cv-text);line-height:1.45;"
+         "background:var(--cv-sheet-bg)}"
+         "h1,h2{font-family:var(--cv-font-head)}"
+         "h2{color:var(--cv-accent);"
+         "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.2rem}"
+         (layout-and-item-css)
+         (header-and-chip-css style colors)
+         "@media print{@page{size:A4;margin:0}"
+         "*,*::before,*::after{-webkit-print-color-adjust:exact;"
+         "print-color-adjust:exact;color-adjust:exact}"
+         "html,body{margin:0;padding:0;max-width:none;"
+         "background:var(--cv-sheet-bg)}"
+         "#cv-sheet{margin:0;padding:12mm;max-width:none;"
+         "background:var(--cv-sheet-bg)}"
+         ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;gap:1.25rem}"
+         "nav,header.app-header,.no-print{display:none!important}}")))
 
 (def ^:private single-col-layouts
   #{:single-col :single-column :header-banner})
@@ -283,16 +379,21 @@
 (defn- render-header
   "Render CV header block from person map."
   [p]
-  (str "<header class=\"cv-header\">"
-       "<h1>" (escape-html (:person/name p)) "</h1>"
-       "<p class=\"cv-contact\">"
-       (escape-html (:person/email p))
-       (when-let [loc (:person/location p)]
-         (str " &middot; " (escape-html loc)))
-       "</p>"
-       (when-let [sum (:person/summary p)]
-         (str "<p class=\"cv-summary\">" (escape-html sum) "</p>"))
-       "</header>"))
+  (let [parts (->> [(:person/email p)
+                    (:person/phone p)
+                    (:person/location p)
+                    (:person/website p)]
+                   (remove str/blank?)
+                   (map escape-html))]
+    (str "<header class=\"cv-header\">"
+         "<h1>" (escape-html (:person/name p)) "</h1>"
+         (when (seq parts)
+           (str "<p class=\"cv-contact\">"
+                (str/join " &middot; " parts)
+                "</p>"))
+         (when-let [sum (:person/summary p)]
+           (str "<p class=\"cv-summary\">" (escape-html sum) "</p>"))
+         "</header>")))
 
 (defn- render-body-html
   [canonical to opts]

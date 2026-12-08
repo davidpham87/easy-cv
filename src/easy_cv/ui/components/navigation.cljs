@@ -178,6 +178,29 @@
      [:div {:class (cls "shrink-0 border-t p-3 lg:hidden" t/md-outline-variant)}
       drawer-footer])])
 
+(defn- escape-key-listener
+  "Zero-DOM lifecycle component that invokes `on-close` when Escape is pressed."
+  [on-close]
+  (let [on-close-ref (atom on-close)
+        on-keydown (fn [^js e]
+                     (when (= "Escape" (.-key e))
+                       (when-let [close-fn @on-close-ref]
+                         (close-fn))))]
+    (r/create-class
+     {:display-name "NavDrawerEscapeKeyListener"
+      :component-did-mount
+      (fn [_]
+        (when (exists? js/window)
+          (.addEventListener js/window "keydown" on-keydown)))
+      :component-will-unmount
+      (fn [_]
+        (when (exists? js/window)
+          (.removeEventListener js/window "keydown" on-keydown)))
+      :reagent-render
+      (fn [close-fn]
+        (reset! on-close-ref close-fn)
+        nil)})))
+
 (defn nav-drawer
   "Renders the M3 left-side modal navigation drawer when open."
   ([active-route] (nav-drawer active-route nil))
@@ -186,6 +209,7 @@
      [:div {:class "fixed inset-0 z-50 flex"
             :data-testid "mobile-nav-drawer"
             :role "presentation"}
+      [escape-key-listener #(rf/dispatch [::close-drawer])]
       [drawer-scrim]
       [drawer-panel active-route drawer-footer]])))
 

@@ -57,7 +57,30 @@
             (= hdr-bg (:header-bg resolved))
             (= chip-bg (:chip-bg resolved))
             (= accent (:accent resolved))
-            (= 7 (count resolved)))))))
+            (every? #(contains? resolved %)
+                    [:sheet-bg :text :muted :item-title :header-fg :accent
+                     :chip-bg :chip-fg :chip-border]))))))
+
+(deftest design-colors-fallback-and-compact-grid-print-test
+  (testing "When :palette is nil, resolve-cv-colors falls back to design->colors"
+    (doseq [d (keys styles/design-presets)]
+      (let [resolved (styles/resolve-cv-colors {:design d})]
+        (is (contains? styles/design->colors d))
+        (is (m/validate styles/ColorMap resolved))
+        (is (= (get-in styles/design->colors [d :accent]) (:accent resolved)))
+        (is (= (get-in styles/design->colors [d :sheet-bg]) (:sheet-bg resolved)))))
+    (is (= "#3f3f3f" (:sheet-bg (styles/resolve-cv-colors {:design :zenburn-cv}))))
+    (is (= "#eef2ff" (:header-bg (styles/resolve-cv-colors {:design :material-tonal}))))
+    (is (= "#4f46e5" (:top-border (styles/resolve-cv-colors {:design :modern}))))
+    (is (= "#dc2626" (:top-border (styles/resolve-cv-colors {:design :swiss-editorial})))))
+  (testing ":compact-grid includes print grid column classes"
+    (let [cg (:compact-grid styles/layout-presets)]
+      (is (str/includes? (:body cg) "print:grid-cols-3"))
+      (is (str/includes? (:main-col cg) "print:col-span-2"))
+      (is (str/includes? (:side-col cg) "print:col-span-1"))
+      (is (str/includes? (:side-col cg) "print:border-t-0"))
+      (is (str/includes? (:side-col cg) "print:border-l"))
+      (is (str/includes? (:side-col cg) "print:pl-4")))))
 
 (deftest style-bundles-and-overrides-test
   (testing "Predefined bundles, preset counts, and overrides resolve cleanly"

@@ -51,20 +51,21 @@
   "Merges [:render :style] selections onto a solved CanonicalCV."
   [canonical style-cfg]
   (when canonical
-    (let [{:keys [design layout font chip-style palette colors
-                  latex-template latex-config title-order]}
-          (merge default-style style-cfg)
+    (let [merged (merge default-style style-cfg)
+          {:keys [design layout font chip-style palette
+                  latex-template latex-config title-order]} merged
+          resolved-colors (styles/resolve-cv-colors merged)
           base {:theme design
                 :layout layout
-                :font (font-preset->cv-font font)}]
+                :font (font-preset->cv-font font)
+                :colors resolved-colors}]
       (update canonical :cv/style merge
               (cond-> base
                 chip-style (assoc :chip-style chip-style)
                 latex-template (assoc :latex-template latex-template)
                 (seq latex-config) (assoc :latex-config latex-config)
                 title-order (assoc :title-order title-order)
-                palette (assoc :palette palette)
-                (seq colors) (assoc :colors colors))))))
+                palette (assoc :palette palette))))))
 
 (defn solve-active-cv
   "Purely resolves the active (or first) CVConfig from DataScript db."
@@ -101,9 +102,11 @@
 
 (rf/reg-fx
  :render/print!
- (fn [_]
+ (fn [opts]
    (when (exists? js/window)
-     (.print js/window))))
+     (if (and (map? opts) (:defer? opts))
+       (js/setTimeout #(.print js/window) 50)
+       (.print js/window)))))
 
 (rf/reg-fx
  :render/open-html-window!
@@ -112,7 +115,9 @@
               (not (str/blank? html-str)))
      (let [blob (js/Blob. #js [html-str] #js {"type" "text/html;charset=utf-8"})
            url (js/URL.createObjectURL blob)]
-       (js/window.open url "_blank" "noopener")))))
+       (js/window.open url "_blank" "noopener")
+       (when (exists? js/URL.revokeObjectURL)
+         (js/setTimeout #(js/URL.revokeObjectURL url) 60000))))))
 
 (rf/reg-fx
  :render/print-html-frame!
@@ -194,8 +199,12 @@
 
 (rf/reg-event-fx
  ::print-pdf
- (fn [_ _]
-   {:render/print! true}))
+ (fn [{:keys [db]} _]
+   (let [mode (get-in db [:render :preview-mode] :sheet)]
+     (if (= mode :sheet)
+       {:render/print! true}
+       {:db (assoc-in db [:render :preview-mode] :sheet)
+        :render/print! {:defer? true}}))))
 
 (rf/reg-event-fx
  ::open-html-window
@@ -380,16 +389,43 @@
     :on-download #(rf/dispatch [::download-export %1 %2 %3])
     :on-sql #(rf/dispatch [::export-sql-json])}])
 
+(defn- live-sheet-action-bar
+  [canonical style-cfg html-str busy?]
+  [:div {:class "flex flex-wrap items-center gap-2 mb-3 print:hidden"
+         :data-testid "live-sheet-actions"}
+   [common/button {:size :xs :variant :primary
+                   :data-testid "live-sheet-print-btn"
+                   :on-click #(rf/dispatch [::print-pdf])}
+    "Print Live Sheet"]
+   [common/button {:size :xs :variant :tonal
+                   :data-testid "live-sheet-export-html-btn"
+                   :on-click #(rf/dispatch
+                               [::download-export "cv.html" "text/html"
+                                (or html-str "")])}
+    "Export Printable HTML"]
+   [common/button {:size :xs :variant :tonal
+                   :data-testid "live-sheet-open-html-btn"
+                   :on-click #(rf/dispatch [::open-html-window html-str])}
+    "Open Printable HTML"]
+   [common/button {:size :xs :variant :tonal :disabled busy?
+                   :data-testid "live-sheet-pdf-btn"
+                   :on-click #(rf/dispatch
+                               [::compile-react-pdf canonical style-cfg])}
+    (if busy? "Building PDF..." "Export Colored PDF")]])
+
 (defn- live-sheet-preview
-  [canonical style-cfg]
-  [:div (assoc {} :id "cv-sheet" :class "print:shadow-none")
-   [cv-blocks/cv-preview
-    canonical
-    {:density (:density style-cfg)
-     :chip-style (:chip-style style-cfg)
-     :title-order (:title-order style-cfg)
-     :colors (:colors style-cfg)
-     :class-overrides {:sheet "print:shadow-none print:border-0"}}]])
+  [canonical style-cfg outputs latex-state]
+  (let [busy? (= :compiling (:latex/status latex-state))]
+    [:<>
+     [live-sheet-action-bar canonical style-cfg (:html outputs) busy?]
+     [:div (assoc {} :id "cv-sheet" :class "print:shadow-none")
+      [cv-blocks/cv-preview
+       canonical
+       {:density (:density style-cfg)
+        :chip-style (:chip-style style-cfg)
+        :title-order (:title-order style-cfg)
+        :colors (:colors style-cfg)
+        :class-overrides {:sheet "print:shadow-none print:border-0"}}]]]))
 
 (def ^:private preview-modes
   [[:sheet "Live Sheet"]
@@ -453,7 +489,7 @@
                     :pdf-pane [preview-latex/compiled-pdf-pane latex-state]
                     :compile-event ::compile-latex-pdf}]
     :pdf [preview-latex/compiled-pdf-pane latex-state]
-    [live-sheet-preview canonical style-cfg]))
+    [live-sheet-preview canonical style-cfg outputs latex-state]))
 
 (defn- preview-pane
   [canonical style-cfg outputs mode tab latex-state]

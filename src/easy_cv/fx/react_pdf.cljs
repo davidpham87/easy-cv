@@ -19,12 +19,12 @@
     10))
 
 (defn- header-style-map
-  [{:pdf/keys [header-bg]}]
+  [{:pdf/keys [header-bg chip-border]}]
   (if header-bg
     #js {"marginBottom" 10 "padding" 12 "borderRadius" 5
          "backgroundColor" header-bg}
     #js {"marginBottom" 8 "paddingBottom" 6
-         "borderBottomWidth" 1 "borderBottomColor" "#cbd5e1"}))
+         "borderBottomWidth" 1 "borderBottomColor" (or chip-border "#cbd5e1")}))
 
 (defn- chip-style-map
   [{:pdf/keys [chip-bg chip-border chip-style]}]
@@ -37,57 +37,82 @@
        "marginRight" 4
        "marginBottom" 3})
 
+(defn- page-style-map
+  [{:pdf/keys [font-family sheet-bg text-hex top-border-hex]}]
+  (let [st #js {"paddingHorizontal" 28 "paddingVertical" 24
+                "fontFamily" font-family "fontSize" 9.2
+                "lineHeight" 1.32 "color" (or text-hex "#0f172a")
+                "backgroundColor" (or sheet-bg "#ffffff")}]
+    (when top-border-hex
+      (set! (.-borderTopWidth st) 4)
+      (set! (.-borderTopColor st) top-border-hex))
+    st))
+
 (defn- page-and-header-styles
-  [{:pdf/keys [accent-hex section-hex header-bg header-fg sheet-bg font-family
+  [{:pdf/keys [accent-hex section-hex header-bg header-fg text-hex muted-hex
                person-name]
     :as doc}]
   (let [{:keys [font-size line-height]} (rp/header-name-spec person-name)
-        sec-col (or section-hex accent-hex)]
-    #js {"page" #js {"paddingHorizontal" 28 "paddingVertical" 24
-                     "fontFamily" font-family "fontSize" 9.2
-                     "lineHeight" 1.32 "color" "#111827"
-                     "backgroundColor" (or sheet-bg "#ffffff")}
+        sec-col (or section-hex accent-hex)
+        text-col (or text-hex "#0f172a")
+        muted-col (or muted-hex "#475569")
+        hdr-fg (or header-fg accent-hex)]
+    #js {"page" (page-style-map doc)
          "header" (header-style-map doc)
          "name" #js {"fontSize" font-size "fontWeight" "bold"
-                     "lineHeight" line-height "color" (or header-fg accent-hex)}
+                     "lineHeight" line-height "color" hdr-fg}
          "contact" #js {"fontSize" 8.5 "marginTop" 3 "lineHeight" 1.3
-                        "color" (if header-bg header-fg "#334155")}
+                        "color" (if header-bg hdr-fg muted-col)}
+         "headerSummary" #js {"marginTop" 5 "fontSize" 8.8 "lineHeight" 1.35
+                              "color" hdr-fg}
          "summary" #js {"marginBottom" 8 "fontSize" 9.2 "lineHeight" 1.35
-                        "color" "#1f2937"}
+                        "color" text-col}
          "secHead" #js {"fontSize" 10.5 "fontWeight" "bold" "color" sec-col
                         "marginTop" 8 "marginBottom" 4 "paddingBottom" 2
                         "borderBottomWidth" 0.75 "borderBottomColor" sec-col}}))
 
 (defn- layout-and-item-styles
-  [{:pdf/keys [accent-hex]}]
-  #js {"colWrap" #js {"flexDirection" "row" "alignItems" "flex-start"}
-       "mainCol" #js {"width" "58%" "paddingRight" 14}
-       "sideCol" #js {"width" "42%" "paddingLeft" 2}
-       "item" #js {"marginBottom" 6}
-       "row" #js {"flexDirection" "row" "justifyContent" "space-between"
-                  "alignItems" "flex-start"}
-       "subRow" #js {"flexDirection" "row" "justifyContent" "space-between"
-                     "alignItems" "flex-start" "marginTop" 1}
-       "leftCol" #js {"flex" 1 "flexShrink" 1 "minWidth" 0 "paddingRight" 8}
-       "title" #js {"fontWeight" "bold" "color" accent-hex}
-       "subtitle" #js {"fontStyle" "italic" "color" "#1e293b"}
-       "meta" #js {"fontSize" 8.5 "fontWeight" "bold" "color" "#334155"
-                   "flexShrink" 0 "textAlign" "right"}
-       "metaStacked" #js {"fontSize" 8.5 "fontWeight" "bold"
-                          "color" "#475569" "marginTop" 1}})
+  [{:pdf/keys [accent-hex item-title-hex muted-hex layout chip-border]}]
+  (let [title-col (or item-title-hex accent-hex)
+        muted-col (or muted-hex "#475569")
+        sidebar? (contains? #{:sidebar :compact-grid} layout)
+        side-st (if sidebar?
+                  #js {"width" "35%" "paddingLeft" 10
+                       "borderLeftWidth" 0.75
+                       "borderLeftColor" (or chip-border "#cbd5e1")}
+                  #js {"width" "42%" "paddingLeft" 2})
+        main-st (if sidebar?
+                  #js {"width" "65%" "paddingRight" 12}
+                  #js {"width" "58%" "paddingRight" 14})]
+    #js {"colWrap" #js {"flexDirection" "row" "alignItems" "flex-start"}
+         "mainCol" main-st
+         "sideCol" side-st
+         "item" #js {"marginBottom" 6}
+         "row" #js {"flexDirection" "row" "justifyContent" "space-between"
+                    "alignItems" "flex-start"}
+         "subRow" #js {"flexDirection" "row" "justifyContent" "space-between"
+                       "alignItems" "flex-start" "marginTop" 1}
+         "leftCol" #js {"flex" 1 "flexShrink" 1 "minWidth" 0 "paddingRight" 8}
+         "title" #js {"fontWeight" "bold" "color" title-col}
+         "subtitle" #js {"fontStyle" "italic" "color" muted-col}
+         "meta" #js {"fontSize" 8.5 "fontWeight" "bold" "color" muted-col
+                     "flexShrink" 0 "textAlign" "right"}
+         "metaStacked" #js {"fontSize" 8.5 "fontWeight" "bold"
+                            "color" muted-col "marginTop" 1}}))
 
 (defn- detail-and-chip-styles
-  [{:pdf/keys [accent-hex chip-fg] :as doc}]
-  #js {"detail" #js {"marginTop" 1.5 "fontSize" 8.8 "lineHeight" 1.32
-                     "color" "#334155"}
-       "hlRow" #js {"flexDirection" "row" "alignItems" "flex-start"
-                    "marginTop" 1.5 "paddingLeft" 4}
-       "bullet" #js {"width" 8 "fontSize" 8.5 "color" accent-hex}
-       "hlText" #js {"flex" 1 "flexShrink" 1 "minWidth" 0
-                     "fontSize" 8.8 "lineHeight" 1.3 "color" "#1f2937"}
-       "chipWrap" #js {"flexDirection" "row" "flexWrap" "wrap" "marginTop" 3}
-       "chip" (chip-style-map doc)
-       "chipText" #js {"fontSize" 8 "color" (or chip-fg "#1e293b")}})
+  [{:pdf/keys [accent-hex text-hex chip-fg] :as doc}]
+  (let [text-col (or text-hex "#0f172a")]
+    #js {"detail" #js {"marginTop" 1.5 "fontSize" 8.8 "lineHeight" 1.32
+                       "color" text-col}
+         "hlRow" #js {"flexDirection" "row" "alignItems" "flex-start"
+                      "marginTop" 1.5 "paddingLeft" 4}
+         "bullet" #js {"width" 8 "fontSize" 8.5 "color" accent-hex}
+         "hlText" #js {"flex" 1 "flexShrink" 1 "minWidth" 0
+                       "fontSize" 8.8 "lineHeight" 1.3 "color" text-col}
+         "chipWrap" #js {"flexDirection" "row" "flexWrap" "wrap" "marginTop" 3}
+         "chip" (chip-style-map doc)
+         "chipText" #js {"fontSize" 8 "color" (or chip-fg "#1e293b")}}))
 
 (defn- make-styles
   "Build @react-pdf/renderer StyleSheet from ReactPdfDoc styling values."
@@ -206,7 +231,8 @@
 
 (defn build-pdf-element
   "Construct root @react-pdf <Document> React element from ReactPdfDoc."
-  [{:pdf/keys [page-size layout person-name contact-line summary sections]
+  [{:pdf/keys [page-size layout header-bg person-name contact-line summary
+               sections]
     :as doc}]
   (let [^js styles (make-styles doc)
         ly (or layout :single-col)]
@@ -215,8 +241,11 @@
             (el View #js {"style" (.-header styles)}
                 (el Text #js {"style" (.-name styles)} person-name)
                 (when (seq contact-line)
-                  (el Text #js {"style" (.-contact styles)} contact-line)))
-            (render-profile-block styles summary)
+                  (el Text #js {"style" (.-contact styles)} contact-line))
+                (when (and header-bg (not (str/blank? summary)))
+                  (el Text #js {"style" (.-headerSummary styles)} summary)))
+            (when-not header-bg
+              (render-profile-block styles summary))
             (render-body styles ly sections)))))
 
 (defn- replace-pdf-url!

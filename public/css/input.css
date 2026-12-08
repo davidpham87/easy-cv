@@ -177,9 +177,18 @@ textarea:focus-visible {
     size: A4;
     margin: 0;
   }
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
   html,
   body,
   #app,
+  #app > div,
+  #app > div > div,
   main {
     height: auto !important;
     overflow: visible !important;
@@ -187,12 +196,19 @@ textarea:focus-visible {
     padding: 0 !important;
     background: #ffffff !important;
   }
-  #cv-sheet,
-  #cv-sheet > article {
+  #cv-sheet {
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;
     box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  #cv-sheet > article {
+    padding: 12mm !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
   }
   .m3-enter,
   .m3-panel-enter,
