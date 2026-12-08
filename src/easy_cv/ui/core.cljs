@@ -41,6 +41,16 @@
  (fn [{:keys [db]} [_ payload]]
    {:db (assoc-in db [:ui :persistence] (or payload {:persistence/ok true}))}))
 
+(rf/reg-event-db
+ ::persistence-event
+ (fn [db [_ msg]]
+   (let [op (:msg/op msg)]
+     (if (contains? #{:persistence/init-error :worker/error :worker/decode-error} op)
+       (assoc-in db [:ui :persistence]
+                 (merge {:persistence/ok false :persistence/error-op op}
+                        (:msg/payload msg)))
+       db))))
+
 (rf/reg-event-fx
  ::boot
  (fn [{:keys [db]} _]
@@ -53,7 +63,8 @@
                             :theme/css-vars css-vars}}
        (exists? js/Worker)
        (assoc :persistence/init
-              {:persistence/on-ready [::persistence-ready]})))))
+              {:persistence/on-ready [::persistence-ready]
+               :persistence/on-event [::persistence-event]})))))
 
 (defmulti view
   "Route-dispatched primary workspace panel."
@@ -132,8 +143,8 @@
       [:div {:class "print:hidden"}
        [nav/top-bar {:active-route active-route
                      :active-label (route-label active-route)
-                     :drawer-footer [mobile-theme-controls]}]]
-      [nav/portal-to-top-bar [theme-toggle]]
+                     :drawer-footer [mobile-theme-controls]
+                     :right-slot [theme-toggle]}]]
       [layout/main {}
        [view route-kw]]]]))
 

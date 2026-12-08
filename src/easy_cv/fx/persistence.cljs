@@ -53,12 +53,15 @@
       (a/go
         (let [reply (a/<! reply-ch)
               res-payload (:msg/payload reply)
-              err? (or (contains? #{:worker/timeout :worker/error
-                                    :worker/cancelled :worker/terminated}
+              err? (or (nil? reply)
+                       (contains? #{:worker/timeout :worker/error
+                                    :worker/cancelled :worker/terminated
+                                    :worker/decode-error}
                                   (:msg/op reply))
                        (contains? res-payload :persistence/error))]
           (if err?
-            (when on-error (rf/dispatch (conj on-error reply)))
+            (when on-error
+              (rf/dispatch (conj on-error (or reply {:msg/op :worker/channel-closed}))))
             (when on-success (rf/dispatch (conj on-success res-payload)))))))
     (when on-error
       (rf/dispatch

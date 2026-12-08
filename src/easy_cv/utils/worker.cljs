@@ -35,7 +35,11 @@
 
 (defn- decode-event
   [e]
-  (transit-decode (.-data e)))
+  (try
+    (transit-decode (.-data e))
+    (catch :default err
+      {:msg/op :worker/decode-error
+       :msg/payload {:error/message (or (.-message err) (str err))}})))
 
 (defn- pop-pending!
   [pending-atom msg-id]
@@ -103,13 +107,15 @@
                url
                {:worker/factory (or factory #(js/Worker. %))
                 :worker/on-message #(deliver-reply! pending-atom on-event %)
-                :worker/on-error #(fail-all-pending! pending-atom %)})]
+                :worker/on-error (fn [err]
+                                   (fail-all-pending! pending-atom err)
+                                   (when on-event (on-event err)))})]
     (assoc w-rec :worker/pending pending-atom)))
 
-(defn request!
-  "Sends an RPC request and returns a channel resolving to the reply."
+(defn request-with-id!
+  "Sends an RPC request and returns {:msg/id msg-id :worker/ch out-ch} so cancel! is callable."
   ([bus op payload]
-   (request! bus op payload default-timeout-ms))
+   (request-with-id! bus op payload default-timeout-ms))
   ([{:worker/keys [pending] :as bus} op payload timeout-ms]
    (let [env (make-envelope op payload)
          msg-id (:msg/id env)
@@ -125,7 +131,14 @@
                (a/>! out-ch {:msg/op :worker/timeout :msg/reply-to msg-id}))
            (when val (a/>! out-ch val)))
          (a/close! out-ch)))
-     out-ch)))
+     {:msg/id msg-id :worker/ch out-ch})))
+
+(defn request!
+  "Sends an RPC request and returns a channel resolving to the reply."
+  ([bus op payload]
+   (request! bus op payload default-timeout-ms))
+  ([bus op payload timeout-ms]
+   (:worker/ch (request-with-id! bus op payload timeout-ms))))
 
 (defn cancel!
   "Cancels an in-flight RPC request and notifies the worker."

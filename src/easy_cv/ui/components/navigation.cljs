@@ -1,9 +1,7 @@
 (ns easy-cv.ui.components.navigation
-  "MD3 top navigation bar, desktop pill nav, mobile slide-over drawer, and top-bar portal."
-  (:require ["react-dom" :as rdom]
-            [easy-cv.ui.components.common :as common]
+  "MD3 top navigation bar, desktop pill nav, and mobile slide-over drawer."
+  (:require [easy-cv.ui.components.common :as common]
             [easy-cv.ui.theme :as t]
-            [re-frame.core :as rf]
             [reagent.core :as r]
             [reitit.frontend.easy :as rfe]))
 
@@ -75,16 +73,6 @@
     (or (rfe/href route) (str "#/" (name route)))
     (catch :default _
       (str "#/" (name route)))))
-
-(rf/reg-event-db
- ::set-top-bar-ref
- (fn [db [_ el]]
-   (assoc-in db [:ui :navigation :top-bar-ref] el)))
-
-(rf/reg-sub
- ::top-bar-ref
- (fn [db _]
-   (get-in db [:ui :navigation :top-bar-ref])))
 
 (defn- menu-icon
   []
@@ -194,15 +182,6 @@
                          :on-close close-fn
                          :drawer-footer drawer-footer}])])))))
 
-(defn portal-to-top-bar
-  "Renders children into the top-bar portal mount node."
-  [& children]
-  (when-let [el @(rf/subscribe [::top-bar-ref])]
-    (rdom/createPortal
-     (r/as-element
-      (into [:div {:class "h-full flex items-center shrink-0"}] children))
-     el)))
-
 (defn- desktop-nav
   [active-route]
   (let [current (normalize-route active-route)]
@@ -226,8 +205,8 @@
         [:span label]])]))
 
 (defn top-bar
-  "Renders the MD3 top application bar with desktop inline nav, mobile drawer, and portal."
-  [{:keys [active-route active-label help-href drawer-footer]}]
+  "Renders the MD3 top application bar with desktop inline nav, mobile drawer, and right slot."
+  [{:keys [active-route active-label help-href drawer-footer right-slot]}]
   [:div {:class (t/cls "flex items-center gap-2 lg:gap-3 w-full h-14 px-3 lg:px-4"
                      "border-b m3-tonal-surface shrink-0"
                      t/md-outline-variant t/bg-toolbar)}
@@ -241,11 +220,12 @@
     [:span {:class "truncate lg:hidden"} (or active-label "Easy CV")]
     [:span {:class "hidden lg:inline whitespace-nowrap"} "Easy CV"]]
    [desktop-nav active-route]
-   [:div {:id "top-bar-portal-target"
-          :class "ml-auto h-full flex items-center justify-end gap-2 shrink-0"
-          :ref #(rf/dispatch [::set-top-bar-ref %])}
+   [:div {:class "ml-auto h-full flex items-center justify-end gap-2 shrink-0"}
     (when help-href
       [common/help-button
        {:href help-href
         :title "Documentation"
-        :class "ml-2"}])]])
+        :class "ml-2"}])
+    (when right-slot
+      [:div {:class "h-full flex items-center shrink-0"}
+       right-slot])]])

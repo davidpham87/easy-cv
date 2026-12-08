@@ -125,3 +125,26 @@
               {:worker/op :persistence/upsert-fact
                :worker/payload {:fact/uuid "u1"}
                :worker/on-success [::fx-ok]})))))
+
+(deftest rpc-bus-request-with-id-and-error-forwarding-test
+  (testing "request-with-id! exposes msg-id for cancel!, decode errors and worker errors reach on-event"
+    (async done
+           (let [events (atom [])
+                 mock (make-mock-worker! (fn [_ _] nil))
+                 bus (worker/create-rpc-bus!
+                      "/mock.js"
+                      {:worker/factory (fn [_] (:mock/worker mock))
+                       :worker/on-event #(swap! events conj %)})
+                 {:msg/keys [id] :worker/keys [ch]}
+                 (worker/request-with-id! bus :op/slow {} 2000)]
+             (is (string? id))
+             (worker/cancel! bus id)
+             ((:mock/emit! mock) "message" #js {"data" "{not-valid-transit"})
+             ((:mock/emit! mock) "error" #js {"message" "Worker crashed"})
+             (a/go
+               (let [r (a/<! ch)
+                     ops (mapv :msg/op @events)]
+                 (is (= :worker/cancelled (:msg/op r)))
+                 (is (= [:worker/decode-error :worker/error] ops))
+                 (worker/terminate! bus)
+                 (done)))))))

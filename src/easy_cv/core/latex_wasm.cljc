@@ -1,6 +1,7 @@
 (ns easy-cv.core.latex-wasm
   "Pure .cljc schemas and payload helpers for BusyTeX LaTeX WASM compilation."
   (:require [clojure.string :as str]
+            [easy-cv.core.pdf :as pdf]
             [malli.core :as m]))
 
 (def EngineKey
@@ -39,18 +40,12 @@
 
 (def CompileOutcome
   "Malli schema for normalized compilation status reported back to Re-frame."
-  [:map
-   [:success :boolean]
-   [:exit-code :int]
-   [:log :string]
-   [:pdf-bytes {:optional true} :int]
-   [:error {:optional true} :string]])
+  pdf/CompileOutcome)
 
 (defn initial-state
   "Pure initial Re-frame state map stored at [:render :latex-wasm]."
   []
-  {:engine :pdflatex
-   :latex/status :idle})
+  (pdf/initial-state))
 
 (defn normalize-engine
   "Normalize engine keyword to a valid EngineKey, defaulting to :pdflatex."
@@ -85,21 +80,10 @@
      :bibtex run-bib?
      :additional-files files}))
 
-(def ^:private pdf-magic
-  "Leading ASCII byte values for %PDF- header validation."
-  [37 80 68 70 45])
-
-(defn pdf-header?
+(def pdf-header?
   "Return true if sequential/indexed byte collection begins with %PDF-."
-  [bs]
-  (and (>= (count bs) 5)
-       (= pdf-magic (mapv #(bit-and (int %) 0xff) (take 5 bs)))))
+  pdf/pdf-header?)
 
-(defn summarize-result
+(def summarize-result
   "Normalize raw compile outcome map into a CompileOutcome value."
-  [{:keys [success exit-code log pdf-bytes error]}]
-  (cond-> {:success (boolean success)
-           :exit-code (int (or exit-code (if success 0 1)))
-           :log (str (or log ""))}
-    (some? pdf-bytes) (assoc :pdf-bytes (int pdf-bytes))
-    (some? error) (assoc :error (str error))))
+  pdf/summarize-result)

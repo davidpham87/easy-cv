@@ -78,25 +78,59 @@
     (op-fn state payload)
     {:persistence/error (str "Unknown persistence op: " op)}))
 
+(defonce ^:private boot-state
+  (atom {:status :booting :queue [] :error nil}))
+
 (defn- post-reply!
   [msg]
   (.postMessage js/self (worker/transit-encode msg)))
 
-(defn- on-message!
-  [e]
-  (let [msg (worker/transit-decode (.-data e))
-        op (:msg/op msg)
+(defn- handle-message!
+  [state msg]
+  (let [op (:msg/op msg)
         req-id (:msg/id msg)]
     (when-not (= :worker/cancel op)
-      (if-let [state @db-state]
-        (let [res (try
-                    (dispatch-op! state op (:msg/payload msg))
-                    (catch :default err
-                      {:persistence/error (.-message err)}))]
-          (post-reply! (worker/reply-envelope req-id op res)))
-        (post-reply!
-         (worker/reply-envelope
-          req-id op {:persistence/error "SQLite DB not initialized"}))))))
+      (let [res (try
+                  (dispatch-op! state op (:msg/payload msg))
+                  (catch :default err
+                    {:persistence/error (or (.-message err) (str err))}))]
+        (post-reply! (worker/reply-envelope req-id op res))))))
+
+(defn- fail-message!
+  [err-msg msg]
+  (let [op (:msg/op msg)
+        req-id (:msg/id msg)]
+    (when-not (= :worker/cancel op)
+      (post-reply!
+       (worker/reply-envelope
+        req-id op {:persistence/error (str "SQLite init failed: " err-msg)})))))
+
+(defn- on-message!
+  [e]
+  (let [msg (try
+              (worker/transit-decode (.-data e))
+              (catch :default err
+                (log-error! "Decode error:" (or (.-message err) (str err)))
+                nil))]
+    (when msg
+      (let [op (:msg/op msg)]
+        (if (= :worker/cancel op)
+          (let [cancel-id (get-in msg [:msg/payload :msg/id])]
+            (swap! boot-state update :queue
+                   (fn [q] (filterv #(not= (:msg/id %) cancel-id) q))))
+          (let [{:keys [status error]} @boot-state]
+            (case status
+              :ready (handle-message! @db-state msg)
+              :error (fail-message! error msg)
+              (let [[_ after] (swap-vals! boot-state
+                                          (fn [st]
+                                            (if (= :booting (:status st))
+                                              (update st :queue conj msg)
+                                              st)))]
+                (case (:status after)
+                  :ready (handle-message! @db-state msg)
+                  :error (fail-message! (:error after) msg)
+                  nil)))))))))
 
 (defn- start-db!
   [^js sqlite3]
@@ -105,15 +139,20 @@
         db (if opfs?
              (new (.-OpfsDb oo1) "/easy-cv.sqlite3")
              (new (.-DB oo1) "/easy-cv.sqlite3" "ct"))
-        tier (if opfs? :opfs :memory)]
+        tier (if opfs? :opfs :memory)
+        state {:sqlite/lib sqlite3
+               :sqlite/db db
+               :storage/tier tier}]
     (ensure-tables! db)
-    (reset! db-state {:sqlite/lib sqlite3
-                      :sqlite/db db
-                      :storage/tier tier})
-    (log! "SQLite ready, tier:" (name tier)
-          "version:" (.. sqlite3 -version -libVersion))
-    (post-reply!
-     (worker/make-envelope :persistence/ready {:storage/tier tier}))))
+    (reset! db-state state)
+    (let [[prev _] (swap-vals! boot-state
+                               (fn [_] {:status :ready :queue [] :error nil}))]
+      (log! "SQLite ready, tier:" (name tier)
+            "version:" (.. sqlite3 -version -libVersion))
+      (post-reply!
+       (worker/make-envelope :persistence/ready {:storage/tier tier}))
+      (doseq [queued (:queue prev)]
+        (handle-message! state queued)))))
 
 (defn ^:export init
   "Initializes SQLite WASM and registers the worker message listener."
@@ -122,8 +161,16 @@
   (-> (sqlite3InitModule #js {"print" log! "printErr" log-error!})
       (.then start-db!)
       (.catch (fn [err]
-                (log-error! "Init error:" (.-message err))
-                (post-reply!
-                 (worker/make-envelope
-                  :persistence/init-error
-                  {:error/message (.-message err)}))))))
+                (let [err-msg (or (.-message err) (str err))
+                      [prev _] (swap-vals! boot-state
+                                           (fn [_]
+                                             {:status :error
+                                              :queue []
+                                              :error err-msg}))]
+                  (log-error! "Init error:" err-msg)
+                  (post-reply!
+                   (worker/make-envelope
+                    :persistence/init-error
+                    {:error/message err-msg}))
+                  (doseq [queued (:queue prev)]
+                    (fail-message! err-msg queued)))))))

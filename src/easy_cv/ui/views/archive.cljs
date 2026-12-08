@@ -5,6 +5,7 @@
             [easy-cv.core.db :as db]
             [easy-cv.core.generators :as gen]
             [easy-cv.core.honeysql :as honeysql]
+            [easy-cv.fx.browser]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.ui.components.archive-graph :as archive-graph-ui]
             [easy-cv.ui.components.common :as common]
@@ -95,27 +96,17 @@
         snapshots))
 
 (defn build-sql-export-payload
-  "Build and validate SQL tables JSON export map via honeysql/db->sql-export."
+  "Build and validate SQL tables JSON export map via honeysql/sql-tables->json-map."
   [ds-db snapshots ts exported-at]
   (let [facts (db/all-facts ds-db)
-        configs (db/list-cv-configs ds-db)
-        qfn (fn [[sql-str]]
-              (cond (str/includes? sql-str "FROM facts")
-                    (facts->sql-rows facts ts)
-                    (str/includes? sql-str "FROM cv_configs")
-                    (configs->sql-rows configs ts)
-                    (str/includes? sql-str "FROM snapshots")
-                    (snapshots->sql-rows snapshots ts)
-                    :else []))]
-    (honeysql/db->sql-export qfn exported-at)))
+        configs (db/list-cv-configs ds-db)]
+    (honeysql/sql-tables->json-map
+     {:facts (facts->sql-rows facts ts)
+      :cv_configs (configs->sql-rows configs ts)
+      :snapshots (snapshots->sql-rows snapshots ts)}
+     exported-at)))
 
 (rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
-
-(rf/reg-fx
- ::copy-clipboard!
- (fn [text]
-   (when (and (exists? js/navigator) (.-clipboard js/navigator))
-     (.writeText (.-clipboard js/navigator) (str text)))))
 
 (def ^:private default-slice
   {:filter-type :all :filter-tag "" :search-text ""
@@ -172,11 +163,18 @@
    (-> db (assoc-in [:archive :inspector-format] (keyword fmt))
        (assoc-in [:archive :inspector-copied?] false))))
 
+(rf/reg-event-db
+ ::set-inspector-copied
+ (fn [db [_ copied?]]
+   (assoc-in db [:archive :inspector-copied?] (boolean copied?))))
+
 (rf/reg-event-fx
  ::copy-inspector
- (fn [{:keys [db]} [_ text]]
-   {:db (assoc-in db [:archive :inspector-copied?] true)
-    ::copy-clipboard! text}))
+ (fn [_ [_ text]]
+   {:browser/copy-clipboard
+    {:text text
+     :on-done [::set-inspector-copied true]
+     :on-error [::set-inspector-copied false]}}))
 
 (rf/reg-event-db
  ::update-quick-fact

@@ -4,8 +4,10 @@
             [easy-cv.core.db :as db]
             [easy-cv.core.io :as io]
             [easy-cv.core.latex-wasm :as lw]
+            [easy-cv.core.pdf :as pdf-core]
             [easy-cv.core.render :as render]
             [easy-cv.core.solver :as solver]
+            [easy-cv.fx.browser]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.fx.latex-wasm]
             [easy-cv.fx.react-pdf]
@@ -91,12 +93,6 @@
     :bibtex (:bib (render/render-cv :latex canonical {}))
     (render/render-cv fmt-key canonical {})))
 
-(rf/reg-fx
- :render/print!
- (fn [_]
-   (when (exists? js/window)
-     (.print js/window))))
-
 (rf/reg-event-db
  ::set-style-opt
  (fn [db [_ opt-key val-kw]]
@@ -178,7 +174,7 @@
 (rf/reg-event-fx
  ::print-pdf
  (fn [_ _]
-   {:render/print! true}))
+   {:browser/print! true}))
 
 (rf/reg-event-db
  ::set-latex-engine
@@ -193,56 +189,80 @@
                        (when canonical-or-outputs
                          (render/render-cv :latex canonical-or-outputs {})))
          wasm-state (get-in db [:render :latex-wasm])
-         engine (lw/normalize-engine (:engine wasm-state))]
+         engine (lw/normalize-engine (:engine wasm-state))
+         req-id (inc (or (:req-id wasm-state) 0))]
      {:db (update-in db [:render :latex-wasm] merge
-                     {:engine engine :latex/status :compiling :error nil})
+                     {:engine engine
+                      :pdf/backend :latex-wasm
+                      :latex/status :compiling
+                      :req-id req-id
+                      :error nil})
       :latex/compile {:tex (:tex latex-out)
                       :bib (:bib latex-out)
                       :engine engine
-                      :prev-url (:pdf-url wasm-state)
+                      :req-id req-id
                       :on-success [::latex-compile-ok]
                       :on-error [::latex-compile-err]}})))
 
 (rf/reg-event-fx
  ::compile-react-pdf
  (fn [{:keys [db]} [_ canonical style-cfg]]
-   (let [prev-url (get-in db [:render :latex-wasm :pdf-url])]
+   (let [req-id (inc (or (get-in db [:render :latex-wasm :req-id]) 0))]
      {:db (update-in db [:render :latex-wasm] merge
-                     {:latex/status :compiling :pdf/backend :react-pdf
+                     {:latex/status :compiling
+                      :pdf/backend :react-pdf
+                      :req-id req-id
                       :error nil})
       :react-pdf/compile {:canonical canonical
                           :style-cfg style-cfg
-                          :prev-url prev-url
+                          :req-id req-id
                           :on-success [::latex-compile-ok]
                           :on-error [::latex-compile-err]}})))
 
-(rf/reg-event-db
+(defn- stale-reply?
+  [cur-req-id reply-req-id]
+  (and (some? reply-req-id)
+       (some? cur-req-id)
+       (not= reply-req-id cur-req-id)))
+
+(rf/reg-event-fx
  ::latex-compile-ok
- (fn [db [_ {:keys [outcome pdf-url pdf-uint8]}]]
-   (-> db
-       (update-in [:render :latex-wasm] merge
-                  {:latex/status :ready
-                   :pdf-url pdf-url
-                   :pdf-uint8 pdf-uint8
-                   :pdf-bytes (:pdf-bytes outcome)
-                   :log (:log outcome)
-                   :error nil})
-       (assoc-in [:render :preview-mode] :pdf))))
+ (fn [{:keys [db]} [_ {:keys [outcome pdf-url pdf-uint8 req-id]}]]
+   (let [cur-state (get-in db [:render :latex-wasm])
+         cur-req-id (:req-id cur-state)
+         prev-url (:pdf-url cur-state)]
+     (if (stale-reply? cur-req-id req-id)
+       (cond-> {}
+         pdf-url (assoc :browser/revoke-object-url pdf-url))
+       (cond-> {:db (-> db
+                        (update-in [:render :latex-wasm] merge
+                                   {:latex/status :ready
+                                    :pdf-url pdf-url
+                                    :pdf-uint8 pdf-uint8
+                                    :pdf-bytes (:pdf-bytes outcome)
+                                    :log (:log outcome)
+                                    :error nil})
+                        (assoc-in [:render :preview-mode] :pdf))}
+         (and prev-url (not= prev-url pdf-url))
+         (assoc :browser/revoke-object-url prev-url))))))
 
 (rf/reg-event-db
  ::latex-compile-err
  (fn [db [_ outcome]]
-   (update-in db [:render :latex-wasm] merge
-              {:latex/status :error
-               :log (:log outcome)
-               :error (or (:error outcome)
-                          (not-empty (:log outcome))
-                          (str "Exit " (:exit-code outcome)))})))
+   (let [cur-req-id (get-in db [:render :latex-wasm :req-id])]
+     (if (stale-reply? cur-req-id (:req-id outcome))
+       db
+       (update-in db [:render :latex-wasm] merge
+                  {:latex/status :error
+                   :log (:log outcome)
+                   :error (or (:error outcome)
+                              (not-empty (:log outcome))
+                              (str "Exit " (:exit-code outcome)))})))))
 
 (rf/reg-sub
  ::latex-wasm
  (fn [db _]
-   (merge (lw/initial-state) (get-in db [:render :latex-wasm]))))
+   (merge (pdf-core/initial-state) (get-in db [:render :latex-wasm]))))
 
 (rf/reg-sub
  ::style-config
@@ -367,16 +387,16 @@
   [{:keys [pdf-url log error] status :latex/status}]
   [:div {:class "space-y-3" :data-testid "compiled-pdf-pane"}
    (cond
-     pdf-url
+     (= status :compiling)
+     [common/card {} "Compiling PDF document..."]
+     (or (= status :error) error)
+     [common/card {} (str "Compilation failed: " error)]
+     (and (= status :ready) pdf-url)
      [:iframe {:src pdf-url :title "Compiled LaTeX PDF"
                :data-testid "compiled-pdf-frame"
                :class "w-full h-[65dvh] lg:h-[640px] rounded border"}]
-     (= status :compiling)
-     [common/card {} "Compiling LaTeX document via BusyTeX WASM..."]
-     error
-     [common/card {} (str "Compilation failed: " error)]
      :else
-     [common/card {} "Click Compile PDF (BusyTeX) to build the PDF."])
+     [common/card {} "Click Instant PDF (React-PDF) or Compile PDF (BusyTeX) to build the PDF."])
    (when (seq log)
      [:details {:class "text-xs"}
       [:summary {:class "cursor-pointer font-semibold"} "LaTeX Log"]

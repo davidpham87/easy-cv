@@ -6,6 +6,7 @@
             [easy-cv.core.io :as io]
             [easy-cv.core.render :as render]
             [easy-cv.core.solver :as solver]
+            [easy-cv.fx.browser]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.components.editor :as editor-comp]
@@ -97,13 +98,6 @@
                  "% No CVConfig available")
         ""))))
 
-(rf/reg-fx
- :editor/copy-clipboard
- (fn [{:keys [text on-done]}]
-   (when (and (exists? js/navigator) (.-clipboard js/navigator))
-     (.writeText (.-clipboard js/navigator) (or text "")))
-   (when on-done (rf/dispatch on-done))))
-
 (defn- apply-text-to-db
   [db fmt text import-msg]
   (let [res (parse-editor-source fmt text)]
@@ -185,8 +179,10 @@
 (rf/reg-event-fx
  ::copy-text
  (fn [_ [_ text label]]
-   {:editor/copy-clipboard {:text text
-                            :on-done [::set-copy-msg (str "Copied " label)]}}))
+   {:browser/copy-clipboard
+    {:text text
+     :on-done [::set-copy-msg (str "Copied " label)]
+     :on-error [::set-copy-msg (str "Copy failed for " label)]}}))
 
 (rf/reg-event-fx
  ::download-file

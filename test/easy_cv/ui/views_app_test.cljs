@@ -94,3 +94,42 @@
      (is (vector? (ui-core/view :solver)))
      (is (vector? (ui-core/view :editor)))
      (is (vector? (ui-core/view :preview))))))
+
+(deftest pdf-req-id-and-persistence-event-test
+  (testing "Stale PDF compile replies are ignored and revoked; persistence init errors are captured"
+    (reset-demo-conn!)
+    (let [revoked (atom [])]
+      (rf-test/run-test-sync
+       (rf/reg-fx :react-pdf/compile (fn [_] nil))
+       (rf/reg-fx :browser/revoke-object-url #(swap! revoked conj %))
+       (rf/dispatch [::preview/compile-react-pdf {:cv/id :a} {}])
+       (rf/dispatch [::preview/compile-react-pdf {:cv/id :b} {}])
+       ;; Stale req-id 1 reply should be ignored and its URL revoked
+       (rf/dispatch [::preview/latex-compile-ok
+                     {:req-id 1
+                      :pdf-url "blob:stale"
+                      :outcome {:success true :pdf-bytes 10 :log "stale"}}])
+       (is (= :compiling (:latex/status @(rf/subscribe [::preview/latex-wasm]))))
+       (is (= ["blob:stale"] @revoked))
+       ;; Current req-id 2 reply commits
+       (rf/dispatch [::preview/latex-compile-ok
+                     {:req-id 2
+                      :pdf-url "blob:fresh"
+                      :outcome {:success true :pdf-bytes 42 :log "ok"}}])
+       (is (= :ready (:latex/status @(rf/subscribe [::preview/latex-wasm]))))
+       (is (= "blob:fresh" (:pdf-url @(rf/subscribe [::preview/latex-wasm]))))
+       ;; Next compile commit revokes previous URL after commit
+       (rf/dispatch [::preview/compile-react-pdf {:cv/id :c} {}])
+       (rf/dispatch [::preview/latex-compile-ok
+                     {:req-id 3
+                      :pdf-url "blob:newer"
+                      :outcome {:success true :pdf-bytes 99 :log "ok2"}}])
+       (is (= ["blob:stale" "blob:fresh"] @revoked))
+       ;; Persistence init error captured in [:ui :persistence]
+       (rf/dispatch [::ui-core/persistence-event
+                     {:msg/op :persistence/init-error
+                      :msg/payload {:error/message "OPFS denied"}}])
+       (is (= {:persistence/ok false
+               :persistence/error-op :persistence/init-error
+               :error/message "OPFS denied"}
+              (get-in @rf-db/app-db [:ui :persistence])))))))

@@ -3,7 +3,7 @@
   (:require ["@react-pdf/renderer"
              :refer [Document Page StyleSheet Text View pdf]]
             ["react" :as react]
-            [easy-cv.core.latex-wasm :as lw]
+            [easy-cv.core.pdf :as pdf-core]
             [easy-cv.core.react-pdf :as rp]
             [re-frame.core :as rf]))
 
@@ -129,55 +129,56 @@
               (el Text #js {"style" (.-summary styles)} summary))
             sec-els))))
 
-(defn- replace-pdf-url!
-  "Revoke any previous object URL and mint a fresh PDF blob URL."
-  [^js blob prev-url]
-  (when (and prev-url (exists? js/URL))
-    (js/URL.revokeObjectURL prev-url))
+(defn- create-pdf-url!
+  "Mint a fresh PDF blob URL without revoking any previous URL."
+  [^js blob]
   (when (and blob (exists? js/URL))
     (js/URL.createObjectURL blob)))
 
 (defn- blob->pdf-result
   "Read Uint8Array from PDF Blob and wrap validated result map."
-  [^js blob prev-url]
+  [^js blob]
   (-> (.arrayBuffer blob)
       (.then (fn [buf]
                (let [u8 (js/Uint8Array. buf)
-                     valid? (lw/pdf-header?
+                     valid? (pdf-core/pdf-header?
                              (js/Array.from (.slice u8 0 5)))]
-                 {:outcome (lw/summarize-result
+                 {:outcome (pdf-core/summarize-result
                             {:success valid?
                              :pdf-bytes (.-length u8)
                              :log "React-PDF compiled"})
                   :pdf-url (when valid?
-                             (replace-pdf-url! blob prev-url))
+                             (create-pdf-url! blob))
                   :pdf-uint8 (when valid? u8)})))))
 
 (defn generate-react-pdf!
   "Generate PDF Blob + Uint8Array from CanonicalCV via @react-pdf/renderer."
-  [{:keys [canonical style-cfg prev-url]}]
+  [{:keys [canonical style-cfg]}]
   (if-let [doc (rp/canonical->pdf-model canonical style-cfg)]
     (let [^js inst (pdf (build-pdf-element doc))]
       (-> (.toBlob inst)
-          (.then #(blob->pdf-result % prev-url))))
+          (.then blob->pdf-result)))
     (js/Promise.reject (js/Error. "No CanonicalCV available"))))
 
 (defn- dispatch-react-pdf-fx!
   "Effect handler for :react-pdf/compile dispatches."
-  [{:keys [on-success on-error] :as req}]
+  [{:keys [on-success on-error req-id] :as req}]
   (-> (generate-react-pdf! req)
       (.then (fn [{:keys [outcome] :as res}]
                (if (:success outcome)
-                 (when on-success (rf/dispatch (conj on-success res)))
-                 (when on-error (rf/dispatch (conj on-error outcome))))))
+                 (when on-success
+                   (rf/dispatch (conj on-success (assoc res :req-id req-id))))
+                 (when on-error
+                   (rf/dispatch (conj on-error (assoc outcome :req-id req-id)))))))
       (.catch (fn [^js err]
                 (when on-error
                   (rf/dispatch
                    (conj on-error
-                         (lw/summarize-result
-                          {:success false
-                           :exit-code 1
-                           :log (or (.-message err) (str err))
-                           :error (or (.-message err) (str err))}))))))))
+                         (assoc (pdf-core/summarize-result
+                                 {:success false
+                                  :exit-code 1
+                                  :log (or (.-message err) (str err))
+                                  :error (or (.-message err) (str err))})
+                                :req-id req-id))))))))
 
 (rf/reg-fx :react-pdf/compile dispatch-react-pdf-fx!)
