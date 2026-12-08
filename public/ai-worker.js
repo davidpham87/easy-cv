@@ -49,12 +49,30 @@ function isMobileIOS() {
   );
 }
 
+function isMobileDevice() {
+  const ua = self.navigator?.userAgent || "";
+  return (
+    isMobileIOS() ||
+    /Android|webOS|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)
+  );
+}
+
 function isGemma4Model(modelId) {
   return /gemma-4/i.test(String(modelId || ""));
 }
 
 function isLargeGemma4Model(modelId) {
   return /gemma-4.*(E2B|E4B|2B|4B)/i.test(String(modelId || ""));
+}
+
+function wasmSessionOptions(device) {
+  if (device === "wasm" || isMobileDevice()) {
+    return {
+      enableCpuMemArena: false,
+      enableMemPattern: false,
+    };
+  }
+  return undefined;
 }
 
 async function hasWebGPU() {
@@ -72,22 +90,70 @@ async function hasWebGPU() {
 async function getTransformers() {
   if (!transformersMod) {
     transformersMod = await import(TRANSFORMERS_CDN);
-    if (transformersMod.env) {
-      transformersMod.env.allowLocalModels = false;
+    const env = transformersMod.env;
+    if (env) {
+      env.allowRemoteModels = true;
+      env.allowLocalModels = false;
+      env.useBrowserCache = Boolean(typeof self !== "undefined" && self.caches);
+      if (env.backends?.onnx?.wasm) {
+        const cores = self.navigator?.hardwareConcurrency || 2;
+        env.backends.onnx.wasm.numThreads = isMobileDevice()
+          ? 1
+          : Math.min(2, Math.max(1, cores));
+      }
     }
   }
   return transformersMod;
 }
 
+function isWeightFile(file) {
+  const name = String(file || "").toLowerCase();
+  return (
+    name.endsWith(".onnx") ||
+    name.includes(".onnx_data") ||
+    name.endsWith(".litertlm") ||
+    name.endsWith(".safetensors")
+  );
+}
+
 function makeProgressPoster(type) {
   return (info) => {
+    const rawStatus = info?.status ?? "loading";
+    const file = info?.file ?? "";
+    const progress = typeof info?.progress === "number" ? info.progress : null;
+    const loaded = typeof info?.loaded === "number" ? info.loaded : null;
+    const total = typeof info?.total === "number" ? info.total : null;
+
+    if (rawStatus === "done" && isWeightFile(file)) {
+      self.postMessage({
+        type,
+        phase: "initializing",
+        status: "initializing",
+        file: "Cached in browser. Initializing runtime...",
+        progress: 100,
+        loaded,
+        total,
+      });
+      return;
+    }
+
+    const phase =
+      rawStatus === "initializing"
+        ? "initializing"
+        : rawStatus === "fallback"
+          ? "fallback"
+          : rawStatus === "ready" || rawStatus === "done"
+            ? "ready"
+            : "downloading";
+
     self.postMessage({
       type,
-      status: info?.status ?? "loading",
-      file: info?.file ?? "",
-      progress: typeof info?.progress === "number" ? info.progress : null,
-      loaded: typeof info?.loaded === "number" ? info.loaded : null,
-      total: typeof info?.total === "number" ? info.total : null,
+      phase,
+      status: rawStatus === "progress" ? "downloading" : rawStatus,
+      file,
+      progress,
+      loaded,
+      total,
     });
   };
 }
@@ -113,11 +179,14 @@ async function loadGemma4Model(transformers, modelId, webgpuAvailable, progressC
   let model = null;
 
   try {
-    model = await ModelClass.from_pretrained(modelId, {
+    const opts = {
       dtype: preferredDtype,
       device: preferredDevice,
       progress_callback: progressCallback,
-    });
+    };
+    const sessionOpts = wasmSessionOptions(preferredDevice);
+    if (sessionOpts) opts.session_options = sessionOpts;
+    model = await ModelClass.from_pretrained(modelId, opts);
   } catch (primaryErr) {
     if (preferredDevice === "webgpu") {
       device = "wasm";
@@ -129,6 +198,7 @@ async function loadGemma4Model(transformers, modelId, webgpuAvailable, progressC
       model = await ModelClass.from_pretrained(modelId, {
         dtype: "q4",
         device: "wasm",
+        session_options: wasmSessionOptions("wasm"),
         progress_callback: progressCallback,
       });
     } else {
@@ -153,13 +223,14 @@ async function loadStandardCausalLm(transformers, modelId, webgpuAvailable, prog
 
   const candidates = webgpuAvailable
     ? [
+        { device: "webgpu", dtype: "q4f16" },
         { device: "webgpu", dtype: "q4" },
-        { device: "wasm", dtype: "q4" },
         { device: "wasm", dtype: "q8" },
+        { device: "wasm", dtype: "q4" },
       ]
     : [
-        { device: "wasm", dtype: "q4" },
         { device: "wasm", dtype: "q8" },
+        { device: "wasm", dtype: "q4" },
       ];
 
   let lastErr = null;
@@ -173,11 +244,14 @@ async function loadStandardCausalLm(transformers, modelId, webgpuAvailable, prog
       });
     }
     try {
-      const model = await AutoModelForCausalLM.from_pretrained(modelId, {
+      const opts = {
         dtype,
         device,
         progress_callback: progressCallback,
-      });
+      };
+      const sessionOpts = wasmSessionOptions(device);
+      if (sessionOpts) opts.session_options = sessionOpts;
+      const model = await AutoModelForCausalLM.from_pretrained(modelId, opts);
       return { processor: tokenizer, model, device };
     } catch (err) {
       lastErr = err;
@@ -194,7 +268,7 @@ async function loadLlm(msg) {
   try {
     if (isMobileIOS() && isLargeGemma4Model(modelId) && !msg.forceMobile) {
       throw new Error(
-        `Blocked ${modelId} on iOS Safari to prevent a tab crash: iOS limits browser tabs to ~1.5-2 GB RAM, while 2B/4B Gemma 4 models require 3-5 GB. Select a mobile-safe model (${MOBILE_SAFE_LLM_MODEL_ID} or onnx-community/Qwen2.5-0.5B-Instruct) instead.`
+        `Blocked ${modelId} on iOS Safari to prevent a tab crash: iOS limits browser tabs to ~1.5-2 GB RAM, while 2B/4B Gemma 4 models require 3-5 GB. Select a mobile-safe model (${MOBILE_SAFE_LLM_MODEL_ID} or HuggingFaceTB/SmolLM2-135M-Instruct) instead.`
       );
     }
 
@@ -437,11 +511,14 @@ async function loadOnnxEmbeddingGemma(modelId, progressCallback) {
       });
     }
     try {
-      const extractor = await pipeline("feature-extraction", candidate.modelId, {
+      const opts = {
         device: candidate.device,
         dtype: candidate.dtype,
         progress_callback: progressCallback,
-      });
+      };
+      const sessionOpts = wasmSessionOptions(candidate.device);
+      if (sessionOpts) opts.session_options = sessionOpts;
+      const extractor = await pipeline("feature-extraction", candidate.modelId, opts);
       return {
         extractor,
         modelId: candidate.modelId,

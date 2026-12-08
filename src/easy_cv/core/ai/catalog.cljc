@@ -41,7 +41,19 @@
     :model/fallback-dtype "q8"
     :model/mobile-safe? true
     :model/default? false
-    :model/description "Lightweight ~220 MB instruction-tuned LLM safe for iPhone/iOS Safari (WASM & WebGPU)."}
+    :model/description "Lightweight ~273 MB (WebGPU q4f16) / ~365 MB (WASM q8) instruction-tuned LLM for mobile & desktop."}
+
+   :smollm2-135m
+   {:model/id :smollm2-135m
+    :model/role :llm
+    :model/name "SmolLM2 135M Instruct (Ultra-Light Mobile)"
+    :model/repo "HuggingFaceTB/SmolLM2-135M-Instruct"
+    :model/backend :transformers-js
+    :model/dtype "q8"
+    :model/fallback-dtype "q4"
+    :model/mobile-safe? true
+    :model/default? false
+    :model/description "Ultra-compact ~118 MB (WebGPU q4f16) / ~137 MB (WASM q8) LLM safest for iPhone/iOS Safari."}
 
    :chrome-builtin
    {:model/id :chrome-builtin
@@ -120,6 +132,104 @@
   "Return vector of Decision Model catalog entries, default first."
   []
   (models-by-role :decision))
+
+(defn embedding-models
+  "Alias for decision-models (embedding & relevance scoring models)."
+  []
+  (decision-models))
+
+;; ---------------------------------------------------------------------------
+;; Browser Model Cache URL Matching & Summarization
+;; ---------------------------------------------------------------------------
+
+(defn- strip-url-query
+  [url]
+  (let [s (str (or url ""))
+        q-idx (str/index-of s "?")]
+    (if q-idx (subs s 0 q-idx) s)))
+
+(defn weight-file-url?
+  "Return true when URL points to an ONNX, LiteRT, or safetensors weight file."
+  [url]
+  (let [path (str/lower-case (strip-url-query url))]
+    (boolean
+     (or (str/ends-with? path ".onnx")
+         (str/includes? path ".onnx_data")
+         (str/ends-with? path ".litertlm")
+         (str/ends-with? path ".safetensors")))))
+
+(defn tokenizer-file-url?
+  "Return true when URL points to a tokenizer or processor config file."
+  [url]
+  (let [path (str/lower-case (strip-url-query url))]
+    (boolean
+     (or (str/includes? path "tokenizer.json")
+         (str/includes? path "tokenizer_config.json")
+         (str/includes? path "sentencepiece")))))
+
+(defn model-cache-match?
+  "Return true when a cached request URL belongs to the given model catalog entry."
+  [model url]
+  (when (and (map? model) (string? url) (not (str/blank? url)))
+    (let [repo (:model/repo model)
+          direct-url (:model/url model)]
+      (boolean
+       (or (and (string? direct-url)
+                (not (str/blank? direct-url))
+                (str/includes? url direct-url))
+           (and (string? repo)
+                (not (str/blank? repo))
+                (not= repo "chrome-builtin-language-model")
+                (str/includes? url (str "/" repo "/"))))))))
+
+(defn bytes->mb
+  "Convert byte count to megabytes rounded to 1 decimal place."
+  [n]
+  (let [b (if (and (number? n) (pos? n)) (double n) 0.0)
+        mb (/ b 1048576.0)
+        rounded #?(:clj (Math/round (* mb 10.0))
+                   :cljs (js/Math.round (* mb 10.0)))]
+    (/ (double rounded) 10.0)))
+
+(defn summarize-model-cache
+  "Summarize matching cache entries [{:url str :bytes n}] for a single catalog model."
+  [model entries]
+  (let [matched (filter #(model-cache-match? model (:url %)) entries)
+        total-bytes (reduce (fn [acc e]
+                              (let [b (:bytes e)]
+                                (+ acc (if (and (number? b) (pos? b)) b 0))))
+                            0
+                            matched)
+        has-weights? (boolean (some #(weight-file-url? (:url %)) matched))
+        has-tokenizer? (boolean (some #(tokenizer-file-url? (:url %)) matched))
+        file-count (count matched)]
+    {:model/id (:model/id model)
+     :model/repo (or (:model/repo model) (:model/url model))
+     :cached? has-weights?
+     :partial? (and (pos? file-count) (not has-weights?))
+     :has-weights? has-weights?
+     :has-tokenizer? has-tokenizer?
+     :file-count file-count
+     :bytes total-bytes
+     :mb (bytes->mb total-bytes)}))
+
+(defn summarize-cached-entries
+  "Summarize a collection of Cache API entries [{:url str :bytes n}] across all
+   catalog models. Returns {:models {model-id summary ...} :total-bytes n :total-mb m}."
+  [entries]
+  (let [all-models (concat (llm-models) (embedding-models))
+        models-map (into {}
+                         (map (fn [m]
+                                [(:model/id m) (summarize-model-cache m entries)]))
+                         all-models)
+        total-bytes (reduce (fn [acc e]
+                              (let [b (:bytes e)]
+                                (+ acc (if (and (number? b) (pos? b)) b 0))))
+                            0
+                            entries)]
+    {:models models-map
+     :total-bytes total-bytes
+     :total-mb (bytes->mb total-bytes)}))
 
 ;; ---------------------------------------------------------------------------
 ;; Fact Classification, Labeling & UUID Helpers

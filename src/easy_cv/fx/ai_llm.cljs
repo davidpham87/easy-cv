@@ -1,7 +1,9 @@
 (ns easy-cv.fx.ai-llm
   "Re-frame effect handlers wrapping public/ai-worker.js (Gemma 4 / SmolLM2 /
-   MediaPipe DecisionMaker) and Chrome Built-in AI (window.LanguageModel)."
+   MediaPipe DecisionMaker), Chrome Built-in AI (window.LanguageModel), and
+   browser Cache Storage inspection for cached model weights."
   (:require [clojure.string :as str]
+            [easy-cv.core.ai.catalog :as catalog]
             [re-frame.core :as rf]))
 
 (defonce ^:private worker-atom (atom nil))
@@ -35,7 +37,7 @@
 
 (defn- progress-payload
   [msg]
-  (select-keys msg [:status :file :progress :loaded :total]))
+  (select-keys msg [:phase :status :file :progress :loaded :total]))
 
 (def ^:private message-routes
   {"llm-progress"
@@ -450,7 +452,115 @@
   (reset! active-backend-atom :worker)
   (reset-worker!))
 
+;; ---------------------------------------------------------------------------
+;; Browser Model Cache Storage Inspection & Management
+;; ---------------------------------------------------------------------------
+
+(def ^:private transformers-cache-name "transformers-cache")
+(def ^:private cache-meta-storage-key "easy-cv/ai-model-cache-meta")
+
+(defn- browser-caches-api
+  []
+  (when (and (exists? js/caches) (fn? (.-open js/caches)))
+    js/caches))
+
+(defn- write-cache-meta!
+  [summary]
+  (when (exists? js/localStorage)
+    (try
+      (let [payload {:updated-at (.now js/Date)
+                     :total-bytes (:total-bytes summary)
+                     :total-mb (:total-mb summary)
+                     :models (into {}
+                                   (keep (fn [[k v]]
+                                           (when (or (:cached? v) (:partial? v))
+                                             [(name k) (select-keys v [:cached? :partial? :file-count :bytes :mb])])))
+                                   (:models summary))}]
+        (.setItem js/localStorage cache-meta-storage-key
+                  (js/JSON.stringify (clj->js payload))))
+      (catch :default _ nil))))
+
+(defn- response-content-length
+  [^js resp]
+  (if (and resp (.-headers resp) (fn? (.-get (.-headers resp))))
+    (let [raw (.get (.-headers resp) "content-length")
+          parsed (when raw (js/parseInt raw 10))]
+      (if (and (number? parsed) (not (js/Number.isNaN parsed)) (pos? parsed))
+        parsed
+        0))
+    0))
+
+(defn- inspect-cache-request
+  [^js cache ^js req]
+  (let [url (or (and req (.-url req)) "")]
+    (-> (.match cache req)
+        (.then (fn [^js resp]
+                 {:url url
+                  :bytes (response-content-length resp)}))
+        (.catch (fn [_] {:url url :bytes 0})))))
+
+(defn check-cache-fx!
+  "Effect handler for :ai/check-cache. Scans Cache Storage ('transformers-cache')
+   without loading model weight blobs into RAM."
+  [{:keys [on-result]}]
+  (if-let [^js caches-api (browser-caches-api)]
+    (-> (.open caches-api transformers-cache-name)
+        (.then (fn [^js cache]
+                 (-> (.keys cache)
+                     (.then (fn [reqs]
+                              (js/Promise.all
+                               (clj->js (map #(inspect-cache-request cache %) (array-seq reqs)))))))))
+        (.then (fn [entries-arr]
+                 (let [entries (vec (array-seq entries-arr))
+                       summary (catalog/summarize-cached-entries entries)]
+                   (write-cache-meta! summary)
+                   (dispatch-ev! on-result :ai/cache-status
+                                 (assoc summary :supported? true)))))
+        (.catch (fn [^js err]
+                  (dispatch-ev! on-result :ai/cache-status
+                                {:supported? true
+                                 :models {}
+                                 :total-bytes 0
+                                 :total-mb 0.0
+                                 :error (or (and err (.-message err)) (str err))}))))
+    (dispatch-ev! on-result :ai/cache-status
+                  {:supported? false :models {} :total-bytes 0 :total-mb 0.0})))
+
+(defn- delete-matching-cache-entries!
+  [^js cache model repo]
+  (-> (.keys cache)
+      (.then (fn [reqs]
+               (let [matches (filter (fn [^js req]
+                                       (let [url (or (and req (.-url req)) "")]
+                                         (if model
+                                           (catalog/model-cache-match? model url)
+                                           (and (string? repo)
+                                                (not (str/blank? repo))
+                                                (str/includes? url repo)))))
+                                     (array-seq reqs))]
+                 (js/Promise.all
+                  (clj->js (map #(.delete cache %) matches))))))))
+
+(defn clear-cache-fx!
+  "Effect handler for :ai/clear-cache. Deletes cached entries for a specific
+   :model-id / :repo, or clears the entire 'transformers-cache' when omitted."
+  [{:keys [model-id repo on-result]}]
+  (if-let [^js caches-api (browser-caches-api)]
+    (let [model (when model-id (catalog/get-model model-id))
+          target-repo (or repo (:model/repo model) (:model/url model))
+          refresh! (fn [] (check-cache-fx! {:on-result on-result}))]
+      (-> (if (or model target-repo)
+            (-> (.open caches-api transformers-cache-name)
+                (.then #(delete-matching-cache-entries! % model target-repo)))
+            (.delete caches-api transformers-cache-name))
+          (.then (fn [_] (refresh!)))
+          (.catch (fn [_] (refresh!)))))
+    (dispatch-ev! on-result :ai/cache-status
+                  {:supported? false :models {} :total-bytes 0 :total-mb 0.0})))
+
 (rf/reg-fx :ai/probe-chrome-llm probe-chrome-llm-fx!)
+(rf/reg-fx :ai/check-cache check-cache-fx!)
+(rf/reg-fx :ai/clear-cache clear-cache-fx!)
 (rf/reg-fx :ai/load-llm load-llm-fx!)
 (rf/reg-fx :ai/load-decision-model load-decision-model-fx!)
 (rf/reg-fx :ai/generate generate-fx!)
