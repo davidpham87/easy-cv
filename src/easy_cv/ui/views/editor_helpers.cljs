@@ -51,6 +51,7 @@
     "Load Starter Example"]
    [common/button
     {:size :sm
+     :aria-label "Copy starter example"
      :on-click #(rf/dispatch [:easy-cv.ui.views.editor/copy-text ex "example"])}
     "Copy Example"]])
 
@@ -79,12 +80,14 @@
   [:div {:class "flex gap-1.5"}
    [common/button
     {:size :xs
+     :aria-pressed (= mode :json-schema)
      :variant (when (= mode :json-schema) :primary)
      :on-click #(rf/dispatch
                  [:easy-cv.ui.views.editor/set-schema-mode :json-schema])}
     "JSON Schema"]
    [common/button
     {:size :xs
+     :aria-pressed (= mode :edn-malli)
      :variant (when (= mode :edn-malli) :primary)
      :on-click #(rf/dispatch
                  [:easy-cv.ui.views.editor/set-schema-mode :edn-malli])}
@@ -95,6 +98,9 @@
   [:div {:class "flex gap-2"}
    [common/button
     {:size :sm
+     :aria-label (if (= mode :edn-malli)
+                   "Copy EDN Malli schema"
+                   "Copy JSON Schema")
      :on-click #(rf/dispatch
                  [:easy-cv.ui.views.editor/copy-text
                   (if (= mode :edn-malli) edn-str json-str)
@@ -141,6 +147,7 @@
      ^{:key fmt}
      [common/button
       {:size :xs
+       :aria-pressed (= active-fmt fmt)
        :variant (when (= active-fmt fmt) :primary)
        :on-click #(rf/dispatch
                    [:easy-cv.ui.views.editor/set-prompt-format fmt])}
@@ -150,15 +157,19 @@
   [role notes]
   [:div {:class "grid grid-cols-1 sm:grid-cols-2 gap-2"}
    [:div
-    [common/label "Target Role Focus (optional)"]
+    [common/label {:for "editor-prompt-role"} "Target Role Focus (optional)"]
     [common/input
-     {:value role
+     {:id "editor-prompt-role"
+      :name "prompt-role"
+      :value role
       :placeholder "e.g. Staff Clojure Engineer"
       :on-change-event [:easy-cv.ui.views.editor/set-prompt-role]}]]
    [:div
-    [common/label "Extra Notes (optional)"]
+    [common/label {:for "editor-prompt-notes"} "Extra Notes (optional)"]
     [common/input
-     {:value notes
+     {:id "editor-prompt-notes"
+      :name "prompt-notes"
+      :value notes
       :placeholder "e.g. Emphasize open-source"
       :on-change-event [:easy-cv.ui.views.editor/set-prompt-notes]}]]])
 
@@ -167,6 +178,7 @@
   [:div {:class "cv-toolbar"}
    [common/button
     {:size :sm
+     :aria-label "Copy LLM prompt"
      :on-click #(rf/dispatch
                  [:easy-cv.ui.views.editor/copy-text prompt "prompt"])}
     "Copy Prompt"]
@@ -196,18 +208,23 @@
 (defn- helper-tab-bar
   [active-tab copy-msg]
   [:div {:class "cv-header-row mb-3"}
-   [:div {:class (cls "cv-chip-row gap-1 p-1 rounded-xl border"
+   [:div {:role "tablist"
+          :aria-label "Editor helper tools"
+          :class (cls "cv-chip-row gap-1 p-1 rounded-xl border"
                       t/bg-toolbar t/border-subtle)}
     (for [{:tab/keys [id label]} guide-tabs]
       ^{:key id}
       [common/button
-       {:size :xs
+       {:role "tab"
+        :aria-selected (= active-tab id)
+        :size :xs
         :class "rounded-lg transition-all duration-150"
         :variant (when (= active-tab id) :primary)
         :on-click #(rf/dispatch [:easy-cv.ui.views.editor/set-guide-tab id])}
        label])]
-   (when copy-msg
-     [common/badge {} copy-msg])])
+   [:div {:role "status" :aria-live "polite"}
+    (when copy-msg
+      [common/badge {} copy-msg])]])
 
 (defn helper-workspace-panel
   "Renders the 3-tab Helper, Schema Spec, and LLM PDF->CV Prompt panel."

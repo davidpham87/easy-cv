@@ -336,6 +336,7 @@
         short (if (> (count txt) 26) (str (subs txt 0 23) "...") txt)]
     ^{:key (str "hl-" idx)}
     [btn {:data-testid (str "solver-toggle-hl-" idx)
+          :aria-pressed (boolean vis?)
           :variant (if vis? :tonal :default)}
      (str (if vis? "[Shown] " "[Hidden] ") short)
      #(on-toggle-hl idx)]))
@@ -347,10 +348,13 @@
         hls (:history/highlights parsed)]
     [:div {:class "space-y-2 mb-3"}
      [:div {:class "flex flex-wrap items-center justify-between gap-2"}
-      [:span {:class "font-semibold text-sm"}
+      [:h3 {:id "solver-node-editor-heading"
+            :tab-index -1
+            :class "font-semibold text-sm focus:outline-none"}
        (str "Node Editor: " (if parsed (item-label parsed) "EDN"))]
       [:div {:class "flex gap-1.5"}
        [btn {:data-testid "solver-toggle-item-display-btn"
+             :aria-pressed (boolean vis?)
              :variant (if vis? :tonal :default)}
         (if vis? "Hide Fact" "Show Fact") on-toggle-item]
        [btn {:data-testid "solver-close-editor-btn"} "Close" on-close]]]
@@ -366,10 +370,11 @@
     "Apply Override (This CV)" on-save-override]
    [btn {:variant :tonal :data-testid "solver-save-fact-btn"}
     "Save to Fact Archive" on-save-archive]
-   (when status
-     [:span {:data-testid "solver-node-editor-status"
-             :class (str "text-xs " t/text-accent)}
-      status])])
+   [:span {:role "status"
+           :aria-live "polite"
+           :data-testid "solver-node-editor-status"
+           :class (str "text-xs " t/text-accent)}
+    (or status "")]])
 
 (defn node-editor-panel
   "Render Node & Children multi-format editor panel when :open? is true."

@@ -2,6 +2,10 @@
 @source "../../src";
 
 :root {
+  color-scheme: light dark;
+  accent-color: var(--md-primary, #2563eb);
+  scrollbar-color: var(--md-outline, #64748b) transparent;
+  scrollbar-gutter: stable;
   --md-elevation-1: none;
   --md-elevation-2: none;
   --md-elevation-3: none;
@@ -15,6 +19,34 @@
   --syntax-comment: #64748b;
   --syntax-tag: #0f766e;
   --syntax-bracket: #475569;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--md-outline, #64748b);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+#cv-sheet {
+  container-type: inline-size;
 }
 
 .code-overlay-ta {
@@ -24,7 +56,7 @@
 }
 
 .code-overlay-ta::selection {
-  background-color: color-mix(in srgb, var(--md-primary, #2563eb) 28%, transparent);
+  background-color: color-mix(in oklab, var(--md-primary, #2563eb) 28%, transparent);
   color: transparent;
   -webkit-text-fill-color: transparent;
 }
@@ -118,8 +150,35 @@
 
   .cv-field:focus {
     border-color: var(--border-focus);
-    outline: none;
+    outline: 2px solid transparent;
   }
+}
+
+body {
+  transition:
+    background-color 220ms var(--md-ease-standard),
+    color 220ms var(--md-ease-standard);
+}
+
+.m3-hover-lift {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+  box-shadow: none;
+}
+
+.m3-hover-lift:hover {
+  border-color: var(--md-outline, var(--border-hover));
+  box-shadow: none;
+}
+
+.m3-interactive {
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+  box-shadow: none;
 }
 
 @keyframes m3-fade-up {
@@ -174,25 +233,16 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  body {
-    transition:
-      background-color 220ms var(--md-ease-standard),
-      color 220ms var(--md-ease-standard);
-  }
-
   .m3-enter {
     animation: m3-fade-up 260ms var(--md-ease-decelerate) both;
-    will-change: transform, opacity;
   }
 
   .m3-panel-enter {
     animation: m3-panel-enter 280ms var(--md-ease-decelerate) both;
-    will-change: transform, opacity;
   }
 
   .m3-drawer-enter {
     animation: m3-drawer-enter 220ms var(--md-ease-decelerate) both;
-    will-change: transform;
   }
 
   .m3-scrim-enter {
@@ -202,35 +252,33 @@
   .m3-menu-enter {
     animation: m3-menu-enter 180ms var(--md-ease-decelerate) both;
     transform-origin: top left;
-    will-change: transform, opacity;
   }
 
-  .m3-stagger > *:nth-child(1) { animation-delay: 0ms; }
-  .m3-stagger > *:nth-child(2) { animation-delay: 40ms; }
-  .m3-stagger > *:nth-child(3) { animation-delay: 80ms; }
-  .m3-stagger > *:nth-child(4) { animation-delay: 120ms; }
-  .m3-stagger > *:nth-child(5) { animation-delay: 160ms; }
-  .m3-stagger > *:nth-child(6) { animation-delay: 200ms; }
+  @supports (animation-delay: calc(sibling-index() * 0.1s)) {
+    .m3-stagger > * {
+      animation-delay: calc((sibling-index() - 1) * 40ms);
+    }
+  }
 
-  .m3-hover-lift {
+  @supports not (animation-delay: calc(sibling-index() * 0.1s)) {
+    .m3-stagger > *:nth-child(1) { animation-delay: 0ms; }
+    .m3-stagger > *:nth-child(2) { animation-delay: 40ms; }
+    .m3-stagger > *:nth-child(3) { animation-delay: 80ms; }
+    .m3-stagger > *:nth-child(4) { animation-delay: 120ms; }
+    .m3-stagger > *:nth-child(5) { animation-delay: 160ms; }
+    .m3-stagger > *:nth-child(6) { animation-delay: 200ms; }
+  }
+
+  .graph-node {
     transition:
-      background-color 180ms ease,
-      border-color 180ms ease,
-      color 180ms ease;
-    box-shadow: none;
+      transform 180ms var(--md-ease-standard),
+      opacity 180ms var(--md-ease-standard);
   }
 
-  .m3-hover-lift:hover {
-    border-color: var(--md-outline, var(--border-hover));
-    box-shadow: none;
-  }
-
-  .m3-interactive {
+  .graph-edge {
     transition:
-      background-color 160ms ease,
-      border-color 160ms ease,
-      color 160ms ease;
-    box-shadow: none;
+      stroke-opacity 180ms var(--md-ease-standard),
+      stroke-width 180ms var(--md-ease-standard);
   }
 }
 
@@ -243,6 +291,37 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+@media (forced-colors: active) {
+  .cv-field:focus,
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .cv-tonal-active {
+    border: 1px solid Highlight;
+  }
+
+  .cv-chip,
+  .cv-panel,
+  .m3-card-elevated {
+    border-color: ButtonBorder;
+  }
+}
+
+@media (pointer: coarse) {
+  .cv-chip,
+  .m3-interactive,
+  .cv-touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
 @media print {
   @page {
     size: A4;
@@ -253,7 +332,6 @@ textarea:focus-visible {
   *::after {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
-    color-adjust: exact !important;
   }
   html,
   body,
@@ -268,6 +346,7 @@ textarea:focus-visible {
     background: #ffffff !important;
   }
   #cv-sheet {
+    container-type: normal;
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;

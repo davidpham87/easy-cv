@@ -103,6 +103,34 @@
     {:ds/transact [(merge {:db/id [:cv/id cv-id]} (f cfg))]}
     {}))
 
+(defonce ^:private last-node-editor-trigger (atom nil))
+
+(rf/reg-fx
+ :solver/focus-node-editor
+ (fn [_]
+   (when (exists? js/document)
+     (let [active (.-activeElement js/document)
+           panel (.querySelector js/document "[data-testid='solver-node-editor']")]
+       (when (and active (not (and panel (.contains panel active))))
+         (reset! last-node-editor-trigger active)))
+     (let [focus-heading! #(when-let [el (.getElementById js/document "solver-node-editor-heading")]
+                             (.focus el))]
+       (if (exists? js/requestAnimationFrame)
+         (js/requestAnimationFrame focus-heading!)
+         (focus-heading!))))))
+
+(rf/reg-fx
+ :solver/restore-node-editor-focus
+ (fn [_]
+   (when (exists? js/document)
+     (let [el @last-node-editor-trigger]
+       (reset! last-node-editor-trigger nil)
+       (when el
+         (let [restore! #(when (.-isConnected el) (.focus el))]
+           (if (exists? js/requestAnimationFrame)
+             (js/requestAnimationFrame restore!)
+             (restore!))))))))
+
 (rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
 
 (rf/reg-event-db
@@ -122,11 +150,15 @@
           #(when-not (str/blank? (str %)) (str %))]
          [::set-new-cv-title :new-cv-title identity]
          [::set-active-type :active-type keyword]
-         [::set-max-visible-nodes :max-visible-nodes #(max 1 (long %))]
-         [::close-node-editor :node-editor
-          (constantly solver-ed/default-editor)]]]
+         [::set-max-visible-nodes :max-visible-nodes #(max 1 (long %))]]]
   (rf/reg-event-db ev-k
                    (fn [db [_ v]] (assoc-in db [:solver field] (xform v)))))
+
+(rf/reg-event-fx
+ ::close-node-editor
+ (fn [{:keys [db]} _]
+   {:db (assoc-in db [:solver :node-editor] solver-ed/default-editor)
+    :solver/restore-node-editor-focus true}))
 
 (rf/reg-event-db ::toggle-new-person
                  (fn [db _] (update-in db [:solver :new-person-open?] not)))
@@ -264,7 +296,8 @@
      {:db (assoc-in db [:solver :node-editor]
                     {:open? true :uuid uid :format fmt
                      :text (solver-ed/format-node node fmt)
-                     :diagnostics [] :status nil})})))
+                     :diagnostics [] :status nil})
+      :solver/focus-node-editor true})))
 
 (defn- save-node-fx
   "Handle ::save-node-override (:override) or ::save-node-archive (:archive)."
@@ -374,16 +407,21 @@
   "Render a single candidate fact with include/exclude/reset/edit actions."
   [cfg item]
   (let [cv-id (:cv/id cfg)
-        uid (:item/uuid item)]
+        uid (:item/uuid item)
+        lbl (item-label item)]
     [common/tr {:key (str uid)}
-     [common/td {:class "font-medium"} (item-label item)]
+     [common/td {:class "font-medium"} lbl]
      [common/td {} [common/badge {} (name (fact-membership cfg uid))]]
      [common/td {}
       [:div {:class "cv-chip-row gap-1"}
-       [btn {:variant :primary} "Include" [::include-fact cv-id uid]]
-       [btn {:variant :danger} "Exclude" [::exclude-fact cv-id uid]]
-       [btn {:variant :default} "Reset" [::reset-fact cv-id uid]]
-       [btn {:variant :default} "Edit" [::open-node-editor uid]]]]]))
+       [btn {:variant :primary :aria-label (str "Include " lbl)}
+        "Include" [::include-fact cv-id uid]]
+       [btn {:variant :danger :aria-label (str "Exclude " lbl)}
+        "Exclude" [::exclude-fact cv-id uid]]
+       [btn {:variant :default :aria-label (str "Reset " lbl)}
+        "Reset" [::reset-fact cv-id uid]]
+       [btn {:variant :default :aria-label (str "Edit " lbl)}
+        "Edit" [::open-node-editor uid]]]]]))
 
 (defn- group-rows
   "Render section header row followed by fact rows for one kind group."
@@ -391,16 +429,18 @@
   (cons [common/tr {:key (str "grp-" (name kind))
                     :data-testid (str "solver-group-" (name kind))
                     :class t/bg-table-head}
-         [common/th {:col-span 3} (str label " (" (count items) ")")]]
+         [common/th {:col-span 3 :scope "colgroup"}
+          (str label " (" (count items) ")")]]
         (for [it items] (fact-toggle-row cfg it))))
 
 (defn- fact-table
   [cfg groups]
   [common/table-container {:class "overflow-x-auto"}
    [common/table {}
+    [:caption {:class "sr-only"} "Candidate facts and inclusion controls"]
     [common/thead {}
-     [common/tr {} [common/th {} "Fact"]
-      [common/th {} "State"] [common/th {} "Actions"]]]
+     [common/tr {} [common/th {:scope "col"} "Fact"]
+      [common/th {:scope "col"} "State"] [common/th {:scope "col"} "Actions"]]]
     [common/tbody {}
      (if (empty? groups)
        [common/tr {} [common/td {:col-span 3} "No matching facts."]]
@@ -427,17 +467,25 @@
   [cfg counts]
   (let [cv-id (:cv/id cfg)
         cnt-map (into {} (map (juxt :section/id :section/count) counts))
-        order (or (seq (:cv/section-order cfg)) solver/default-section-order)]
+        order (vec (or (seq (:cv/section-order cfg)) solver/default-section-order))
+        total (count order)]
     [common/card {:class "mb-4"}
      [common/section-header "Section Order & Solved Counts"]
      [:div {:class "space-y-2"}
-      (for [sec-id order]
-        [:div {:key (name sec-id)
-               :class "cv-header-row text-sm"}
-         [:span (str (name sec-id) " (" (get cnt-map sec-id 0) ")")]
-         [:div {:class "flex gap-1"}
-          [btn {} "Up" [::move-section cv-id sec-id :up]]
-          [btn {} "Down" [::move-section cv-id sec-id :down]]]])]]))
+      (for [[idx sec-id] (map-indexed vector order)]
+        (let [sec-name (name sec-id)
+              first? (zero? idx)
+              last? (= idx (dec total))]
+          [:div {:key sec-name
+                 :class "cv-header-row text-sm"}
+           [:span (str sec-name " (" (get cnt-map sec-id 0) ")")]
+           [:div {:class "flex gap-1"}
+            [btn {:disabled first?
+                  :aria-label (str "Move " sec-name " section up")}
+             "Up" [::move-section cv-id sec-id :up]]
+            [btn {:disabled last?
+                  :aria-label (str "Move " sec-name " section down")}
+             "Down" [::move-section cv-id sec-id :down]]]]))]]))
 
 (defn- solved-inspector-card
   "Render solved CanonicalCV summary counts and optional live preview."
@@ -449,9 +497,12 @@
      [:div {:class "cv-header-row mb-2"}
       [:h3 {:class "font-semibold"}
        (str "Solved: " (or (:cv/title solved) "None") " (" tot " items)")]
-      [btn {} (if show? "Hide Preview" "Show Preview") [::toggle-preview]]]
+      [btn {:aria-expanded (boolean show?)
+            :aria-controls "solver-live-preview"}
+       (if show? "Hide Preview" "Show Preview") [::toggle-preview]]]
      (when (and show? solved)
-       [:div {:class "mt-3 overflow-auto max-h-96 border rounded p-2"}
+       [:div {:id "solver-live-preview"
+              :class "mt-3 overflow-auto max-h-96 border rounded p-2"}
         [cv-blocks/cv-preview solved]])]))
 
 (def ^:private editor-callbacks

@@ -113,14 +113,6 @@
  (fn [db _]
    (boolean (get-in db [:ui :navigation :drawer-open?] false))))
 
-(defn- drawer-scrim
-  []
-  [:div {:data-testid "m3-drawer-scrim"
-         :aria-hidden "true"
-         :class (cls "fixed inset-0 z-40 bg-black/35 transition-opacity"
-                     "m3-scrim-enter")
-         :on-click #(rf/dispatch [::close-drawer])}])
-
 (defn- close-icon
   []
   (nav-svg
@@ -129,7 +121,7 @@
 
 (defn- drawer-header
   []
-  [:div {:class (cls "flex items-center justify-between px-4 h-14 border-b"
+  [:div {:class (cls "flex items-center justify-between px-4 min-h-14 border-b"
                      "shrink-0" t/md-outline-variant)}
    [:div {:class (cls "flex items-center gap-2 font-bold text-base"
                       "tracking-tight" t/text-accent)}
@@ -137,6 +129,7 @@
             :aria-hidden "true"}]
     "Easy CV"]
    [:button {:type "button"
+             :auto-focus true
              :data-testid "close-drawer-btn"
              :aria-label "Close navigation drawer"
              :title "Close"
@@ -167,55 +160,52 @@
 
 (defn- drawer-panel
   [active-route drawer-footer]
-  [:aside {:id "mobile-nav-drawer"
-           :data-testid "m3-navigation-drawer"
-           :role "dialog" :aria-modal "true" :aria-label "Navigation Drawer"
-           :class (cls "relative z-50 w-72 max-w-[85vw] h-full rounded-r-2xl"
-                       "border-r flex flex-col m3-drawer-enter"
-                       t/md-surface-container t/md-outline-variant)}
+  [:div {:data-testid "mobile-nav-drawer"
+         :class "flex flex-col h-full w-full"}
    [drawer-header]
-   [:nav {:aria-label "Primary Navigation"
-          :class "flex-1 overflow-y-auto p-3 flex flex-col gap-1"}
-    (for [item nav-items]
-      ^{:key (name (:nav/route item))}
-      [drawer-item active-route item])]
+   [:nav {:aria-label "Primary"
+          :class "flex-1 overflow-y-auto p-3"}
+    [:ul {:class "flex flex-col gap-1 list-none m-0 p-0"}
+     (for [item nav-items]
+       ^{:key (name (:nav/route item))}
+       [:li [drawer-item active-route item]])]]
    (when drawer-footer
      [:div {:class (cls "shrink-0 border-t p-3 lg:hidden" t/md-outline-variant)}
       drawer-footer])])
 
-(defn- escape-key-listener
-  "Zero-DOM lifecycle component that invokes `on-close` when Escape is pressed."
-  [on-close]
-  (let [on-close-ref (atom on-close)
-        on-keydown (fn [^js e]
-                     (when (= "Escape" (.-key e))
-                       (when-let [close-fn @on-close-ref]
-                         (close-fn))))]
-    (r/create-class
-     {:display-name "NavDrawerEscapeKeyListener"
-      :component-did-mount
-      (fn [_]
-        (when (exists? js/window)
-          (.addEventListener js/window "keydown" on-keydown)))
-      :component-will-unmount
-      (fn [_]
-        (when (exists? js/window)
-          (.removeEventListener js/window "keydown" on-keydown)))
-      :reagent-render
-      (fn [close-fn]
-        (reset! on-close-ref close-fn)
-        nil)})))
+(defn- sync-dialog-state!
+  [^js el open?]
+  (when el
+    (let [is-open? (boolean (.-open el))]
+      (cond
+        (and open? (not is-open?))
+        (when (fn? (.-showModal el))
+          (.showModal el))
+
+        (and (not open?) is-open?)
+        (when (fn? (.-close el))
+          (.close el))))))
 
 (defn nav-drawer
-  "Renders the M3 left-side modal navigation drawer when open."
+  "Renders the M3 left-side modal navigation drawer using native <dialog>."
   ([active-route] (nav-drawer active-route nil))
   ([active-route drawer-footer]
-   (when @(rf/subscribe [::drawer-open?])
-     [:div {:class "fixed inset-0 z-50 flex"
-            :data-testid "mobile-nav-drawer"
-            :role "presentation"}
-      [escape-key-listener #(rf/dispatch [::close-drawer])]
-      [drawer-scrim]
+   (let [open? @(rf/subscribe [::drawer-open?])
+         on-close #(rf/dispatch [::close-drawer])]
+     [:dialog {:id "mobile-nav-drawer"
+               :data-testid "m3-navigation-drawer"
+               :aria-label "Navigation"
+               :class (cls "fixed inset-y-0 left-0 m-0 p-0 max-h-none h-dvh"
+                           "w-72 max-w-[85vw] rounded-r-2xl border-0 border-r"
+                           "overflow-hidden backdrop:bg-black/35"
+                           "open:flex open:flex-col m3-drawer-enter"
+                           t/md-surface-container t/md-outline-variant)
+               :ref #(sync-dialog-state! % open?)
+               :on-cancel (fn [_] (on-close))
+               :on-close (fn [_] (on-close))
+               :on-click (fn [^js e]
+                           (when (identical? (.-target e) (.-currentTarget e))
+                             (on-close)))}
       [drawer-panel active-route drawer-footer]])))
 
 (defn- menu-icon
@@ -255,7 +245,6 @@
 (defn- desktop-nav-link
   [current {:nav/keys [route label icon]}]
   (let [active? (= route current)]
-    ^{:key (name route)}
     [:a (cond-> {:href (safe-href route)
                  :class (cls "inline-flex items-center gap-1.5 px-3 py-1.5"
                              "rounded-full text-xs xl:text-sm whitespace-nowrap"
@@ -273,9 +262,11 @@
   [active-route]
   (let [current (normalize-route active-route)]
     [:nav {:aria-label "Primary"
-           :class "hidden lg:flex items-center gap-1 min-w-0 overflow-x-auto"}
-     (for [item nav-items]
-       (desktop-nav-link current item))]))
+           :class "hidden lg:flex items-center min-w-0 overflow-x-auto"}
+     [:ul {:class "flex items-center gap-1 list-none m-0 p-0"}
+      (for [item nav-items]
+        ^{:key (name (:nav/route item))}
+        [:li (desktop-nav-link current item)])]]))
 
 (defn- top-bar-brand
   [active-label]
@@ -290,9 +281,9 @@
 (defn top-bar
   "Renders MD3 top bar with desktop nav, modal drawer, and portal."
   [{:keys [active-route active-label help-href drawer-footer]}]
-  [:div {:class (cls "flex items-center gap-2 lg:gap-3 w-full h-14 px-3"
-                     "lg:px-4 border-b m3-tonal-surface shrink-0"
-                     t/md-outline-variant t/bg-toolbar)}
+  [:header {:class (cls "flex items-center gap-2 lg:gap-3 w-full min-h-14 px-3"
+                        "lg:px-4 border-b m3-tonal-surface shrink-0"
+                        t/md-outline-variant t/bg-toolbar)}
    [menu-button {}]
    [nav-drawer active-route drawer-footer]
    [top-bar-brand active-label]

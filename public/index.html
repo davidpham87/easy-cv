@@ -3,10 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script src="theme-init.js"></script>
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self';
-                 script-src 'self' 'unsafe-inline' 'unsafe-eval'
-                            'wasm-unsafe-eval' blob:
+                 script-src 'self' 'wasm-unsafe-eval' blob:
                             https://cdn.jsdelivr.net
                             https://huggingface.co https://*.hf.co;
                  style-src 'self' 'unsafe-inline';
@@ -16,7 +18,9 @@
                             https://cdn.jsdelivr.net
                             https://huggingface.co https://*.hf.co;
                  frame-src 'self' blob:;
-                 object-src 'self' blob:;
+                 object-src 'none';
+                 base-uri 'none';
+                 form-action 'self';
                  connect-src 'self' blob: data: ws: wss:
                              https://cdn.jsdelivr.net
                              https://huggingface.co https://*.hf.co;">
@@ -27,7 +31,7 @@
   <noscript>Enable JavaScript to run Easy CV.</noscript>
   <div id="app"></div>
   <script src="coi-serviceworker.js"></script>
-  <script src="js/shared.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/shared.js" defer></script>
+  <script src="js/main.js" defer fetchpriority="high"></script>
 </body>
 </html>

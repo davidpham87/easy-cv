@@ -14,7 +14,12 @@
             [easy-cv.core.schema :as schema]
             [easy-cv.core.solver :as core-solver]
             [easy-cv.fx.datascript :as fx-ds]
+            [easy-cv.ui.components.code-colors :as code-colors]
+            [easy-cv.ui.components.common :as common]
             [easy-cv.ui.components.cv-blocks :as cv-blocks]
+            [easy-cv.ui.components.layout :as layout]
+            [easy-cv.ui.components.navigation :as nav]
+            [easy-cv.ui.core :as ui-core]
             [easy-cv.ui.views.archive :as archive]
             [easy-cv.ui.views.solver :as solver]
             [easy-cv.ui.views.solver-editor :as solver-ed]
@@ -454,3 +459,103 @@
         (is (empty? (set/intersection (kids pa) (kids pb))))
         (is (= (count cand)
                (count (solver-targets/children-for-root-node ds cand nil))))))))
+
+(defn- find-hiccup
+  "Find first Hiccup element matching predicate `(pred node)`."
+  [node pred]
+  (cond
+    (and (vector? node) (pred node)) node
+    (vector? node) (some #(find-hiccup % pred) (rest node))
+    (seq? node) (some #(find-hiccup % pred) node)
+    :else nil))
+
+(deftest mwg-ui-primitives-and-contracts-test
+  (testing "common primitives: label 1/2-arg, button type, tabs, page-header, table/code a11y"
+    (let [lbl1 (common/label "Email")
+          lbl2 (common/label {:for "email-id" :class "mt-2"} "Email")
+          btn (common/button {} "Save")
+          btn-sub (common/button {:type "submit"} "Submit")
+          hdr1 (common/page-header "Archive")
+          hdr2 (common/page-header {:as :h2} "Subpage")
+          help (common/help-button {:href "https://example.com" :title "Docs"})
+          pre (common/pre-block {:content "(+ 1 2)"})
+          tbl-c (common/table-container {} [:table])
+          th-el (common/th {} "Name")
+          tabs-tree (expand-hiccup
+                     [common/tabs
+                      {:tabs [{:id :a :label "Alpha" :on-close identity}
+                              {:id :b :label "Beta"}]
+                       :active-tab-id :a
+                       :on-change identity
+                       :on-add identity}])]
+      (is (= :label (first lbl1)))
+      (is (= "email-id" (get-in lbl2 [1 :for])))
+      (is (re-find #"mt-2" (get-in lbl2 [1 :class])))
+      (is (= "button" (get-in btn [1 :type])))
+      (is (= "submit" (get-in btn-sub [1 :type])))
+      (is (contains-hiccup-tag? hdr1 :h1))
+      (is (contains-hiccup-tag? hdr2 :h2))
+      (is (re-find #"new tab" (get-in help [1 :aria-label])))
+      (is (= 0 (get-in pre [1 :tab-index])))
+      (is (= "region" (get-in pre [1 :role])))
+      (is (contains-hiccup-tag? pre :code))
+      (is (= 0 (get-in tbl-c [1 :tab-index])))
+      (is (= "region" (get-in tbl-c [1 :role])))
+      (is (= "col" (get-in th-el [1 :scope])))
+      (is (some? (find-hiccup tabs-tree #(= "tablist" (get-in % [1 :role])))))
+      (is (some? (find-hiccup tabs-tree #(and (= :button (first %))
+                                              (= "tab" (get-in % [1 :role]))
+                                              (= 0 (get-in % [1 :tab-index]))))))
+      (is (some? (find-hiccup tabs-tree #(= "Close Alpha" (get-in % [1 :aria-label])))))
+      (is (some? (find-hiccup tabs-tree #(= "Add tab" (get-in % [1 :aria-label]))))))))
+
+(deftest mwg-navigation-layout-shell-cv-and-code-colors-test
+  (testing "navigation native <dialog>, <header>, ul/li, layout split-pane, cv-blocks, code-colors, shell"
+    (rf-test/run-test-sync
+     (let [bar (expand-hiccup [nav/top-bar {:active-route :archive}])
+           dlg (find-hiccup bar #(= :dialog (first %)))
+           close-btn (find-by-testid bar "close-drawer-btn")
+           split (expand-hiccup [layout/split-view {:left-label "Edit" :right-label "View"}
+                                 [:div "L"] [:div "R"]])
+           tab-l (find-by-testid split "split-view-tab-left")
+           panel-l (find-hiccup split #(= "tabpanel" (get-in % [1 :role])))
+           ta-tree (expand-hiccup
+                    [code-colors/highlighted-textarea
+                     {:id "ed-1" :aria-label "Code" :aria-describedby "hint-1"
+                      :aria-invalid true :autoCorrect "off" :autoCapitalize "none"
+                      :value "a\nb"}])
+           ta (find-hiccup ta-tree #(= :textarea (first %)))
+           gutter (code-colors/line-gutter "a\nb" nil)
+           cv (cv-gen/generate-cv :junior {:seed 3})
+           prev-def (cv-blocks/cv-preview cv)
+           prev-dark (cv-blocks/cv-preview (assoc-in cv [:cv/style :design] :zenburn-cv)
+                                           {:heading-tag :h1})
+           shell (expand-hiccup [ui-core/root-view])]
+       (is (= :header (first bar)))
+       (is (re-find #"min-h-14" (get-in bar [1 :class])))
+       (is (some? dlg))
+       (is (= "mobile-nav-drawer" (get-in dlg [1 :id])))
+       (is (= "Navigation" (get-in dlg [1 :aria-label])))
+       (is (nil? (get-in dlg [1 :role])))
+       (is (nil? (get-in dlg [1 :aria-modal])))
+       (is (true? (get-in close-btn [1 :auto-focus])))
+       (is (contains-hiccup-tag? bar :ul))
+       (is (contains-hiccup-tag? bar :li))
+       (is (= 0 (get-in tab-l [1 :tab-index])))
+       (is (= (get-in tab-l [1 :id]) (get-in panel-l [1 :aria-labelledby])))
+       (is (re-find #"scroll-pt-14" (get-in panel-l [1 :class])))
+       (is (= "ed-1" (get-in ta [1 :id])))
+       (is (= "Code" (get-in ta [1 :aria-label])))
+       (is (= "hint-1" (get-in ta [1 :aria-describedby])))
+       (is (true? (get-in ta [1 :aria-invalid])))
+       (is (= "off" (get-in ta [1 :autoCorrect])))
+       (is (= "none" (get-in ta [1 :autoCapitalize])))
+       (is (= "true" (get-in gutter [1 :aria-hidden])))
+       (is (re-find #"@container" (get-in prev-def [1 :class])))
+       (is (= "only light" (get-in prev-def [1 :style :colorScheme])))
+       (is (= "only dark" (get-in prev-dark [1 :style :colorScheme])))
+       (is (contains-hiccup-tag? prev-dark :h1))
+       (is (not (contains-hiccup-tag? prev-def :h1)))
+       (is (some? (find-hiccup shell #(= "#main-content" (get-in % [1 :href])))))
+       (is (some? (find-hiccup shell #(= "main-content" (get-in % [1 :id])))))
+       (is (some? (find-hiccup shell #(= "app-live-region" (get-in % [1 :id])))))))))

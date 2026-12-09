@@ -37,12 +37,14 @@
   ([label opt-key current-val options testid]
    (let [pairs (map option-pair options)
          default-k (ffirst pairs)
+         input-id (str "style-select-" (name opt-key))
          on-chg #(rf/dispatch [:easy-cv.ui.views.preview/set-style-opt
                                opt-key (keyword (.. % -target -value))])
-         sel-props (cond-> {:on-change on-chg}
+         sel-props (cond-> {:id input-id :on-change on-chg}
                      testid (assoc :data-testid testid))]
      [:div {:class "flex flex-col gap-1"}
-      [:label {:class (cls "text-xs font-semibold uppercase" t/text-muted)}
+      [:label {:for input-id
+               :class (cls "text-xs font-semibold uppercase" t/text-muted)}
        label]
       [common/select
        (assoc sel-props (keyword "value") (name (or current-val default-k)))
@@ -54,6 +56,7 @@
   [pk pal active?]
   [:button
    (assoc {:data-testid (str "cv-palette-" (name pk))
+           :aria-pressed (boolean active?)
            :on-click #(rf/dispatch [:easy-cv.ui.views.preview/apply-palette pk])
            :class (cls "inline-flex items-center gap-1.5 px-2 py-1 rounded-lg"
                        "text-xs border transition-all cursor-pointer"
@@ -80,8 +83,9 @@
       ^{:key pk} [swatch-button pk pal (= pk active-palette)])]])
 
 (defn- color-input
-  [testid key hex]
-  [:input (assoc {:data-testid testid
+  [input-id testid key hex]
+  [:input (assoc {:id input-id
+                  :data-testid testid
                   :on-change #(rf/dispatch
                                [:easy-cv.ui.views.preview/set-color-opt
                                 key
@@ -93,14 +97,15 @@
 
 (defn- color-picker-row
   [resolved-colors {:color/keys [key label testid]}]
-  (let [hex (get resolved-colors key "#1e293b")]
+  (let [hex (get resolved-colors key "#1e293b")
+        input-id (str "cv-color-" (name key))]
     [:div {:class "cv-header-row"}
-     [:label {:class (cls "text-xs" t/text-secondary)} label]
+     [:label {:for input-id :class (cls "text-xs" t/text-secondary)} label]
      [:div {:class "flex items-center gap-1.5"}
       [:span {:class (cls "text-[11px] font-mono px-1.5 py-0.5 rounded border"
                           t/border-subtle t/text-muted)}
        hex]
-      [color-input testid key hex]]]))
+      [color-input input-id testid key hex]]]))
 
 (defn- personalized-colors-panel
   [style-cfg]
@@ -169,6 +174,7 @@
      "Open in New Window"]]
    [:iframe {:id "html-print-frame" :data-testid "html-print-frame"
              :title "Printable HTML CV" :srcDoc (or html-str "")
+             :sandbox "allow-same-origin allow-modals"
              :class "w-full h-[640px] rounded border bg-white"}]])
 
 (defn export-buttons-panel
@@ -188,4 +194,5 @@
       [common/button {:size :xs :on-click #(on-download file mime content)}
        label])
     [common/button {:size :xs :on-click on-sql} "SQL JSON"]]
-   (when export-msg [:p {:class (cls "text-xs" t/text-muted)} export-msg])])
+   (when export-msg
+     [:p {:role "status" :class (cls "text-xs" t/text-muted)} export-msg])])

@@ -23,10 +23,15 @@ if (typeof window === "undefined") {
             return response;
           }
 
+          const reqOrigin = new URL(req.url, self.location.href).origin;
+          const isSameOrigin = reqOrigin === self.location.origin;
           const headers = new Headers(response.headers);
           headers.set("Cross-Origin-Embedder-Policy", "require-corp");
           headers.set("Cross-Origin-Opener-Policy", "same-origin");
-          headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+          headers.set(
+            "Cross-Origin-Resource-Policy",
+            isSameOrigin ? "same-origin" : "cross-origin"
+          );
 
           return new Response(response.body, {
             status: response.status,

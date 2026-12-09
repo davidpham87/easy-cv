@@ -359,23 +359,24 @@
                      :card (s "fact-inspector")})))
 
 (defn- run-drawer-flow!
-  "Opens M3 drawer, checks flat box-shadow, closes via button and scrim."
+  "Opens M3 <dialog> drawer, checks flat box-shadow, closes via button and Escape."
   [^js page url res]
   (let [^js nav (.locator page "button[aria-label='Navigation']")
-        ^js drw (tid page "m3-navigation-drawer")
-        ^js scm (tid page "m3-drawer-scrim")]
+        ^js drw (tid page "m3-navigation-drawer")]
     (p-steps #(goto! page url "#/archive" "button[aria-label='Navigation']")
              #(.click nav)
-             #(.waitFor drw #js {:timeout 5000})
+             #(.waitFor drw #js {:state "visible" :timeout 5000})
              #(save! (read-shadows page) res :sh)
              #(click-tid! page "close-drawer-btn")
-             #(.waitFor drw #js {:state "detached" :timeout 5000})
-             #(save! (.count drw) res :after-btn)
+             #(.waitFor drw #js {:state "hidden" :timeout 5000})
+             #(save! (.evaluate drw (fn [^js el] (if (.-open el) 1 0)))
+                     res :after-btn)
              #(.click nav)
-             #(.waitFor scm #js {:timeout 5000})
-             #(.click scm)
-             #(.waitFor drw #js {:state "detached" :timeout 5000})
-             #(save! (.count drw) res :after-scrim))))
+             #(.waitFor drw #js {:state "visible" :timeout 5000})
+             #(.press (.-keyboard page) "Escape")
+             #(.waitFor drw #js {:state "hidden" :timeout 5000})
+             #(save! (.evaluate drw (fn [^js el] (if (.-open el) 1 0)))
+                     res :after-scrim))))
 
 (defn- flat-shadow?
   "True when computed boxShadow is 'none' or zero-px layers."
@@ -385,7 +386,7 @@
               (re-seq #"\d+(?:\.\d+)?(?=px)" (str s)))))
 
 (deftest m3-drawer-and-flat-ui-e2e-test
-  (testing "M3 Navigation Drawer opens/closes via button+scrim with flat UI"
+  (testing "M3 Navigation Drawer opens/closes via button+Escape with flat UI"
     (async done
            (run-e2e! done run-drawer-flow!
                      (fn [{:keys [^js sh after-btn after-scrim]} errs]

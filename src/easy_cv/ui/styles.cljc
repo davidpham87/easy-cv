@@ -62,10 +62,10 @@
   {:academic
    {:sheet "bg-white text-stone-900 p-8 border border-stone-200"
     :header "pb-4 mb-5 border-b-2 border-stone-800"
-    :title "text-3xl font-bold tracking-tight text-stone-950"
-    :subtitle "text-sm text-stone-600 mt-1"
+    :title "text-3xl font-bold tracking-tight text-stone-950 text-balance"
+    :subtitle "text-sm text-stone-600 mt-1 text-pretty"
     :section-title
-    "text-xs font-bold uppercase tracking-widest text-stone-800 mb-2"
+    "text-xs font-bold uppercase tracking-widest text-stone-800 mb-2 text-balance"
     :item-title "font-semibold text-stone-900"
     :badge "bg-stone-100 text-stone-800 border border-stone-300 px-2 py-0.5"
     :muted "text-stone-600 text-xs"
@@ -73,10 +73,10 @@
    :minimal
    {:sheet "bg-white text-neutral-900 p-8 border border-neutral-200"
     :header "pb-4 mb-6 border-b border-neutral-200"
-    :title "text-2xl font-semibold tracking-tight text-neutral-950"
-    :subtitle "text-sm text-neutral-500 mt-1"
+    :title "text-2xl font-semibold tracking-tight text-neutral-950 text-balance"
+    :subtitle "text-sm text-neutral-500 mt-1 text-pretty"
     :section-title
-    "text-xs font-medium uppercase tracking-wider text-neutral-500 mb-2"
+    "text-xs font-medium uppercase tracking-wider text-neutral-500 mb-2 text-balance"
     :item-title "font-medium text-neutral-900"
     :badge "bg-neutral-100 text-neutral-700 rounded px-2 py-0.5"
     :muted "text-neutral-500 text-xs"
@@ -86,10 +86,10 @@
     (str "bg-white text-slate-900 p-8 border border-slate-200 "
          "border-t-4 border-t-indigo-600")
     :header "pb-4 mb-5 border-b border-slate-200"
-    :title "text-3xl font-extrabold tracking-tight text-slate-950"
-    :subtitle "text-sm font-medium text-indigo-700 mt-1"
+    :title "text-3xl font-extrabold tracking-tight text-slate-950 text-balance"
+    :subtitle "text-sm font-medium text-indigo-700 mt-1 text-pretty"
     :section-title
-    "text-xs font-bold uppercase tracking-wider text-indigo-800 mb-2"
+    "text-xs font-bold uppercase tracking-wider text-indigo-800 mb-2 text-balance"
     :item-title "font-semibold text-slate-900"
     :badge "bg-indigo-50 text-indigo-800 rounded-full px-2.5 py-0.5"
     :muted "text-slate-500 text-xs"
@@ -97,10 +97,10 @@
    :classic
    {:sheet "bg-white text-gray-900 p-8 border border-gray-300"
     :header "text-center pb-4 mb-5 border-b border-gray-400"
-    :title "text-3xl font-bold text-gray-950"
-    :subtitle "text-sm text-gray-700 mt-1"
+    :title "text-3xl font-bold text-gray-950 text-balance"
+    :subtitle "text-sm text-gray-700 mt-1 text-pretty"
     :section-title
-    "text-sm font-bold uppercase tracking-wide text-gray-900 border-b mb-2"
+    "text-sm font-bold uppercase tracking-wide text-gray-900 border-b mb-2 text-balance"
     :item-title "font-bold text-gray-900"
     :badge "bg-gray-100 text-gray-800 border border-gray-300 px-2 py-0.5"
     :muted "text-gray-600 text-xs"
@@ -110,10 +110,10 @@
     (str "bg-slate-50 text-slate-900 p-8 rounded-2xl "
          "border border-indigo-100")
     :header "bg-indigo-50 text-indigo-950 p-5 rounded-xl mb-5"
-    :title "text-3xl font-bold tracking-tight text-indigo-950"
-    :subtitle "text-sm font-medium text-indigo-700 mt-1"
+    :title "text-3xl font-bold tracking-tight text-indigo-950 text-balance"
+    :subtitle "text-sm font-medium text-indigo-700 mt-1 text-pretty"
     :section-title
-    "text-xs font-bold uppercase tracking-wider text-indigo-800 mb-2"
+    "text-xs font-bold uppercase tracking-wider text-indigo-800 mb-2 text-balance"
     :item-title "font-semibold text-slate-900"
     :badge
     "bg-indigo-100 text-indigo-900 rounded-lg px-2.5 py-0.5 text-xs font-medium"
@@ -124,22 +124,22 @@
     (str "bg-[#3f3f3f] text-[#dcdccc] p-8 rounded-lg "
          "border border-[#5f5f5f]")
     :header "pb-4 mb-5 border-b border-[#6f6f6f]"
-    :title "text-3xl font-bold tracking-tight text-[#f0dfaf]"
-    :subtitle "text-sm text-[#8cd0d3] mt-1"
+    :title "text-3xl font-bold tracking-tight text-[#f0dfaf] text-balance"
+    :subtitle "text-sm text-[#8cd0d3] mt-1 text-pretty"
     :section-title
-    "text-xs font-bold uppercase tracking-widest text-[#dfaf8f] mb-2"
+    "text-xs font-bold uppercase tracking-widest text-[#dfaf8f] mb-2 text-balance"
     :item-title "font-semibold text-[#efdcbc]"
     :badge
-    "bg-[#4f4f4f] text-[#cc9393] border border-[#6f6f6f] rounded px-2 py-0.5"
+    "bg-[#4f4f4f] text-[#f0dfaf] border border-[#6f6f6f] rounded px-2 py-0.5"
     :muted "text-[#9fc59f] text-xs"
     :divider "border-[#5f5f5f]"}
    :nordic-slate
    {:sheet "bg-slate-50 text-slate-900 p-8 border border-slate-300"
     :header "pb-4 mb-5 border-b-2 border-slate-700"
-    :title "text-3xl font-bold tracking-tight text-slate-900"
-    :subtitle "text-sm font-medium text-sky-800 mt-1"
+    :title "text-3xl font-bold tracking-tight text-slate-900 text-balance"
+    :subtitle "text-sm font-medium text-sky-800 mt-1 text-pretty"
     :section-title
-    "text-xs font-bold uppercase tracking-widest text-sky-900 mb-2"
+    "text-xs font-bold uppercase tracking-widest text-sky-900 mb-2 text-balance"
     :item-title "font-semibold text-slate-900"
     :badge
     "bg-sky-100 text-sky-900 border border-sky-200 rounded px-2 py-0.5 text-xs"
@@ -150,10 +150,10 @@
     (str "bg-white text-neutral-950 p-8 border border-neutral-200 "
          "border-t-8 border-t-red-600")
     :header "pb-4 mb-6 border-b-2 border-neutral-950"
-    :title "text-4xl font-black tracking-tight text-neutral-950"
-    :subtitle "text-sm font-medium text-red-700 mt-1"
+    :title "text-4xl font-black tracking-tight text-neutral-950 text-balance"
+    :subtitle "text-sm font-medium text-red-700 mt-1 text-pretty"
     :section-title
-    "text-xs font-black uppercase tracking-widest text-red-700 mb-2"
+    "text-xs font-black uppercase tracking-widest text-red-700 mb-2 text-balance"
     :item-title "font-bold text-neutral-950"
     :badge "bg-neutral-950 text-white px-2 py-0.5 text-xs font-medium"
     :muted "text-neutral-600 text-xs"
@@ -166,25 +166,25 @@
     :main-col "w-full"
     :side-col "w-full"}
    :two-col
-   {:body "grid grid-cols-1 md:grid-cols-12 print:grid-cols-12 gap-6"
-    :main-col "md:col-span-7 print:col-span-7 min-w-0"
-    :side-col "md:col-span-5 print:col-span-5 min-w-0"}
+   {:body "grid grid-cols-1 @2xl:grid-cols-12 print:grid-cols-12 gap-6"
+    :main-col "@2xl:col-span-7 print:col-span-7 min-w-0"
+    :side-col "@2xl:col-span-5 print:col-span-5 min-w-0"}
    :sidebar
-   {:body "grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-6"
-    :main-col "md:col-span-2 print:col-span-2 min-w-0"
-    :side-col (str "md:col-span-1 print:col-span-1 border-t md:border-t-0 "
-                   "print:border-t-0 md:border-l print:border-l "
-                   "md:pl-5 print:pl-5 min-w-0")}
+   {:body "grid grid-cols-1 @2xl:grid-cols-3 print:grid-cols-3 gap-6"
+    :main-col "@2xl:col-span-2 print:col-span-2 min-w-0"
+    :side-col (str "@2xl:col-span-1 print:col-span-1 border-t @2xl:border-t-0 "
+                   "print:border-t-0 @2xl:border-l print:border-l "
+                   "@2xl:pl-5 print:pl-5 min-w-0")}
    :header-banner
    {:body "flex flex-col gap-5"
     :main-col "w-full"
     :side-col "w-full"}
    :compact-grid
-   {:body "grid grid-cols-1 md:grid-cols-3 print:grid-cols-3 gap-4"
-    :main-col "md:col-span-2 print:col-span-2 grid grid-cols-1 gap-3"
-    :side-col (str "md:col-span-1 print:col-span-1 border-t md:border-t-0 "
-                   "print:border-t-0 md:border-l print:border-l "
-                   "md:pl-4 print:pl-4")}})
+   {:body "grid grid-cols-1 @2xl:grid-cols-3 print:grid-cols-3 gap-4"
+    :main-col "@2xl:col-span-2 print:col-span-2 grid grid-cols-1 gap-3 min-w-0"
+    :side-col (str "@2xl:col-span-1 print:col-span-1 border-t @2xl:border-t-0 "
+                   "print:border-t-0 @2xl:border-l print:border-l "
+                   "@2xl:pl-4 print:pl-4 min-w-0")}})
 
 (def font-presets
   "Typography presets pairing Tailwind font classes with CSS stacks."
@@ -208,13 +208,13 @@
   "Vertical spacing presets for section and item density."
   {:compact
    {:section "mb-2"
-    :item "py-1 text-xs leading-snug"}
+    :item "py-1 text-xs leading-snug text-pretty"}
    :balanced
    {:section "mb-4"
-    :item "py-1.5 text-sm leading-normal"}
+    :item "py-1.5 text-sm leading-normal text-pretty"}
    :airy
    {:section "mb-6"
-    :item "py-2 text-base leading-relaxed"}})
+    :item "py-2 text-base leading-relaxed text-pretty"}})
 
 (def title-order-presets
   "Display order options for CV history item headings."

@@ -29,8 +29,8 @@
     (js/Object.assign anchor #js {"href" url "download" filename})
     (js/document.body.appendChild anchor)
     (.click anchor)
-    (js/document.body.removeChild anchor)
-    (js/URL.revokeObjectURL url)))
+    (.remove anchor)
+    (js/setTimeout #(js/URL.revokeObjectURL url) 1000)))
 
 (defn init-persistence!
   "Starts or restarts the persistence Web Worker RPC bus."

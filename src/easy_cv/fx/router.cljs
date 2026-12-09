@@ -40,10 +40,33 @@
   (when (exists? js/window)
     (rfe/start! router on-navigate {:use-fragment true})))
 
-(rf/reg-event-db
+(def ^:private route-titles
+  {:home    "Archive | Easy CV"
+   :archive "Archive | Easy CV"
+   :solver  "Solver | Easy CV"
+   :styles  "Styles | Easy CV"
+   :preview "Preview | Easy CV"
+   :editor  "Editor | Easy CV"
+   :io      "Import / Export | Easy CV"
+   :ai      "AI Assistant | Easy CV"})
+
+(defn route-title
+  "Returns the document title for a Reitit route match."
+  [match]
+  (let [kw (get-in match [:data :name])]
+    (get route-titles kw "Easy CV")))
+
+(rf/reg-event-fx
  ::navigated
- (fn [db [_ match]]
-   (assoc-in db [:router :current-route] match)))
+ (fn [{:keys [db]} [_ match]]
+   {:db (assoc-in db [:router :current-route] match)
+    :router/set-title (route-title match)}))
+
+(rf/reg-fx
+ :router/set-title
+ (fn [title]
+   (when (exists? js/document)
+     (set! (.-title js/document) title))))
 
 (rf/reg-event-fx
  ::navigate

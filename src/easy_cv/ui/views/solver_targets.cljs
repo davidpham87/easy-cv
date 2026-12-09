@@ -27,9 +27,11 @@
   [configs active-id on-select-cv]
   (let [on-ch #(when-let [id (find-cv-id configs (.. % -target -value))]
                  (on-select-cv id))]
-    [:div [common/label "Active CV Target"]
+    [:div [common/label {:for "solver-active-cv-select"} "Active CV Target"]
      [common/select
-      (with-val {:class "w-full text-sm" :on-change on-ch
+      (with-val {:id "solver-active-cv-select"
+                 :name "active-cv-id"
+                 :class "w-full text-sm" :on-change on-ch
                  :data-testid "solver-active-cv-select"
                  :disabled (empty? configs)}
         (if active-id (str active-id) ""))
@@ -44,9 +46,11 @@
   [persons selected-person-id on-select-person]
   (let [on-ch #(let [v (.. % -target -value)]
                  (on-select-person (when-not (str/blank? v) (uuid v))))]
-    [:div [common/label "Person"]
+    [:div [common/label {:for "solver-person-select"} "Person"]
      [common/select
-      (with-val {:class "w-full text-sm" :on-change on-ch
+      (with-val {:id "solver-person-select"
+                 :name "person-id"
+                 :class "w-full text-sm" :on-change on-ch
                  :data-testid "solver-person-select"}
         (if selected-person-id (str selected-person-id) ""))
       (if (empty? persons)
@@ -57,16 +61,21 @@
 (defn- new-cv-row
   "Render New CV input plus Create and New Default Config action buttons."
   [{:keys [new-cv-title on-title-event on-create-target on-create-default]}]
-  [:div {:class "flex flex-wrap gap-2 items-end"}
+  [:form {:class "flex flex-wrap gap-2 items-end"
+          :on-submit (fn [^js e]
+                       (.preventDefault e)
+                       (when on-create-target (on-create-target)))}
    [:div {:class "flex-grow min-w-[140px]"}
-    [common/label "New CV Target"]
-    [common/input (with-val {:placeholder "Staff Backend CV"
+    [common/label {:for "solver-new-cv-input"} "New CV Target"]
+    [common/input (with-val {:id "solver-new-cv-input"
+                             :name "new-cv-title"
+                             :placeholder "Staff Backend CV"
                              :data-testid "solver-new-cv-input"
                              :on-change-event on-title-event}
                     new-cv-title)]]
-   [common/button {:variant :primary :size :sm
-                   :data-testid "solver-create-cv-btn"
-                   :on-click on-create-target}
+   [common/button {:type "submit"
+                   :variant :primary :size :sm
+                   :data-testid "solver-create-cv-btn"}
     "Create"]
    [common/button {:variant :tonal :size :sm
                    :data-testid "create-default-config-btn"
@@ -74,38 +83,66 @@
     "New Default Config"]])
 
 (defn- draft-field
-  [lbl testid placeholder val evt]
-  [:div [common/label lbl]
-   [common/input (with-val {:placeholder placeholder :data-testid testid
-                            :on-change-event evt}
-                   (or val ""))]])
+  ([lbl testid placeholder val evt]
+   (draft-field lbl testid placeholder val evt nil))
+  ([lbl testid placeholder val evt extra-props]
+   [:div [common/label {:for testid} lbl]
+    [common/input (with-val (merge {:id testid
+                                    :name testid
+                                    :placeholder placeholder
+                                    :data-testid testid
+                                    :on-change-event evt}
+                                   extra-props)
+                    (or val ""))]]))
 
 (defn- person-draft-grid
   [person-draft on-draft-event]
   [:div {:class "grid grid-cols-1 md:grid-cols-2 gap-2.5"}
    [draft-field "Full Name" "new-person-name" "Dr. Ada Lovelace"
-    (:name person-draft) (on-draft-event :name)]
+    (:name person-draft) (on-draft-event :name)
+    {:name "name" :autoComplete "name"}]
    [draft-field "Email (auto if blank)" "new-person-email"
-    "ada@example.com" (:email person-draft) (on-draft-event :email)]
+    "ada@example.com" (:email person-draft) (on-draft-event :email)
+    {:name "email"
+     :type "email"
+     :autoComplete "email"
+     :inputMode "email"
+     :autoCorrect "off"
+     :autoCapitalize "none"
+     :spellCheck false}]
    [draft-field "Location / Role" "new-person-location" "Zurich / Engineer"
-    (:location person-draft) (on-draft-event :location)]
+    (:location person-draft) (on-draft-event :location)
+    {:name "location"}]
    [draft-field "CV Title (auto if blank)" "new-person-cv-title"
-    "Ada Lovelace CV" (:cv-title person-draft) (on-draft-event :cv-title)]])
+    "Ada Lovelace CV" (:cv-title person-draft) (on-draft-event :cv-title)
+    {:name "cv-title"}]])
 
 (defn- new-person-form
   "Render collapsible inline form to create a new person and optional CV."
   [{:keys [person-draft on-draft-event on-create-person-cv
            on-create-person-only]}]
-  [:div {:data-testid "new-person-cv-panel"
-         :class (str "mt-3 pt-3 border-t space-y-3 " t/md-outline-variant)}
+  [:form {:id "new-person-cv-panel"
+          :data-testid "new-person-cv-panel"
+          :class (str "mt-3 pt-3 border-t space-y-3 " t/md-outline-variant)
+          :on-submit (fn [^js e]
+                       (.preventDefault e)
+                       (when on-create-person-cv (on-create-person-cv)))}
    [person-draft-grid person-draft on-draft-event]
-   [draft-field "Summary" "new-person-summary"
-    "Concise career headline or summary..."
-    (:summary person-draft) (on-draft-event :summary)]
+   [:div
+    [common/label {:for "new-person-summary"} "Summary"]
+    [common/textarea
+     {:id "new-person-summary"
+      :name "summary"
+      :data-testid "new-person-summary"
+      :rows 2
+      :class "!p-2.5 !text-sm !font-sans !rounded-xl resize-y"
+      :placeholder "Concise career headline or summary..."
+      :value (or (:summary person-draft) "")
+      :on-change-event (on-draft-event :summary)}]]
    [:div {:class "flex flex-wrap gap-2"}
-    [common/button {:variant :primary :size :sm
-                    :data-testid "create-person-cv-btn"
-                    :on-click on-create-person-cv} "Create Person & CV"]
+    [common/button {:type "submit"
+                    :variant :primary :size :sm
+                    :data-testid "create-person-cv-btn"} "Create Person & CV"]
     [common/button {:variant :default :size :sm
                     :data-testid "create-person-only-btn"
                     :on-click on-create-person-only} "Add Person Only"]]])
@@ -113,9 +150,11 @@
 (defn- root-node-select
   [root-nodes selected-root-id on-select-root]
   [:div {:class "flex-grow min-w-[200px]"}
-   [common/label "Filter Children by Root Node ID"]
+   [common/label {:for "solver-root-node-select"} "Filter Children by Root Node ID"]
    [common/select
-    (with-val {:class "w-full text-sm" :data-testid "solver-root-node-select"
+    (with-val {:id "solver-root-node-select"
+               :name "root-node-id"
+               :class "w-full text-sm" :data-testid "solver-root-node-select"
                :on-change #(let [v (.. % -target -value)]
                              (on-select-root (when-not (str/blank? v) v)))}
       (or selected-root-id ""))
@@ -126,7 +165,8 @@
 (defn- root-node-row
   [{:keys [root-nodes selected-root-id selected-person-id on-select-root]}]
   (when on-select-root
-    [:div {:class "mt-3 flex flex-wrap gap-2 items-end"}
+    [:search {:aria-label "Filter facts by root node"
+              :class "mt-3 flex flex-wrap gap-2 items-end"}
      [root-node-select root-nodes selected-root-id on-select-root]
      (when selected-person-id
        [common/button {:variant :tonal :size :sm
@@ -152,6 +192,8 @@
     [:div {:class "flex-grow"} [new-cv-row opts]]
     [common/button {:variant (if new-person-open? :primary :tonal) :size :sm
                     :data-testid "toggle-new-person-btn"
+                    :aria-expanded (boolean new-person-open?)
+                    :aria-controls "new-person-cv-panel"
                     :on-click on-toggle-person}
      (if new-person-open? "Close New Person" "+ New Person & CV")]]
    (when new-person-open? [new-person-form opts])])
@@ -182,6 +224,7 @@
      ^{:key (name kind)}
      [common/button {:size :xs
                      :data-testid (str "solver-type-pill-" (name kind))
+                     :aria-pressed (= kind active-type)
                      :variant (when (= kind active-type) :primary)
                      :on-click #(on-select-type kind)}
       (str label " (" count ")")])])
@@ -193,10 +236,16 @@
         parse-max #(on-max-change (js/parseInt (.. % -target -value) 10))]
     [:div {:class "flex flex-wrap items-center justify-between gap-2 mb-3"}
      [:span {:data-testid "solver-count-banner"
+             :role "status"
+             :aria-live "polite"
              :class (str "text-xs font-medium " t/text-muted)}
       (str "Showing " vis-cnt " of " filt-cnt)]
      [:div {:class "flex items-center gap-2"}
-      [common/select (with-val {:class "text-xs py-1 px-2"
+      [common/label {:for "solver-max-nodes-select" :class "sr-only"}
+       "Maximum visible rows"]
+      [common/select (with-val {:id "solver-max-nodes-select"
+                                :name "max-visible-nodes"
+                                :class "text-xs py-1 px-2"
                                 :data-testid "solver-max-nodes-select"
                                 :on-change parse-max}
                        (str max-n))

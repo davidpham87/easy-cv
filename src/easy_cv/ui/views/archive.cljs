@@ -354,18 +354,22 @@
 
 (defn- with-val [props v] (assoc props (keyword "value") v))
 (defn- select-opt [v lbl] [:option (with-val {:key v} v) lbl])
-(defn- labeled-input [lbl placeholder v evt]
-  [:div [common/label lbl]
-   [common/input (with-val {:placeholder placeholder :on-change-event evt} v)]])
+(defn- labeled-input
+  ([id lbl placeholder v evt] (labeled-input id lbl placeholder v evt "text"))
+  ([id lbl placeholder v evt input-type]
+   [:div [common/label {:for id} lbl]
+    [common/input (with-val {:id id :type input-type :placeholder placeholder
+                             :on-change-event evt} v)]]))
 
 (defn- filter-type-select
   "Render Fact Type dropdown (first <select> in view)."
   [ft]
   (let [on-type #(rf/dispatch [::set-filter-type
                                (keyword (.. % -target -value))])]
-    [:div [common/label "Fact Type"]
+    [:div [common/label {:for "archive-filter-type"} "Fact Type"]
      [common/select
-      (with-val {:class "w-full text-sm" :data-testid "archive-filter-type"
+      (with-val {:id "archive-filter-type"
+                 :class "w-full text-sm" :data-testid "archive-filter-type"
                  :on-change on-type} (subs (str ft) 1))
       (for [k fact-type-options]
         (let [s (subs (str k) 1)] (select-opt s s)))]]))
@@ -376,15 +380,17 @@
   (let [ft @(rf/subscribe [::filter-type])
         ftag @(rf/subscribe [::filter-tag])
         fq @(rf/subscribe [::search-text])]
-    [common/card {:class (str "mb-4 !shadow-none " t/bg-card)}
-     [:div {:class "grid grid-cols-1 md:grid-cols-3 gap-3"}
-      [filter-type-select ft]
-      [labeled-input "Tag Filter" "clojure, sql..." ftag [::set-filter-tag]]
-      [labeled-input "Search" "Search title or summary..." fq
-       [::set-search-text]]]
-     [archive-graph-ui/tag-facet-chips
-      {:facets @(rf/subscribe [::tag-facets]) :active-tag ftag
-       :on-select-tag #(rf/dispatch [::set-filter-tag %])}]]))
+    [:search {:aria-label "Filter archive facts"}
+     [common/card {:class (str "mb-4 !shadow-none " t/bg-card)}
+      [:div {:class "grid grid-cols-1 md:grid-cols-3 gap-3"}
+       [filter-type-select ft]
+       [labeled-input "archive-filter-tag" "Tag Filter" "clojure, sql..."
+        ftag [::set-filter-tag]]
+       [labeled-input "archive-search" "Search" "Search title or summary..."
+        fq [::set-search-text] "search"]]
+      [archive-graph-ui/tag-facet-chips
+       {:facets @(rf/subscribe [::tag-facets]) :active-tag ftag
+        :on-select-tag #(rf/dispatch [::set-filter-tag %])}]]]))
 
 (defn- inspector-sidebar-card []
   [archive-graph-ui/inspector-card
@@ -408,8 +414,10 @@
                 :data-testid "tier-loader-card"}
    [common/section-header "Seeded Fake Archives"]
    [:div {:class "cv-toolbar sm:flex-nowrap"}
+    [:label {:for "archive-tier-select" :class "sr-only"} "Archive tier"]
     [common/select
-     (with-val {:class "flex-grow min-w-0 text-sm" :data-testid "tier-select"
+     (with-val {:id "archive-tier-select"
+                :class "flex-grow min-w-0 text-sm" :data-testid "tier-select"
                 :on-change #(on-tier-change (keyword (.. % -target -value)))}
        (name (or tier :junior)))
      (for [tk tiers] (select-opt (name tk) (gen/tier-label tk)))]
@@ -467,12 +475,11 @@
      :on-toggle-dir #(rf/dispatch [::toggle-sort-dir])}]
    [network-graph-section]
    [archive-graph-ui/quick-add-card (quick-add-props)]
-   [:div {:class "w-full overflow-x-auto"}
-    [archive-graph-ui/facts-table
-     {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
-      :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])
-      :on-select #(rf/dispatch [::select-node %])
-      :on-remove #(rf/dispatch [::remove-entity %])}]]])
+   [archive-graph-ui/facts-table
+    {:facts shown :sort-by sort-k :sort-dir sort-d :selected-id sel-id
+     :id-fn entity-id-str :on-sort #(rf/dispatch [::set-sort-by %])
+     :on-select #(rf/dispatch [::select-node %])
+     :on-remove #(rf/dispatch [::remove-entity %])}]])
 
 (defn- main-archive-pane
   "Render header, filters, sort controls, network graph, quick add, table."
@@ -484,7 +491,7 @@
         sel-id @(rf/subscribe [::selected-id])]
     [:div {:class "cv-page"}
      [common/page-header "Fact Archive"
-      [:span {:class (str "text-sm " t/text-muted)}
+      [:span {:role "status" :class (str "text-sm " t/text-muted)}
        (str (count shown) " shown of " (count all-facts) " facts")]]
      [filter-toolbar]
      [sort-and-table-section shown sort-k sort-d sel-id]]))

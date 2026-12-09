@@ -73,14 +73,33 @@
     (is (= "#eef2ff" (:header-bg (styles/resolve-cv-colors {:design :material-tonal}))))
     (is (= "#4f46e5" (:top-border (styles/resolve-cv-colors {:design :modern}))))
     (is (= "#dc2626" (:top-border (styles/resolve-cv-colors {:design :swiss-editorial})))))
-  (testing ":compact-grid includes print grid column classes"
-    (let [cg (:compact-grid styles/layout-presets)]
+  (testing ":zenburn-cv badge uses high-contrast #f0dfaf text on #4f4f4f"
+    (is (= "#f0dfaf" (:chip-fg (styles/resolve-cv-colors {:design :zenburn-cv}))))
+    (is (str/includes? (get-in styles/design-presets [:zenburn-cv :badge])
+                       "text-[#f0dfaf]")))
+  (testing "Layout presets use Tailwind v4 container variants (@2xl:) and preserve print:"
+    (let [tc (:two-col styles/layout-presets)
+          sb (:sidebar styles/layout-presets)
+          cg (:compact-grid styles/layout-presets)]
+      (is (str/includes? (:body tc) "@2xl:grid-cols-12"))
+      (is (str/includes? (:main-col tc) "@2xl:col-span-7"))
+      (is (str/includes? (:side-col tc) "@2xl:col-span-5"))
+      (is (str/includes? (:body sb) "@2xl:grid-cols-3"))
+      (is (str/includes? (:body cg) "@2xl:grid-cols-3"))
       (is (str/includes? (:body cg) "print:grid-cols-3"))
       (is (str/includes? (:main-col cg) "print:col-span-2"))
+      (is (str/includes? (:main-col cg) "min-w-0"))
       (is (str/includes? (:side-col cg) "print:col-span-1"))
+      (is (str/includes? (:side-col cg) "min-w-0"))
       (is (str/includes? (:side-col cg) "print:border-t-0"))
       (is (str/includes? (:side-col cg) "print:border-l"))
-      (is (str/includes? (:side-col cg) "print:pl-4")))))
+      (is (str/includes? (:side-col cg) "print:pl-4"))))
+  (testing "Headings use text-balance and body items use text-pretty"
+    (doseq [[_ d] styles/design-presets]
+      (is (str/includes? (:title d) "text-balance"))
+      (is (str/includes? (:section-title d) "text-balance")))
+    (doseq [[_ sp] styles/density-presets]
+      (is (str/includes? (:item sp) "text-pretty")))))
 
 (deftest style-bundles-and-overrides-test
   (testing "Predefined bundles, preset counts, and overrides resolve cleanly"
@@ -129,7 +148,7 @@
          (is (= :button (first btn)))
          (is (= :span (first bdg)))
          (is (= :div (first split)))
-         (is (= :div (first bar)))))))
+         (is (= :header (first bar)))))))
 
 #?(:cljs
    (defn- expand-hiccup

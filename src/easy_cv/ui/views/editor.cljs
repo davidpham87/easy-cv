@@ -107,10 +107,14 @@
 
 (rf/reg-fx
  :editor/copy-clipboard
- (fn [{:keys [text on-done]}]
-   (when (and (exists? js/navigator) (.-clipboard js/navigator))
-     (.writeText (.-clipboard js/navigator) (or text "")))
-   (when on-done (rf/dispatch on-done))))
+ (fn [{:keys [text on-done on-error]}]
+   (let [clip (when (exists? js/navigator) (.-clipboard js/navigator))]
+     (if (and clip (fn? (.-writeText clip)))
+       (-> (.writeText clip (or text ""))
+           (.then #(when on-done (rf/dispatch on-done)))
+           (.catch (fn [_]
+                     (when on-error (rf/dispatch on-error)))))
+       (when on-error (rf/dispatch on-error))))))
 
 (defn- apply-text-to-db
   [db fmt text import-msg]
@@ -193,8 +197,10 @@
 (rf/reg-event-fx
  ::copy-text
  (fn [_ [_ text label]]
-   {:editor/copy-clipboard {:text text
-                            :on-done [::set-copy-msg (str "Copied " label)]}}))
+   {:editor/copy-clipboard
+    {:text text
+     :on-done [::set-copy-msg (str "Copied " label)]
+     :on-error [::set-copy-msg (str "Could not copy " label " to clipboard")]}}))
 
 (rf/reg-event-fx
  ::download-file
@@ -262,6 +268,7 @@
       ^{:key key}
       [common/button
        {:size :xs
+        :aria-pressed (= active-fmt key)
         :variant (when (= active-fmt key) :primary)
         :on-click #(rf/dispatch [::set-format key])}
        label])]
@@ -272,8 +279,9 @@
   [common/card {:class "mt-4 rounded-2xl transition-all duration-200"}
    [:div {:class "cv-header-row mb-2"}
     [:h3 {:class "text-sm font-semibold"} "Validation & Import Status"]
-    (when import-msg
-      [common/badge {} import-msg])]
+    [:div {:role "status" :aria-live "polite"}
+     (when import-msg
+       [common/badge {} import-msg])]]
    (if errors
      [code-colors/code-editor-box
       {:format :edn :value (pr-str errors) :read-only? true

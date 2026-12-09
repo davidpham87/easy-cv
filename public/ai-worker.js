@@ -2,18 +2,18 @@
  * Easy CV Browser AI Web Worker (ES Module).
  *
  * Hosts two in-browser AI runtimes off the main thread:
- * 1. Gemma 4 LLM via @huggingface/transformers@4 (WebGPU q4f16 with WASM q4 fallback)
+ * 1. Gemma 4 LLM via @huggingface/transformers@4.3.2 (WebGPU q4f16/q4 with WASM q4 fallback)
  * 2. Relevance Decision Model:
  *    - Primary: MediaPipe DecisionMaker + EmbeddingGemma 2 (.litertlm, GPU delegate)
- *    - Fallback: EmbeddingGemma 2 ONNX via @huggingface/transformers@4 (Matryoshka 256d cosine)
+ *    - Fallback: EmbeddingGemma 2 ONNX via @huggingface/transformers@4.3.2 (Matryoshka 256d cosine)
  */
 
 const TRANSFORMERS_CDN =
-  "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4/dist/transformers.min.js";
+  "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js";
 const MEDIAPIPE_DECISION_CDN =
-  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-decision@latest";
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-decision@1.3.0";
 const MEDIAPIPE_WASM_ROOT =
-  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-decision@latest/wasm";
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-decision@1.3.0/wasm";
 const MEDIAPIPE_MODEL_URL =
   "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/main/embeddinggemma-2-text-270m.litertlm";
 const ONNX_EMBEDDING_MODEL_ID = "onnx-community/embeddinggemma-2-ONNX";
@@ -23,7 +23,7 @@ const DECISION_QUESTION =
 const MATRYOSHKA_DIM = 256;
 
 let transformersMod = null;
-let llmState = null; // { processor, model, modelId, device }
+let llmState = null; // { processor, model, modelId, device, dtype }
 let decisionState = null; // { engine: "mediapipe"|"onnx", modelId, decisionMaker?, extractor? }
 
 let abortRequested = false;
@@ -38,19 +38,29 @@ function formatError(err) {
 
 async function hasWebGPU() {
   if (typeof navigator === "undefined" || !navigator.gpu) {
-    return false;
+    return { available: false, supportsF16: false };
   }
   try {
     const adapter = await navigator.gpu.requestAdapter();
-    return Boolean(adapter);
+    return {
+      available: Boolean(adapter),
+      supportsF16: Boolean(adapter?.features?.has("shader-f16")),
+    };
   } catch {
-    return false;
+    return { available: false, supportsF16: false };
   }
 }
 
 async function getTransformers() {
   if (!transformersMod) {
-    transformersMod = await import(TRANSFORMERS_CDN);
+    try {
+      transformersMod = await import(TRANSFORMERS_CDN);
+    } catch (err) {
+      throw new Error(
+        `Failed to load Transformers.js runtime: ${formatError(err)}`,
+        { cause: err }
+      );
+    }
     if (transformersMod.env) {
       transformersMod.env.allowLocalModels = false;
     }
@@ -71,6 +81,11 @@ function makeProgressPoster(type) {
   };
 }
 
+function resolveLlmModelClass(transformers) {
+  const { Gemma4ForConditionalGeneration, AutoModelForCausalLM } = transformers;
+  return Gemma4ForConditionalGeneration || AutoModelForCausalLM;
+}
+
 async function loadLlm(msg) {
   const modelId = msg.modelId || DEFAULT_LLM_MODEL_ID;
   const progressCallback = makeProgressPoster("llm-progress");
@@ -78,28 +93,29 @@ async function loadLlm(msg) {
   try {
     progressCallback({ status: "initiate", file: modelId, progress: 0 });
     const transformers = await getTransformers();
-    const {
-      AutoProcessor,
-      Gemma4ForConditionalGeneration,
-      AutoModelForCausalLM,
-    } = transformers;
+    const { AutoProcessor } = transformers;
+    const ModelClass = resolveLlmModelClass(transformers);
 
-    const ModelClass = Gemma4ForConditionalGeneration || AutoModelForCausalLM;
     if (!AutoProcessor || !ModelClass) {
       throw new Error(
         "Transformers.js v4 did not export AutoProcessor / Gemma4ForConditionalGeneration."
       );
     }
 
-    const webgpuAvailable = await hasWebGPU();
+    const { available: webgpuAvailable, supportsF16 } = await hasWebGPU();
     const preferredDevice = webgpuAvailable ? "webgpu" : "wasm";
-    const preferredDtype = webgpuAvailable ? "q4f16" : "q4";
+    const preferredDtype = webgpuAvailable
+      ? supportsF16
+        ? "q4f16"
+        : "q4"
+      : "q4";
 
     const processor = await AutoProcessor.from_pretrained(modelId, {
       progress_callback: progressCallback,
     });
 
     let device = preferredDevice;
+    let dtype = preferredDtype;
     let model = null;
 
     try {
@@ -112,22 +128,33 @@ async function loadLlm(msg) {
       if (preferredDevice === "webgpu") {
         // Fallback to WASM q4 when WebGPU shader/buffer init fails.
         device = "wasm";
+        dtype = "q4";
         progressCallback({
           status: "fallback",
           file: `${modelId} (falling back to wasm/q4)`,
           progress: 0,
         });
-        model = await ModelClass.from_pretrained(modelId, {
-          dtype: "q4",
-          device: "wasm",
-          progress_callback: progressCallback,
-        });
+        try {
+          model = await ModelClass.from_pretrained(modelId, {
+            dtype: "q4",
+            device: "wasm",
+            progress_callback: progressCallback,
+          });
+        } catch (fallbackErr) {
+          throw new Error(
+            `Failed to load LLM on both webgpu and wasm: ${formatError(fallbackErr)}`,
+            { cause: fallbackErr }
+          );
+        }
       } else {
-        throw primaryErr;
+        throw new Error(
+          `Failed to load LLM on ${preferredDevice}: ${formatError(primaryErr)}`,
+          { cause: primaryErr }
+        );
       }
     }
 
-    llmState = { processor, model, modelId, device };
+    llmState = { processor, model, modelId, device, dtype };
     self.postMessage({
       type: "llm-ready",
       modelId,
@@ -140,6 +167,89 @@ async function loadLlm(msg) {
       error: formatError(err),
     });
   }
+}
+
+async function runModelGeneration(
+  { processor, model },
+  transformers,
+  reqId,
+  messages,
+  maxNewTokens
+) {
+  const { TextStreamer, InterruptableStoppingCriteria } = transformers;
+  const tokenizer = processor.tokenizer || processor;
+
+  const prompt =
+    typeof processor.apply_chat_template === "function"
+      ? processor.apply_chat_template(messages, {
+          tokenize: false,
+          add_generation_prompt: true,
+        })
+      : tokenizer.apply_chat_template(messages, {
+          tokenize: false,
+          add_generation_prompt: true,
+        });
+
+  const inputs =
+    typeof processor === "function"
+      ? await processor(prompt)
+      : tokenizer(prompt, { return_tensors: "pt" });
+
+  let generatedText = "";
+
+  const streamer = TextStreamer
+    ? new TextStreamer(tokenizer, {
+        skip_prompt: true,
+        skip_special_tokens: true,
+        callback_function: (tokenText) => {
+          if (!tokenText || abortRequested) return;
+          generatedText += tokenText;
+          self.postMessage({
+            type: "token",
+            reqId,
+            text: tokenText,
+          });
+        },
+      })
+    : undefined;
+
+  activeStoppingCriteria = InterruptableStoppingCriteria
+    ? new InterruptableStoppingCriteria()
+    : null;
+
+  const generateOpts = {
+    ...inputs,
+    max_new_tokens: maxNewTokens,
+    do_sample: false,
+  };
+  if (streamer) {
+    generateOpts.streamer = streamer;
+  }
+  if (activeStoppingCriteria) {
+    generateOpts.stopping_criteria = [activeStoppingCriteria];
+  }
+
+  const outputs = await model.generate(generateOpts);
+
+  if (
+    !generatedText &&
+    outputs &&
+    typeof tokenizer.batch_decode === "function"
+  ) {
+    const inputLen = inputs?.input_ids?.dims?.[1] ?? 0;
+    const sliced =
+      inputLen > 0 && typeof outputs.slice === "function"
+        ? outputs.slice(null, [inputLen, null])
+        : outputs;
+    const decoded = tokenizer.batch_decode(sliced, {
+      skip_special_tokens: true,
+    });
+    generatedText = Array.isArray(decoded)
+      ? decoded[0] || ""
+      : String(decoded || "");
+  }
+
+  return generatedText;
 }
 
 async function generateText(msg) {
@@ -165,72 +275,70 @@ async function generateText(msg) {
 
   try {
     const transformers = await getTransformers();
-    const { TextStreamer, InterruptableStoppingCriteria } = transformers;
-    const { processor, model } = llmState;
-    const tokenizer = processor.tokenizer || processor;
+    let generatedText;
 
-    const prompt =
-      typeof processor.apply_chat_template === "function"
-        ? processor.apply_chat_template(messages, {
-            tokenize: false,
-            add_generation_prompt: true,
-          })
-        : tokenizer.apply_chat_template(messages, {
-            tokenize: false,
-            add_generation_prompt: true,
-          });
+    try {
+      generatedText = await runModelGeneration(
+        llmState,
+        transformers,
+        reqId,
+        messages,
+        maxNewTokens
+      );
+    } catch (inferenceErr) {
+      if (abortRequested || llmState.device !== "webgpu") {
+        throw new Error(
+          `LLM generation failed: ${formatError(inferenceErr)}`,
+          { cause: inferenceErr }
+        );
+      }
 
-    const inputs =
-      typeof processor === "function"
-        ? await processor(prompt)
-        : tokenizer(prompt, { return_tensors: "pt" });
-
-    let generatedText = "";
-
-    const streamer = TextStreamer
-      ? new TextStreamer(tokenizer, {
-          skip_prompt: true,
-          skip_special_tokens: true,
-          callback_function: (tokenText) => {
-            if (!tokenText || abortRequested) return;
-            generatedText += tokenText;
-            self.postMessage({
-              type: "token",
-              reqId,
-              text: tokenText,
-            });
-          },
-        })
-      : undefined;
-
-    if (InterruptableStoppingCriteria) {
-      activeStoppingCriteria = new InterruptableStoppingCriteria();
-    }
-
-    const generateOpts = {
-      ...inputs,
-      max_new_tokens: maxNewTokens,
-      do_sample: false,
-    };
-    if (streamer) {
-      generateOpts.streamer = streamer;
-    }
-    if (activeStoppingCriteria) {
-      generateOpts.stopping_criteria = [activeStoppingCriteria];
-    }
-
-    const outputs = await model.generate(generateOpts);
-
-    if (!generatedText && outputs && typeof tokenizer.batch_decode === "function") {
-      const inputLen = inputs?.input_ids?.dims?.[1] ?? 0;
-      const sliced =
-        inputLen > 0 && typeof outputs.slice === "function"
-          ? outputs.slice(null, [inputLen, null])
-          : outputs;
-      const decoded = tokenizer.batch_decode(sliced, {
-        skip_special_tokens: true,
+      // Runtime fallback from WebGPU to WASM q4 if WebGPU inference throws.
+      const progressCallback = makeProgressPoster("llm-progress");
+      progressCallback({
+        status: "fallback",
+        file: `${llmState.modelId} (WebGPU inference failed; falling back to wasm/q4)`,
+        progress: 0,
       });
-      generatedText = Array.isArray(decoded) ? decoded[0] || "" : String(decoded || "");
+
+      const ModelClass = resolveLlmModelClass(transformers);
+      if (!ModelClass) {
+        throw new Error(
+          "Transformers.js v4 did not export a model class for WASM fallback.",
+          { cause: inferenceErr }
+        );
+      }
+
+      try {
+        const wasmModel = await ModelClass.from_pretrained(llmState.modelId, {
+          dtype: "q4",
+          device: "wasm",
+          progress_callback: progressCallback,
+        });
+        llmState = {
+          ...llmState,
+          model: wasmModel,
+          device: "wasm",
+          dtype: "q4",
+        };
+        self.postMessage({
+          type: "llm-ready",
+          modelId: llmState.modelId,
+          device: "wasm",
+        });
+        generatedText = await runModelGeneration(
+          llmState,
+          transformers,
+          reqId,
+          messages,
+          maxNewTokens
+        );
+      } catch (fallbackErr) {
+        throw new Error(
+          `WebGPU inference failed and wasm/q4 fallback failed: ${formatError(fallbackErr)}`,
+          { cause: fallbackErr }
+        );
+      }
     }
 
     self.postMessage({
@@ -326,7 +434,7 @@ async function loadDecisionModel(msg) {
   try {
     if (requestedBackend !== "onnx") {
       const mpModelUrl = msg?.modelId || MEDIAPIPE_MODEL_URL;
-      const webgpuAvailable = await hasWebGPU();
+      const { available: webgpuAvailable } = await hasWebGPU();
       if (webgpuAvailable) {
         try {
           const decisionMaker = await loadMediaPipeDecisionMaker(
@@ -574,25 +682,34 @@ async function evaluateDecisions(msg) {
   }
 }
 
+let commandQueue = Promise.resolve();
+
+function enqueueCommand(fn) {
+  const next = commandQueue.then(fn, fn);
+  commandQueue = next.catch(() => {});
+  return next;
+}
+
 self.onmessage = (event) => {
   const msg = event?.data;
   if (!msg || typeof msg !== "object") return;
 
   switch (msg.type) {
     case "load-llm":
-      void loadLlm(msg);
+      void enqueueCommand(() => loadLlm(msg));
       break;
     case "generate":
-      void generateText(msg);
+      void enqueueCommand(() => generateText(msg));
       break;
     case "abort":
+      // Abort must execute immediately to interrupt an in-flight generation.
       handleAbort(msg);
       break;
     case "load-decision-model":
-      void loadDecisionModel(msg);
+      void enqueueCommand(() => loadDecisionModel(msg));
       break;
     case "evaluate-decisions":
-      void evaluateDecisions(msg);
+      void enqueueCommand(() => evaluateDecisions(msg));
       break;
     default:
       self.postMessage({

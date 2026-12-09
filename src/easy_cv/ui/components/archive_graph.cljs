@@ -35,6 +35,7 @@
   (let [tname (name tag)
         active? (= norm-active (str/lower-case tname))]
     [:button {:key tname :type "button" :class (chip-classes active?)
+              :aria-pressed (boolean active?)
               :data-testid (str "tag-chip-" tname)
               :on-click #(when on-select-tag
                            (on-select-tag (if active? "" tname)))}
@@ -62,7 +63,8 @@
   "Render MD3 sort key pills and asc/desc direction toggle."
   [{:keys [sort-by sort-dir on-sort-by on-toggle-dir]}]
   (let [cur-by (or sort-by :label)
-        cur-dir (or sort-dir :asc)]
+        cur-dir (or sort-dir :asc)
+        desc? (= :desc cur-dir)]
     [:div {:class "mb-4 cv-header-row"
            :data-testid "archive-sort-controls"}
      [:div {:class "cv-chip-row items-center"}
@@ -70,12 +72,16 @@
        "Sort:"]
       (for [[k lbl] sort-options]
         [:button {:key (name k) :type "button"
+                  :aria-pressed (= cur-by k)
                   :class (chip-classes (= cur-by k))
                   :data-testid (str "sort-by-" (name k))
                   :on-click #(when on-sort-by (on-sort-by k))} lbl])]
      [common/button {:variant :tonal :size :xs :data-testid "sort-dir-toggle"
+                     :aria-pressed desc?
+                     :aria-label (str "Sort direction: "
+                                      (if desc? "descending" "ascending"))
                      :on-click #(when on-toggle-dir (on-toggle-dir))}
-      (if (= :desc cur-dir) "Desc ↓" "Asc ↑")]]))
+      (if desc? "Desc ↓" "Asc ↑")]]))
 
 (defn- legend-bar
   "Render kind color legend pills for nodes currently in the graph."
@@ -117,23 +123,22 @@
      (if node
        [hover-node-info node]
        [:span {:class t/text-muted}
-        "Hover a node for details; click any node or row to inspect."])]))
+        "Hover or focus a node for details; click or press Enter/Space to inspect."])]))
 
 (defn- graph-edge-el
-  "Render one SVG relationship edge line with highlight transition."
+  "Render one SVG relationship edge line styled via CSS reduced-motion rules."
   [edge selected-id]
   (let [hl? (:edge/highlighted? edge)
         stroke (if hl?
                  "var(--md-primary, #6366f1)"
-                 "var(--md-outline, #94a3b8)")
-        tr-css "stroke-opacity 200ms ease, stroke-width 200ms"]
+                 "var(--md-outline, #94a3b8)")]
     [:line {:key (:edge/id edge)
+            :class "graph-edge"
             :x1 (:edge/x1 edge) :y1 (:edge/y1 edge)
             :x2 (:edge/x2 edge) :y2 (:edge/y2 edge)
             :stroke stroke
             :stroke-width (if hl? 2.2 1.1)
-            :stroke-opacity (if hl? 0.92 (if selected-id 0.2 0.45))
-            :style {:transition tr-css}}
+            :stroke-opacity (if hl? 0.92 (if selected-id 0.2 0.45))}
      [:title (:edge/label edge)]]))
 
 (defn- node-circles
@@ -147,35 +152,62 @@
              :fill-opacity (if (and selected-id (not sel?)) 0.65 0.95)
              :stroke "#ffffff" :stroke-width 1.8}]])
 
-(def ^:private node-transition-css
-  (str "transform 320ms var(--md-ease-standard, cubic-bezier(0.2,0,0,1)), "
-       "opacity 200ms ease"))
+(defn- node-key-down
+  [nid on-select e]
+  (let [k (.-key e)]
+    (cond
+      (= k "Enter") (do (.preventDefault e)
+                        (when on-select (on-select nid)))
+      (= k " ") (.preventDefault e))))
+
+(defn- node-key-up
+  [nid on-select e]
+  (when (= " " (.-key e))
+    (when on-select (on-select nid))))
 
 (defn- graph-node-el
-  "Render one clickable, GPU-animated SVG node group."
+  "Render one clickable, keyboard-accessible SVG node group."
   [node selected-id on-select on-hover]
   (let [nid (:node/id node)
         r (:node/r node)
+        sel? (boolean (:node/selected? node))
+        lbl (str (kind-name (:node/kind node)) ": " (:node/label node))
         xform (str "translate(" (:node/x node) "," (:node/y node) ")")]
     [:g {:key nid :class "graph-node cursor-pointer"
+         :role "button" :tab-index 0
+         :aria-label lbl :aria-pressed sel?
          :data-testid (str "graph-node-" nid) :transform xform
-         :style {:transition node-transition-css}
          :on-click #(when on-select (on-select nid))
+         :on-key-down #(node-key-down nid on-select %)
+         :on-key-up #(node-key-up nid on-select %)
          :on-mouse-enter #(when on-hover (on-hover nid))
-         :on-mouse-leave #(when on-hover (on-hover nil))}
-     [node-circles node r (:node/selected? node) selected-id]
+         :on-mouse-leave #(when on-hover (on-hover nil))
+         :on-focus #(when on-hover (on-hover nid))
+         :on-blur #(when on-hover (on-hover nil))}
+     [node-circles node r sel? selected-id]
      [:text {:y (+ r 12) :text-anchor "middle" :font-size "9"
              :fill "var(--text-secondary, #64748b)"
              :class "pointer-events-none select-none"}
       (truncate-label (:node/label node) 16)]
-     [:title (str (kind-name (:node/kind node)) ": " (:node/label node))]]))
+     [:title lbl]]))
 
 (defn- layout-btn
-  "Render a single layout mode pill button."
+  "Render a single layout mode pill toggle button."
   [mode active-mode lbl testid on-toggle]
-  [common/button {:variant (if (= mode active-mode) :primary :default)
-                  :size :xs :data-testid testid
-                  :on-click #(when on-toggle (on-toggle mode))} lbl])
+  (let [active? (= mode active-mode)]
+    [common/button {:variant (if active? :primary :default)
+                    :size :xs :data-testid testid
+                    :aria-pressed active?
+                    :on-click #(when on-toggle (on-toggle mode))} lbl]))
+
+(defn- format-tab-btn
+  "Render a single inspector format tab button."
+  [fmt active-fmt lbl testid on-change]
+  (let [active? (= fmt active-fmt)]
+    [common/button {:variant (if active? :primary :default)
+                    :size :xs :data-testid testid
+                    :role "tab" :aria-selected active?
+                    :on-click #(when on-change (on-change fmt))} lbl]))
 
 (defn- graph-toolbar-actions
   "Render layout toggle and reset selection buttons for graph header."
@@ -192,11 +224,19 @@
   "Render SVG canvas with edges and nodes."
   [graph selected-id on-select on-hover]
   (let [nodes (:graph/nodes graph)
-        edges (:graph/edges graph)]
+        edges (:graph/edges graph)
+        title-id "archive-network-graph-title"
+        desc-id "archive-network-graph-desc"]
     [:svg {:data-testid "archive-network-graph"
            :viewBox (or (:graph/viewbox graph) ag/graph-viewbox)
-           :role "img" :aria-label "Archive Knowledge Network Graph"
+           :role "group"
+           :aria-labelledby title-id
+           :aria-describedby desc-id
            :class (str "cv-panel w-full h-72 " t/bg-page)}
+     [:title {:id title-id} "Archive Knowledge Network Graph"]
+     [:desc {:id desc-id}
+      (str "Interactive knowledge graph with " (count nodes) " nodes and "
+           (count edges) " edges. Tab to focus nodes and press Enter or Space to inspect.")]
      [:g {:class "graph-edges"}
       (for [edge edges] (graph-edge-el edge selected-id))]
      [:g {:class "graph-nodes"}
@@ -230,7 +270,8 @@
 (defn- inspector-diagnostics-bar
   [diagnostics]
   (when (seq diagnostics)
-    [:div {:class (str "flex flex-col gap-1 p-2 border-t text-xs font-mono "
+    [:div {:role "alert"
+           :class (str "flex flex-col gap-1 p-2 border-t text-xs font-mono "
                        t/bg-card " " t/md-outline-variant " " t/text-danger)}
      (for [[idx d] (map-indexed vector diagnostics)]
        ^{:key idx} [:div (:diag/message d)])]))
@@ -277,17 +318,20 @@
         err? (boolean (seq diagnostics))]
     [:div {:class "cv-header-row pt-1"}
      [inspector-action-buttons eid err? on-save on-reset on-remove]
-     [:span {:class (str "text-xs font-medium " s-cls)
+     [:span {:role "status"
+             :class (str "text-xs font-medium " s-cls)
              :data-testid "inspector-status"}
       s-lbl]]))
 
 (defn- inspector-header-actions
-  "Render [EDN | JSON | YAML] format toggle and Copy button."
+  "Render [EDN | JSON | YAML] format tabs and Copy button."
   [fmt entity text copied? on-format-change on-copy]
   [:div {:class "flex items-center gap-1.5"}
-   [layout-btn :edn fmt "EDN" "inspector-fmt-edn" on-format-change]
-   [layout-btn :json fmt "JSON" "inspector-fmt-json" on-format-change]
-   [layout-btn :yaml fmt "YAML" "inspector-fmt-yaml" on-format-change]
+   [:div {:role "tablist" :aria-label "Inspector format"
+          :class "flex items-center gap-1.5"}
+    [format-tab-btn :edn fmt "EDN" "inspector-fmt-edn" on-format-change]
+    [format-tab-btn :json fmt "JSON" "inspector-fmt-json" on-format-change]
+    [format-tab-btn :yaml fmt "YAML" "inspector-fmt-yaml" on-format-change]]
    [common/button {:variant :tonal :size :xs :disabled (nil? entity)
                    :data-testid "inspector-copy-btn"
                    :on-click #(when (and entity on-copy) (on-copy text))}
@@ -333,30 +377,48 @@
 (defn- sort-th
   "Render clickable sortable table header cell with direction indicator."
   [lbl col-k active-k dir on-sort]
-  (let [arrow (when (= col-k active-k) (if (= :desc dir) " ↓" " ↑"))]
-    [common/th {:class "cursor-pointer select-none hover:opacity-80"
-                :data-testid (str "col-sort-" (name col-k))
-                :on-click #(when on-sort (on-sort col-k))}
-     (str lbl (or arrow ""))]))
+  (let [active? (= col-k active-k)
+        arrow (when active? (if (= :desc dir) " ↓" " ↑"))
+        aria-sort (when active? (if (= :desc dir) "descending" "ascending"))]
+    [common/th (cond-> {:scope "col"}
+                 aria-sort (assoc :aria-sort aria-sort))
+     [:button {:type "button"
+               :class (str "inline-flex items-center gap-1 cursor-pointer "
+                           "select-none hover:opacity-80 uppercase "
+                           "tracking-wider font-semibold")
+               :data-testid (str "col-sort-" (name col-k))
+               :aria-description "Sortable"
+               :on-click #(when on-sort (on-sort col-k))}
+      lbl
+      (when arrow [:span {:aria-hidden "true"} arrow])]]))
 
 (defn- remove-row-btn
-  [eid on-remove]
+  [eid fact-lbl on-remove]
   [common/button {:variant :danger :size :xs
                   :data-testid (str "remove-fact-" eid)
+                  :aria-label (str "Remove " fact-lbl)
                   :on-click (fn [e]
                               (.stopPropagation e)
                               (when on-remove (on-remove eid)))}
    "Remove"])
 
 (defn- fact-row
-  "Render a single clickable fact row with per-row Remove button."
+  "Render a single fact row with Title selection button and Remove button."
   [fact eid selected-id on-select on-remove]
   (let [sel? (and selected-id (= eid selected-id))
-        row-cls (str "cursor-pointer " (when sel? "cv-tonal-active"))]
-    [common/tr {:key eid :class row-cls :data-testid (str "fact-row-" eid)
-                :on-click #(when on-select (on-select eid))}
+        lbl (ag/fact-label fact)
+        row-cls (when sel? "cv-tonal-active")]
+    [common/tr {:key eid :class row-cls
+                :style {:contentVisibility "auto"
+                        :containIntrinsicSize "auto 44px"}
+                :data-testid (str "fact-row-" eid)}
      [common/td {} [common/badge {} (name (ag/fact-kind fact))]]
-     [common/td {:class "font-medium"} (ag/fact-label fact)]
+     [common/td {:class "font-medium"}
+      [:button {:type "button"
+                :class "text-left font-medium hover:underline cursor-pointer"
+                :aria-pressed (boolean sel?)
+                :on-click #(when on-select (on-select eid))}
+       lbl]]
      [common/td {:class (str "text-xs font-mono " t/text-muted)}
       (ag/fact-date fact)]
      [common/td {:class (str "text-xs " t/text-muted)} (ag/fact-summary fact)]
@@ -364,34 +426,45 @@
       [:div {:class "cv-chip-row gap-1"}
        (for [tag (:item/tags fact)]
          [common/badge {:key (name tag)} (name tag)])]]
-     [common/td {} [remove-row-btn eid on-remove]]]))
+     [common/td {} [remove-row-btn eid lbl on-remove]]]))
 
 (defn- facts-table-head
   [sort-by sort-dir on-sort]
-  [common/thead {:class (str t/bg-card " border-b " t/md-outline-variant)}
+  [common/thead {:class (str "sticky top-0 z-10 " t/bg-card
+                             " border-b " t/md-outline-variant)}
    [common/tr {}
     [sort-th "Type" :kind sort-by sort-dir on-sort]
     [sort-th "Title" :label sort-by sort-dir on-sort]
     [sort-th "Date" :date sort-by sort-dir on-sort]
-    [common/th {} "Details"]
+    [common/th {:scope "col"} "Details"]
     [sort-th "Tags" :tags-count sort-by sort-dir on-sort]
-    [common/th {} "Actions"]]])
+    [common/th {:scope "col"} "Actions"]]])
 
 (defn facts-table
-  "Render filtered, sorted, clickable archive facts table."
+  "Render filtered, sorted, accessible archive facts table."
   [{:keys [facts sort-by sort-dir selected-id id-fn
            on-sort on-select on-remove]}]
-  [common/table-container {:class (str "!shadow-none " t/bg-card " "
-                                       t/md-outline-variant)}
-   [common/table {:class t/md-outline-variant}
-    [facts-table-head sort-by sort-dir on-sort]
-    [common/tbody {:class (str t/bg-page " divide-y " t/md-outline-variant)}
-     (if (empty? facts)
-       [common/tr {}
-        [common/td {:col-span 6 :class "text-center py-6"}
-         "No matching facts. Load a seeded tier or add a quick fact."]]
-       (for [fact facts]
-         (fact-row fact (id-fn fact) selected-id on-select on-remove)))]]])
+  (let [sort-lbl (or (some (fn [[k l]] (when (= k sort-by) l)) sort-options)
+                     (name (or sort-by :label)))
+        dir-lbl (if (= :desc sort-dir) "descending" "ascending")]
+    [:div {:class "w-full"}
+     [:p {:role "status" :class "sr-only"}
+      (str "Sorted by " sort-lbl ", " dir-lbl ", " (count facts)
+           " facts shown")]
+     [common/table-container
+      {:tab-index 0 :role "region" :aria-label "Archive facts table"
+       :class (str "!shadow-none max-h-[36rem] overflow-auto "
+                   t/bg-card " " t/md-outline-variant)}
+      [common/table {:class t/md-outline-variant}
+       [:caption {:class "sr-only"} "Archive facts"]
+       [facts-table-head sort-by sort-dir on-sort]
+       [common/tbody {:class (str t/bg-page " divide-y " t/md-outline-variant)}
+        (if (empty? facts)
+          [common/tr {}
+           [common/td {:col-span 6 :class "text-center py-6"}
+            "No matching facts. Load a seeded tier or add a quick fact."]]
+          (for [fact facts]
+            (fact-row fact (id-fn fact) selected-id on-select on-remove)))]]]]))
 
 (defn- opt-el [v lbl] [:option (assoc {:key v} (keyword "value") v) lbl])
 (defn tier-loader-card
@@ -400,8 +473,10 @@
   [common/card {:class (str "!shadow-none " t/bg-card)}
    [common/section-header "Seeded Fake Archives"]
    [:div {:class "flex gap-2 items-center"}
+    [:label {:for "ag-tier-select" :class "sr-only"} "Archive tier"]
     [common/select
-     (assoc {:class "flex-grow text-sm"
+     (assoc {:id "ag-tier-select"
+             :class "flex-grow text-sm"
              :on-change #(on-tier-change (keyword (.. % -target -value)))}
             (keyword "value") (name (or tier :junior)))
      (for [tk tiers] (opt-el (name tk) (name tk)))]
@@ -419,7 +494,9 @@
   [common/card {:class (str "!shadow-none " t/bg-card)}
    [common/section-header "Epochal Snapshots"]
    [:div {:class "flex gap-2 mb-3"}
-    [common/input (assoc {:placeholder "Snapshot label..."
+    [:label {:for "snapshot-label-input" :class "sr-only"} "Snapshot label"]
+    [common/input (assoc {:id "snapshot-label-input"
+                          :placeholder "Snapshot label..."
                           :on-change-event on-label-event}
                          (keyword "value") (or label ""))]
     [common/button {:variant :default :size :sm
@@ -433,14 +510,15 @@
    [common/button {:variant :primary :size :sm :class "w-full"
                    :on-click on-export} "Export SQL Tables JSON"]])
 
-(defn- qf-input [lbl placeholder val evt]
-  [:div [common/label lbl]
-   [common/input (assoc {:placeholder placeholder :on-change-event evt}
+(defn- qf-input [id lbl placeholder val evt]
+  [:div [common/label {:for id} lbl]
+   [common/input (assoc {:id id :placeholder placeholder :on-change-event evt}
                         (keyword "value") (or val ""))]])
 (defn- qf-kind-select [kind on-kind-change]
-  [:div [common/label "Kind"]
+  [:div [common/label {:for "quick-add-kind"} "Kind"]
    [common/select
-    (assoc {:class "w-full text-sm" :data-testid "quick-add-kind-select"
+    (assoc {:id "quick-add-kind"
+            :class "w-full text-sm" :data-testid "quick-add-kind-select"
             :on-change #(on-kind-change (keyword (.. % -target -value)))}
            (keyword "value") (name (or kind :skill)))
     (for [k [:skill :work :education :project :document :hobby :person]]
@@ -448,7 +526,7 @@
 (defn- quick-add-actions [qf on-add on-add-person-cv]
   [:div {:class "flex gap-1.5 items-end"}
    [:div {:class "flex-grow"}
-    [qf-input "Tags" "clojure, sql" (:fact/tags-text qf)
+    [qf-input "quick-add-tags" "Tags" "clojure, sql" (:fact/tags-text qf)
      [:easy-cv.ui.views.archive/update-quick-fact :fact/tags-text]]]
    [common/button {:variant :primary :size :sm :on-click on-add
                    :data-testid "quick-add-btn"} "Add"]
@@ -467,8 +545,9 @@
        "New Default Config"])]
    [:div {:class "grid grid-cols-1 md:grid-cols-4 gap-2 items-end"}
     [qf-kind-select (:fact/kind qf) on-kind-change]
-    [qf-input "Title / Name" "Clojure, Dev" (:fact/title qf)
+    [qf-input "quick-add-title" "Title / Name" "Clojure, Dev" (:fact/title qf)
      [:easy-cv.ui.views.archive/update-quick-fact :fact/title]]
-    [qf-input "Details / Category" "Category/email/role" (:fact/detail qf)
+    [qf-input "quick-add-detail" "Details / Category" "Category/email/role"
+     (:fact/detail qf)
      [:easy-cv.ui.views.archive/update-quick-fact :fact/detail]]
     [quick-add-actions qf on-add on-add-person-cv]]])

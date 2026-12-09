@@ -42,7 +42,8 @@
   (and (str/starts-with? html-str "<!doctype html>")
        (= (count-occurrences html-str "<section ")
           (count-occurrences html-str "</section>"))
-       (= (count-occurrences html-str "<ul>")
+       (= (+ (count-occurrences html-str "<ul>")
+             (count-occurrences html-str "<ul "))
           (count-occurrences html-str "</ul>"))
        (str/includes? html-str "</html>")))
 
@@ -290,3 +291,71 @@
       (is (str/includes? htm "https://ada.dev"))
       (is (str/includes? sw-css "--cv-top-border:#dc2626;"))
       (is (str/includes? sw-css "border-top:4px solid var(--cv-top-border)")))))
+
+(deftest html-security-and-modern-css-test
+  (testing "Document date XSS, font injection, </style> breakout, viewport, CSP, and modern CSS"
+    (let [cv {:cv/id :sec-test
+              :cv/title "Security CV"
+              :cv/schema-version 1
+              :cv/style {:layout :two-col
+                         :font {:body "Inter;color:red}<script>\\x"
+                                :heading "Georgia{bad}"}}
+              :cv/person {:person/name "Ada Lovelace"}
+              :cv/sections
+              [{:section/id :documents
+                :section/items
+                [{:document/name "Paper"
+                  :document/venue "JACM"
+                  :document/date "2024<img src=x onerror=alert(1)>"}]}]}
+          htm (html/render-html cv)
+          custom-htm (html/render-html
+                      cv {:css "body{color:red}</style><script>alert(1)</script>"})]
+      (is (html-balanced? htm))
+      (is (str/includes? htm "2024&lt;img src=x onerror=alert(1)&gt;"))
+      (is (not (str/includes? htm "<img src=x")))
+      (is (not (str/includes? htm "Inter;color:red}")))
+      (is (not (str/includes? htm "Georgia{bad}")))
+      (is (str/includes? htm "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"))
+      (is (str/includes? htm "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:;\">"))
+      (is (str/includes? htm "#cv-sheet{container-type:inline-size}"))
+      (is (str/includes? htm "@container (inline-size < 640px)"))
+      (is (not (str/includes? htm "@media (max-width:640px)")))
+      (is (str/includes? htm "<ul role=\"list\">"))
+      (is (str/includes? htm "break-inside:avoid"))
+      (is (str/includes? htm "break-after:avoid"))
+      (is (not (str/includes? htm ";color-adjust:exact")))
+      (is (not (str/includes? custom-htm "</style><script>alert(1)")))
+      (is (str/includes? custom-htm "<\\/style>")))))
+
+(deftest site-nav-and-viewport-test
+  (testing "Static site includes viewport meta, primary nav outside main with aria-current, and no duplicate subpage headings"
+    (let [cv {:cv/id :site-test
+              :cv/title "Site CV"
+              :cv/schema-version 1
+              :cv/person {:person/name "Ada Lovelace"}
+              :cv/sections
+              [{:section/id :projects
+                :section/items [{:project/name "Analytical Engine"}]}
+               {:section/id :documents
+                :section/items [{:document/name "Notes on the Engine"
+                                 :document/date "1843"}]}]}
+          site-map (render/render :site cv)
+          idx (get site-map "index.html")
+          proj (get site-map "projects.html")
+          pub (get site-map "publications.html")]
+      (doseq [[fname page href] [["index.html" idx "index.html"]
+                                 ["projects.html" proj "projects.html"]
+                                 ["publications.html" pub "publications.html"]]]
+        (is (str/includes? page "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">")
+            fname)
+        (is (str/includes? page "<nav class=\"cv-nav\" aria-label=\"Primary\">")
+            fname)
+        (is (str/includes? page (str "href=\"" href "\" aria-current=\"page\""))
+            fname)
+        (is (< (str/index-of page "</nav>")
+               (str/index-of page "<main id=\"cv-sheet\">"))
+            fname))
+      (is (str/includes? proj "<h1>Projects</h1>"))
+      (is (not (str/includes? proj "<h2>Projects</h2>")))
+      (is (str/includes? pub "<h1>Publications</h1>"))
+      (is (not (str/includes? pub "<h2>Documents</h2>"))))))
