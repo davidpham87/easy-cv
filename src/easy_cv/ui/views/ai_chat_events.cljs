@@ -22,6 +22,12 @@
    :llm-device nil
    :llm-progress nil
    :llm-error nil
+   :chrome-llm-availability nil
+   :model-cache {:supported? false
+                 :models {}
+                 :total-bytes 0
+                 :total-mb 0.0
+                 :checking? false}
    :decision-status :idle
    :decision-engine nil
    :decision-progress nil
@@ -135,10 +141,57 @@
 
 (rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
 
-(rf/reg-event-db
+(def ^:private check-cache-fx
+  {:on-result [::cache-status-loaded]})
+
+(defn- should-refresh-cache?
+  [payload]
+  (let [st (:status payload)
+        ph (:phase payload)]
+    (or (= "initializing" st)
+        (= "initializing" ph)
+        (= "done" st)
+        (= "ready" st))))
+
+(rf/reg-event-fx
  ::init
- (fn [db _]
-   (update db :ai-chat #(merge default-slice %))))
+ (fn [{:keys [db]} _]
+   {:db (-> db
+            (update :ai-chat #(merge default-slice %))
+            (assoc-in [:ai-chat :model-cache :checking?] true))
+    :ai/probe-chrome-llm {:on-result [::chrome-llm-availability]}
+    :ai/check-cache check-cache-fx}))
+
+(rf/reg-event-db
+ ::chrome-llm-availability
+ (fn [db [_ {:keys [status]}]]
+   (assoc-in db [:ai-chat :chrome-llm-availability] (or status "unavailable"))))
+
+(rf/reg-event-fx
+ ::check-cache
+ (fn [{:keys [db]} _]
+   {:db (assoc-in db [:ai-chat :model-cache :checking?] true)
+    :ai/check-cache check-cache-fx}))
+
+(rf/reg-event-db
+ ::cache-status-loaded
+ (fn [db [_ summary]]
+   (assoc-in db [:ai-chat :model-cache]
+             (merge {:supported? false
+                     :models {}
+                     :total-bytes 0
+                     :total-mb 0.0}
+                    summary
+                    {:checking? false}))))
+
+(rf/reg-event-fx
+ ::clear-model-cache
+ (fn [{:keys [db]} [_ model-id]]
+   (let [opts (cond-> {:on-result [::cache-status-loaded]}
+                (and model-id (not= model-id :all))
+                (assoc :model-id (keyword model-id)))]
+     {:db (assoc-in db [:ai-chat :model-cache :checking?] true)
+      :ai/clear-cache opts})))
 
 (rf/reg-event-db
  ::set-selected-llm
@@ -183,36 +236,45 @@
  (fn [{:keys [db]} _]
    (let [model-id (get-in db [:ai-chat :selected-llm-id] ai/default-llm-id)
          model-entry (ai/get-model model-id)
-         repo (or (:model/repo model-entry) "onnx-community/gemma-4-E2B-it-ONNX")]
+         backend (or (:model/backend model-entry) :transformers-js)
+         repo (or (:model/repo model-entry) "onnx-community/gemma-4-E2B-it-ONNX")
+         label (or (:model/name model-entry) repo)]
      {:db (-> db
               (assoc-in [:ai-chat :llm-status] :loading)
               (assoc-in [:ai-chat :llm-error] nil)
-              (assoc-in [:ai-chat :llm-progress] {:status "initiate" :file repo :progress 0}))
-      :ai/load-llm {:model-id repo
+              (assoc-in [:ai-chat :llm-progress] {:phase "downloading" :status "initiate" :file label :progress 0}))
+      :ai/load-llm {:backend backend
+                    :model-id repo
                     :on-progress [::llm-progress]
                     :on-ready [::llm-ready]
                     :on-error [::llm-error]}})))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::llm-progress
- (fn [db [_ payload]]
-   (assoc-in db [:ai-chat :llm-progress] payload)))
+ (fn [{:keys [db]} [_ payload]]
+   (cond-> {:db (assoc-in db [:ai-chat :llm-progress] payload)}
+     (should-refresh-cache? payload)
+     (assoc :ai/check-cache check-cache-fx))))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::llm-ready
- (fn [db [_ {:keys [device model-id]}]]
-   (-> db
-       (assoc-in [:ai-chat :llm-status] :ready)
-       (assoc-in [:ai-chat :llm-device] (or device "webgpu"))
-       (assoc-in [:ai-chat :llm-progress] {:status "ready" :file model-id :progress 100})
-       (assoc-in [:ai-chat :llm-error] nil))))
+ (fn [{:keys [db]} [_ {:keys [device model-id]}]]
+   {:db (cond-> (-> db
+                    (assoc-in [:ai-chat :llm-status] :ready)
+                    (assoc-in [:ai-chat :llm-device] (or device "webgpu"))
+                    (assoc-in [:ai-chat :llm-progress] {:phase "ready" :status "ready" :file model-id :progress 100})
+                    (assoc-in [:ai-chat :llm-error] nil))
+          (= device "chrome-builtin")
+          (assoc-in [:ai-chat :chrome-llm-availability] "available"))
+    :ai/check-cache check-cache-fx}))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::llm-error
- (fn [db [_ {:keys [error]}]]
-   (-> db
-       (assoc-in [:ai-chat :llm-status] :error)
-       (assoc-in [:ai-chat :llm-error] (or error "Failed to load Gemma 4 model.")))))
+ (fn [{:keys [db]} [_ {:keys [error]}]]
+   {:db (-> db
+            (assoc-in [:ai-chat :llm-status] :error)
+            (assoc-in [:ai-chat :llm-error] (or error "Failed to load local LLM model.")))
+    :ai/check-cache check-cache-fx}))
 
 (rf/reg-event-fx
  ::load-decision-model
@@ -220,33 +282,60 @@
    {:db (-> db
             (assoc-in [:ai-chat :decision-status] :loading)
             (assoc-in [:ai-chat :decision-error] nil)
-            (assoc-in [:ai-chat :decision-progress] {:status "initiate" :file "EmbeddingGemma 2" :progress 0}))
+            (assoc-in [:ai-chat :decision-progress] {:phase "downloading" :status "initiate" :file "EmbeddingGemma 2" :progress 0}))
     :ai/load-decision-model {:backend "mediapipe"
                              :on-progress [::decision-progress]
                              :on-ready [::decision-ready]
                              :on-error [::decision-error]}}))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::decision-progress
- (fn [db [_ payload]]
-   (assoc-in db [:ai-chat :decision-progress] payload)))
+ (fn [{:keys [db]} [_ payload]]
+   (cond-> {:db (assoc-in db [:ai-chat :decision-progress] payload)}
+     (should-refresh-cache? payload)
+     (assoc :ai/check-cache check-cache-fx))))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::decision-ready
- (fn [db [_ {:keys [engine model-id]}]]
-   (-> db
-       (assoc-in [:ai-chat :decision-status] :ready)
-       (assoc-in [:ai-chat :decision-engine] (or engine "mediapipe"))
-       (assoc-in [:ai-chat :decision-progress] {:status "ready" :file model-id :progress 100})
-       (assoc-in [:ai-chat :decision-error] nil))))
+ (fn [{:keys [db]} [_ {:keys [engine model-id]}]]
+   {:db (-> db
+            (assoc-in [:ai-chat :decision-status] :ready)
+            (assoc-in [:ai-chat :decision-engine] (or engine "mediapipe"))
+            (assoc-in [:ai-chat :decision-progress] {:phase "ready" :status "ready" :file model-id :progress 100})
+            (assoc-in [:ai-chat :decision-error] nil))
+    :ai/check-cache check-cache-fx}))
 
-(rf/reg-event-db
+(rf/reg-event-fx
  ::decision-error
- (fn [db [_ {:keys [error]}]]
-   (-> db
-       (assoc-in [:ai-chat :decision-status] :error)
-       (assoc-in [:ai-chat :decision-error] (or error "Failed to load Decision Model."))
-       (assoc-in [:ai-chat :job-scoring?] false))))
+ (fn [{:keys [db]} [_ {:keys [error]}]]
+   {:db (-> db
+            (assoc-in [:ai-chat :decision-status] :error)
+            (assoc-in [:ai-chat :decision-error] (or error "Failed to load Decision Model."))
+            (assoc-in [:ai-chat :job-scoring?] false))
+    :ai/check-cache check-cache-fx}))
+
+(defn- reset-status-on-worker-error
+  [status]
+  (if (= status :loading) :error :idle))
+
+(rf/reg-event-fx
+ :ai/worker-error
+ (fn [{:keys [db]} [_ {:keys [error]}]]
+   (let [msg (or error "AI Web Worker failed unexpectedly. Try reloading the model.")
+         llm-st (get-in db [:ai-chat :llm-status])
+         dec-st (get-in db [:ai-chat :decision-status])]
+     {:db (-> db
+              (assoc-in [:ai-chat :llm-status] (reset-status-on-worker-error llm-st))
+              (assoc-in [:ai-chat :decision-status] (reset-status-on-worker-error dec-st))
+              (assoc-in [:ai-chat :llm-error] msg)
+              (assoc-in [:ai-chat :decision-error] msg)
+              (assoc-in [:ai-chat :generating?] false)
+              (assoc-in [:ai-chat :active-req-id] nil)
+              (assoc-in [:ai-chat :streaming-text] "")
+              (assoc-in [:ai-chat :job-scoring?] false)
+              (append-msg {:role :system
+                           :text (str "AI Worker error: " msg)}))
+      :ai/check-cache check-cache-fx})))
 
 ;; ---------------------------------------------------------------------------
 ;; Document Upload & Extraction Events

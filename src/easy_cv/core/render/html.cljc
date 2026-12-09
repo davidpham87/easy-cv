@@ -43,22 +43,18 @@
          "</ul>")))
 
 (defn- render-item-heading
-  "Render title on line 1, then subtitle - period on a new line."
+  "Render title and period on line 1, with optional subtitle on line 2."
   [title subtitle period]
   (let [has-sub? (not (str/blank? subtitle))
         has-per? (not (str/blank? period))]
     (str "<div class=\"cv-item-title\"><strong>" (escape-html title)
-         "</strong></div>"
-         (when (or has-sub? has-per?)
-           (str "<div class=\"cv-item-sub\">"
-                (when has-sub?
-                  (str "<em class=\"cv-subtitle\">"
-                       (escape-html subtitle) "</em>"))
-                (when (and has-sub? has-per?)
-                  "<span class=\"cv-sub-sep\" aria-hidden=\"true\"> - </span>")
-                (when has-per?
-                  (str "<span class=\"cv-dates\">" period "</span>"))
-                "</div>")))))
+         "</strong>"
+         (when has-per?
+           (str "<span class=\"cv-dates\">" period "</span>"))
+         "</div>"
+         (when has-sub?
+           (str "<div class=\"cv-item-sub\"><em class=\"cv-subtitle\">"
+                (escape-html subtitle) "</em></div>")))))
 
 (defn- render-history-li
   "Render one work, education, or volunteer HistoryItem as HTML."
@@ -224,11 +220,11 @@
        ".cv-col-main,.cv-col-side{min-width:0}"
        ".cv-section>ul{list-style:none;padding-left:0;margin:.35rem 0 .9rem}"
        ".cv-item{margin-bottom:.65rem;break-inside:avoid}"
+       ".cv-item-title{display:flex;justify-content:space-between;"
+       "align-items:baseline;gap:.5rem}"
        ".cv-item-title strong{color:var(--cv-item-title)}"
-       ".cv-item-sub{display:flex;justify-content:space-between;"
-       "align-items:baseline;gap:.5rem;margin-top:.1rem}"
+       ".cv-item-sub{margin-top:.1rem}"
        ".cv-subtitle{font-style:italic;color:var(--cv-muted)}"
-       ".cv-sub-sep{display:none}"
        ".cv-dates{color:var(--cv-muted);font-size:.88em;font-weight:600;"
        "white-space:nowrap;margin-left:auto}"
        ".cv-item ul{list-style:disc;padding-left:1.15rem;margin:.25rem 0}"

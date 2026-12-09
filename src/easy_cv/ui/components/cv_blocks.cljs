@@ -185,22 +185,25 @@
        [:li {:key idx} hl])]))
 
 (defn- render-item-heading
-  "Render title on line 1 and subtitle - period on a new line below."
+  "Render title and period on line 1, with optional subtitle on line 2."
   [title subtitle period classes & [badge]]
   (let [has-sub? (not (str/blank? subtitle))
-        has-per? (not (str/blank? period))]
+        has-per? (not (str/blank? period))
+        title-el [:h3 {:class (str (:item-title classes) " break-words")} title]]
     [:<>
      [:div {:class "flex items-baseline justify-between gap-2"}
-      [:h3 {:class (str (:item-title classes) " break-words")} title]
-      badge]
-     (when (or has-sub? has-per?)
-       [:div {:class "flex items-baseline justify-between gap-2 mt-0.5"}
-        (when has-sub?
-          [:span {:class (str "italic " (:muted classes))} subtitle])
-        (when has-per?
-          [:span {:class (str "font-semibold shrink-0 ml-auto "
-                              (:muted classes))}
-           period])])]))
+      (if badge
+        [:div {:class "min-w-0 flex items-baseline gap-2 flex-wrap"}
+         title-el
+         badge]
+        title-el)
+      (when has-per?
+        [:span {:class (str "font-semibold shrink-0 ml-auto "
+                            (:muted classes))}
+         period])]
+     (when has-sub?
+       [:div {:class "mt-0.5"}
+        [:span {:class (str "italic " (:muted classes))} subtitle]])]))
 
 (defn- render-history-item
   "Render a single work, education, or volunteer item."
