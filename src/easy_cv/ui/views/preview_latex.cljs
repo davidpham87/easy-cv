@@ -291,7 +291,7 @@
 
 (defn latex-code-editor-panel
   "Render syntax-highlighted LaTeX code editor with 5s auto-compile bar."
-  [{:keys [tex manual-override? auto-state latex-state
+  [{:keys [tex manual-override? auto-state latex-state status-bar
            on-edit-tex on-toggle-auto on-compile on-reset-tex]}]
   (let [busy? (= :compiling (:latex/status latex-state))]
     [common/card {:class "p-4 space-y-2.5" :data-testid "latex-editor-panel"}
@@ -301,6 +301,7 @@
        :manual-override? manual-override? :busy? busy?
        :on-toggle-auto on-toggle-auto :on-compile on-compile
        :on-reset-tex on-reset-tex}]
+     status-bar
      [:div {:class (cls "max-h-[420px] overflow-auto border rounded"
                         t/border-default)}
       [code-colors/highlighted-textarea
@@ -309,9 +310,9 @@
         :min-h-cls "min-h-64" :bg-cls t/bg-input}]]]))
 
 (defn latex-studio-pane
-  "Combined LaTeX Config + Code Editor + live Compiled PDF workspace."
+  "Combined LaTeX Config + Code Editor workspace (optional status-bar/pdf-pane)."
   [{:keys [latex-config effective-tex manual-override? auto-state latex-state
-           pdf-pane on-cfg-change on-cfg-reset on-edit-tex
+           status-bar pdf-pane on-cfg-change on-cfg-reset on-edit-tex
            on-toggle-auto on-compile on-reset-tex]}]
   [:div {:class "space-y-4" :data-testid "latex-studio-pane"}
    [latex-config-panel
@@ -321,6 +322,7 @@
    [latex-code-editor-panel
     {:tex effective-tex :manual-override? manual-override?
      :auto-state auto-state :latex-state latex-state
+     :status-bar status-bar
      :on-edit-tex on-edit-tex :on-toggle-auto on-toggle-auto
      :on-compile on-compile :on-reset-tex on-reset-tex}]
    pdf-pane])
@@ -361,7 +363,7 @@
 
 (defn studio-pane
   "Connected LaTeX Studio workspace backed by re-frame LaTeX editor/auto subs."
-  [{:keys [style-cfg outputs latex-state pdf-pane compile-event]}]
+  [{:keys [style-cfg outputs latex-state status-bar pdf-pane compile-event]}]
   (let [editor @(rf/subscribe [::latex-editor-state])
         auto-state @(rf/subscribe [::latex-auto-state])
         tex (get-in outputs [:latex :tex])]
@@ -371,6 +373,7 @@
       :manual-override? (:manual-override? editor)
       :auto-state auto-state
       :latex-state latex-state
+      :status-bar status-bar
       :pdf-pane pdf-pane
       :on-cfg-change #(rf/dispatch-sync [::set-latex-config-opt %1 %2])
       :on-cfg-reset #(rf/dispatch-sync [::reset-latex-config])

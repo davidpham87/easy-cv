@@ -94,3 +94,20 @@
      (is (vector? (ui-core/view :solver)))
      (is (vector? (ui-core/view :editor)))
      (is (vector? (ui-core/view :preview))))))
+
+(deftest preview-latex-studio-sidebar-tab-test
+  (testing "LaTeX Studio switches the left sidebar tab and pairs with :pdf mode"
+    (reset-demo-conn!)
+    (rf-test/run-test-sync
+     (seed-app-slices! {})
+     (is (= :style @(rf/subscribe [::preview/sidebar-tab])))
+     (is (= :sheet @(rf/subscribe [::preview/preview-mode])))
+     (rf/dispatch [::preview/set-sidebar-tab :latex-studio])
+     (is (= :latex-studio @(rf/subscribe [::preview/sidebar-tab])))
+     (is (= :pdf @(rf/subscribe [::preview/preview-mode])))
+     (rf/dispatch [::preview/set-sidebar-tab :style])
+     (is (= :style @(rf/subscribe [::preview/sidebar-tab])))
+     (rf/dispatch [::preview/set-preview-mode :sheet])
+     (rf/dispatch [::preview/set-preview-mode :latex-studio])
+     (is (= :latex-studio @(rf/subscribe [::preview/sidebar-tab])))
+     (is (= :pdf @(rf/subscribe [::preview/preview-mode]))))))

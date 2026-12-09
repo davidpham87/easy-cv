@@ -168,7 +168,17 @@
 (rf/reg-event-db
  ::set-preview-mode
  (fn [db [_ mode]]
-   (assoc-in db [:render :preview-mode] mode)))
+   (if (= mode :latex-studio)
+     (-> db
+         (assoc-in [:render :sidebar-tab] :latex-studio)
+         (assoc-in [:render :preview-mode] :pdf))
+     (assoc-in db [:render :preview-mode] mode))))
+
+(rf/reg-event-db
+ ::set-sidebar-tab
+ (fn [db [_ tab]]
+   (cond-> (assoc-in db [:render :sidebar-tab] tab)
+     (= tab :latex-studio) (assoc-in [:render :preview-mode] :pdf))))
 
 (rf/reg-event-fx
  ::download-export
@@ -261,14 +271,12 @@
 (rf/reg-event-db
  ::latex-compile-ok
  (fn [db [_ {:keys [outcome pdf-url pdf-uint8]}]]
-   (let [wasm (get-in db [:render :latex-wasm])
-         cur-mode (get-in db [:render :preview-mode] :sheet)
-         keep-mode? (or (:latex/auto? wasm) (= cur-mode :latex-studio))]
+   (let [auto? (boolean (get-in db [:render :latex-wasm :latex/auto?]))]
      (cond-> (update-in db [:render :latex-wasm] merge
                         {:latex/status :ready :pdf-url pdf-url
                          :pdf-uint8 pdf-uint8 :pdf-bytes (:pdf-bytes outcome)
                          :log (:log outcome) :error nil})
-       (not keep-mode?) (assoc-in [:render :preview-mode] :pdf)))))
+       (not auto?) (assoc-in [:render :preview-mode] :pdf)))))
 
 (rf/reg-event-db
  ::latex-compile-err
@@ -296,6 +304,8 @@
             (fn [db _] (get-in db [:render :source-tab] :html)))
 (rf/reg-sub ::preview-mode
             (fn [db _] (get-in db [:render :preview-mode] :sheet)))
+(rf/reg-sub ::sidebar-tab
+            (fn [db _] (get-in db [:render :sidebar-tab] :style)))
 (rf/reg-sub ::export-msg (fn [db _] (get-in db [:render :export-msg])))
 (rf/reg-sub ::active-cv-id (fn [db _] (get-in db [:solver :active-cv-id])))
 
@@ -374,7 +384,7 @@
       [:h3 {:class "text-sm font-bold"} "PDF Build (React-PDF / BusyTeX)"]
       [common/button {:size :xs :data-testid "open-latex-studio-btn"
                       :on-click #(rf/dispatch
-                                  [::set-preview-mode :latex-studio])}
+                                  [::set-sidebar-tab :latex-studio])}
        "LaTeX Config & Editor"]]
      [:div {:class "cv-toolbar"}
       [common/button
@@ -437,7 +447,6 @@
 (def ^:private preview-modes
   [[:sheet "Live Sheet"]
    [:html-frame "HTML Frame"]
-   [:latex-studio "LaTeX Studio"]
    [:source "Source Inspector"]
    [:pdf "Compiled PDF"]])
 
@@ -494,11 +503,6 @@
                   :on-print #(rf/dispatch [::print-html-frame])
                   :on-open-window #(rf/dispatch [::open-html-window
                                                  (:html outputs)])}]
-    :latex-studio [preview-latex/studio-pane
-                   {:style-cfg style-cfg :outputs outputs
-                    :latex-state latex-state
-                    :pdf-pane [preview-latex/compiled-pdf-pane latex-state]
-                    :compile-event ::compile-latex-pdf}]
     :pdf [preview-latex/compiled-pdf-pane latex-state]
     [live-sheet-preview canonical style-cfg outputs latex-state]))
 
@@ -511,25 +515,87 @@
      [render-mode-pane canonical style-cfg outputs mode tab latex-state]
      [no-canonical-card])])
 
+(def ^:private sidebar-tabs
+  [[:style "Style & Export"]
+   [:latex-studio "LaTeX Studio"]])
+
+(defn- sidebar-tab-id
+  [k]
+  (str "preview-sidebar-tab-" (name k)))
+
+(defn- handle-sidebar-tab-keydown
+  [target ^js e]
+  (let [k (.-key e)]
+    (when (#{"ArrowLeft" "ArrowRight" "Home" "End"} k)
+      (.preventDefault e)
+      (let [next-tab (case k
+                       "Home" :style
+                       "End" :latex-studio
+                       (if (= target :style) :latex-studio :style))]
+        (rf/dispatch [::set-sidebar-tab next-tab])
+        (when-let [tablist (.. e -currentTarget (closest "[role='tablist']"))]
+          (when-let [btn (.querySelector tablist
+                                         (str "#" (sidebar-tab-id next-tab)))]
+            (.focus btn)))))))
+
+(defn- sidebar-tab-btn
+  [active-tab k label]
+  (let [active? (= active-tab k)]
+    [:button {:type "button"
+              :id (sidebar-tab-id k)
+              :role "tab"
+              :aria-selected active?
+              :tab-index (if active? 0 -1)
+              :data-testid (sidebar-tab-id k)
+              :class (cls "w-full px-3 py-1.5 rounded-full text-xs font-medium"
+                          "m3-interactive border"
+                          (if active?
+                            "cv-tonal-active border-current"
+                            (cls "bg-transparent border-transparent opacity-80"
+                                 "hover:opacity-100" t/text-secondary)))
+              :on-click #(rf/dispatch [::set-sidebar-tab k])
+              :on-key-down #(handle-sidebar-tab-keydown k %)}
+     label]))
+
+(defn- sidebar-tabs-bar
+  [active-tab]
+  [:div {:role "tablist"
+         :aria-label "Style and LaTeX Studio"
+         :data-testid "preview-sidebar-tabs"
+         :class "cv-panel grid grid-cols-2 gap-1 p-1 rounded-full"}
+   (for [[k lbl] sidebar-tabs]
+     ^{:key k} [sidebar-tab-btn active-tab k lbl])])
+
 (defn- preview-sidebar
-  [canonical style-cfg outputs export-msg latex-state auto]
+  [canonical style-cfg outputs export-msg latex-state auto sidebar-tab]
   [:div {:class "cv-page space-y-4 print:hidden"}
    [preview-latex/autocompile-observer
     {:tex (get-in outputs [:latex :tex]) :bib (get-in outputs [:latex :bib])
      :last-seen-tex (:last-seen-tex auto)
      :compile-event ::compile-latex-pdf}]
-   [preview-style/style-customizer-panel style-cfg]
-   (when outputs
-     [:<>
-      [export-buttons-panel outputs export-msg]
-      [pdf-engine-panel canonical style-cfg outputs latex-state]])])
+   [sidebar-tabs-bar sidebar-tab]
+   [:div {:role "tabpanel"
+          :aria-labelledby (sidebar-tab-id sidebar-tab)
+          :class "space-y-4"}
+    (if (= sidebar-tab :latex-studio)
+      [preview-latex/studio-pane
+       {:style-cfg style-cfg :outputs outputs :latex-state latex-state
+        :status-bar [latex-compile-status-bar latex-state]
+        :compile-event ::compile-latex-pdf}]
+      [:<>
+       [preview-style/style-customizer-panel style-cfg]
+       (when outputs
+         [:<>
+          [export-buttons-panel outputs export-msg]
+          [pdf-engine-panel canonical style-cfg outputs latex-state]])])]])
 
 (defn view
   "Style Customizer, live preview, and multi-format export view."
   []
-  (let [[style-cfg mode tab canonical export-msg latex-state ed auto]
+  (let [[style-cfg mode tab sidebar-tab canonical export-msg latex-state
+         ed auto]
         (mapv #(deref (rf/subscribe [%]))
-              [::style-config ::preview-mode ::source-tab
+              [::style-config ::preview-mode ::source-tab ::sidebar-tab
                ::resolved-cv ::export-msg ::latex-wasm
                ::preview-latex/latex-editor-state
                ::preview-latex/latex-auto-state])
@@ -541,5 +607,6 @@
                         :left-class "print:hidden"
                         :right-class (str "print:!w-full print:!h-auto "
                                           "print:!overflow-visible")}
-     [preview-sidebar canonical style-cfg outputs export-msg latex-state auto]
+     [preview-sidebar canonical style-cfg outputs export-msg
+      latex-state auto sidebar-tab]
      [preview-pane canonical style-cfg outputs mode tab latex-state]]))

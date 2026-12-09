@@ -143,11 +143,17 @@
         rule-chk (.locator page "[data-testid='latex-cfg-section-rule']")
         rsp-in (.locator page "[data-testid='latex-cfg-rule-space-pt']")
         ed-ta (.locator page "[data-testid='latex-code-editor-textarea']")
-        open-sel "[data-testid='open-latex-studio-btn']"]
+        open-sel "[data-testid='open-latex-studio-btn']"
+        left-studio (.locator page (str "#split-panel-style-export-live-preview-left "
+                                        "[data-testid='latex-studio-pane']"))
+        right-pdf (.locator page (str "#split-panel-style-export-live-preview-right "
+                                      "[data-testid='compiled-pdf-pane']"))]
     (-> (.goto page (str url "#/preview") #js {:waitUntil "domcontentloaded"})
         (.then #(.click (.locator page open-sel)))
         (.then #(.waitFor help-el #js {:timeout 10000}))
-        (.then #(.textContent help-el))
+        (.then #(.count left-studio))
+        (.then (fn [n] (swap! res assoc :studio-in-left? (= 1 n)) (.count right-pdf)))
+        (.then (fn [n] (swap! res assoc :pdf-in-right? (= 1 n)) (.textContent help-el)))
         (.then (fn [h] (swap! res assoc :help h) (.uncheck rule-chk)))
         (.then #(.fill rsp-in "10"))
         (.then #(.waitForTimeout page 150))
@@ -194,6 +200,8 @@
 
 (defn- assert-studio-results!
   [r errs]
+  (is (true? (:studio-in-left? r)))
+  (is (true? (:pdf-in-right? r)))
   (is (str/includes? (str (:help r)) "\\cvrule"))
   (is (str/includes? (:cfg-tex r) "\\newcommand{\\cvrule}[1]{}"))
   (is (str/includes? (:cfg-tex r) "\\nobreak\\vspace{10pt}"))
