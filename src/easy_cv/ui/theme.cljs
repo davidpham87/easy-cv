@@ -78,7 +78,7 @@
 (def text-danger "text-[var(--text-danger)]")
 (def text-disabled "disabled:text-[var(--text-disabled)]")
 (def text-button "text-[var(--text-button)]")
-(def text-button-primary "!text-[var(--text-button-primary)]")
+(def text-button-primary "text-[var(--text-button-primary)]")
 
 (def border-main "border-[var(--border-main)]")
 (def border-subtle "border-[var(--border-subtle)]")
@@ -150,12 +150,14 @@
     :portal.colors/number "#7c3aed"
     :portal.colors/uri "#b91c1c"
     :portal.colors/border "#cbd5e1"
+    :portal.colors/border-default "#718096"
     :portal.colors/exception "#dc2626"}
    :dark
    {:portal.colors/text "#d8dee9"
     :portal.colors/background "#2e3440"
     :portal.colors/background2 "#272c36"
     :portal.colors/boolean "#5e81ac"
+    :portal.colors/on-primary "#0b0e14"
     :portal.colors/keyword "#81a1c1"
     :portal.colors/namespace "#8fbcbb"
     :portal.colors/tag "#ebcb8b"
@@ -184,7 +186,7 @@
     :portal.colors/boolean "#bfebbf"
     :portal.colors/string "#cc9393"
     :portal.colors/keyword "#afd8af"
-    :portal.colors/namespace "#5c888b"
+    :portal.colors/namespace "#9ab8b8"
     :portal.colors/tag "#f0dfaf"
     :portal.colors/symbol "#dcdccc"
     :portal.colors/number "#8cd0d3"
@@ -199,6 +201,7 @@
     :portal.colors/background "#2e3440"
     :portal.colors/background2 "#272c36"
     :portal.colors/boolean "#5e81ac"
+    :portal.colors/on-primary "#0b0e14"
     :portal.colors/string "#a3be8c"
     :portal.colors/keyword "#5e81ac"
     :portal.colors/namespace "#8fbcbb"
@@ -218,8 +221,8 @@
     :portal.colors/boolean "#5e81ac"
     :portal.colors/string "#a3be8c"
     :portal.colors/keyword "#5e81ac"
-    :portal.colors/namespace "#8fbcbb"
-    :portal.colors/tag "#ebcb8b"
+    :portal.colors/namespace "#4c6473"
+    :portal.colors/tag "#8a5a10"
     :portal.colors/symbol "#4c566a"
     :portal.colors/number "#b48ead"
     :portal.colors/uri "#d08770"
@@ -233,6 +236,7 @@
     :portal.colors/background "#073642"
     :portal.colors/background2 "#002b36"
     :portal.colors/boolean "#268bd2"
+    :portal.colors/on-primary "#00141a"
     :portal.colors/string "#859900"
     :portal.colors/keyword "#268bd2"
     :portal.colors/namespace "#2aa198"
@@ -246,7 +250,7 @@
     :portal.colors/diff-add "#859900"
     :portal.colors/diff-remove "#dc322f"}
    :solarized-light
-   {:portal.colors/text "#93a1a1"
+   {:portal.colors/text "#50656c"
     :portal.colors/background "#fdf6e3"
     :portal.colors/background2 "#eee8d5"
     :portal.colors/boolean "#268bd2"
@@ -254,7 +258,7 @@
     :portal.colors/keyword "#268bd2"
     :portal.colors/namespace "#2aa198"
     :portal.colors/tag "#b58900"
-    :portal.colors/symbol "#93a1a1"
+    :portal.colors/symbol "#50656c"
     :portal.colors/number "#d33682"
     :portal.colors/uri "#cb4b16"
     :portal.colors/border "#d2cdbb"
@@ -310,7 +314,7 @@
     :portal.colors/uri "#da8548"
     :portal.colors/border "#504945"
     :portal.colors/package "#ffffff"
-    :portal.colors/exception "#a3be8c"
+    :portal.colors/exception "#fb4934"
     :portal.colors/diff-add "#b8bb26"
     :portal.colors/diff-remove "#fb4934"}
    :catppuccin
@@ -331,34 +335,77 @@
     :portal.colors/diff-add "#a6e3a1"
     :portal.colors/diff-remove "#f38ba8"}})
 
+(def storage-key
+  "localStorage key shared with public/theme-init.js for persisted theme."
+  "easy-cv/theme")
+
 (def theme-catalog
-  "Ordered catalog of all 12 built-in app chrome themes."
-  [{:theme/key :light :theme/label "Light" :theme/quick? true}
-   {:theme/key :dark :theme/label "Dark" :theme/quick? true}
-   {:theme/key :paper :theme/label "Paper" :theme/quick? true}
-   {:theme/key :zenburn :theme/label "Zenburn" :theme/quick? true}
-   {:theme/key :nord :theme/label "Nord"}
-   {:theme/key :nord-light :theme/label "Nord Light"}
-   {:theme/key :solarized-dark :theme/label "Solarized Dark"}
-   {:theme/key :solarized-light :theme/label "Solarized Light"}
-   {:theme/key :material-ui :theme/label "Material UI"}
-   {:theme/key :zerodark :theme/label "Zerodark"}
-   {:theme/key :gruvbox :theme/label "Gruvbox"}
-   {:theme/key :catppuccin :theme/label "Catppuccin"}])
+  "Ordered catalog of built-in app chrome themes including :system."
+  [{:theme/key :system :theme/label "System" :theme/scheme :system}
+   {:theme/key :light :theme/label "Light" :theme/quick? true :theme/scheme :light}
+   {:theme/key :dark :theme/label "Dark" :theme/quick? true :theme/scheme :dark}
+   {:theme/key :paper :theme/label "Paper" :theme/quick? true :theme/scheme :light}
+   {:theme/key :zenburn :theme/label "Zenburn" :theme/quick? true :theme/scheme :dark}
+   {:theme/key :nord :theme/label "Nord" :theme/scheme :dark}
+   {:theme/key :nord-light :theme/label "Nord Light" :theme/scheme :light}
+   {:theme/key :solarized-dark :theme/label "Solarized Dark" :theme/scheme :dark}
+   {:theme/key :solarized-light :theme/label "Solarized Light" :theme/scheme :light}
+   {:theme/key :material-ui :theme/label "Material UI" :theme/scheme :dark}
+   {:theme/key :zerodark :theme/label "Zerodark" :theme/scheme :dark}
+   {:theme/key :gruvbox :theme/label "Gruvbox" :theme/scheme :dark}
+   {:theme/key :catppuccin :theme/label "Catppuccin" :theme/scheme :dark}])
+
+(defn valid-theme-key?
+  "Returns true when theme-key is :system or a built-in palette preset."
+  [theme-key]
+  (or (= theme-key :system)
+      (contains? theme-presets theme-key)))
+
+(defn system-prefers-dark?
+  "Returns true when the OS/browser prefers a dark color scheme."
+  []
+  (boolean
+   (when (and (exists? js/window) (fn? (.-matchMedia js/window)))
+     (try
+       (.-matches (.matchMedia js/window "(prefers-color-scheme: dark)"))
+       (catch :default _ false)))))
+
+(defn resolve-theme-key
+  "Resolves :system to :dark or :light; defaults unknown keys to :light."
+  [theme-key]
+  (cond
+    (= theme-key :system) (if (system-prefers-dark?) :dark :light)
+    (contains? theme-presets theme-key) theme-key
+    :else :light))
+
+(defn theme-scheme
+  "Returns :light, :dark, or :system for theme-key."
+  [theme-key]
+  (or (some #(when (= (:theme/key %) theme-key) (:theme/scheme %))
+            theme-catalog)
+      :light))
+
+(defn color-scheme-value
+  "Maps a theme key to its CSS color-scheme / meta content value."
+  [theme-key]
+  (case (theme-scheme theme-key)
+    :dark "dark"
+    :system "light dark"
+    "light"))
 
 (defn theme-by-id
-  "Returns the palette map for theme-key, defaulting to :light."
+  "Returns the palette map for theme-key, resolving :system and defaulting to :light."
   [theme-key]
-  (get theme-presets theme-key (:light theme-presets)))
+  (get theme-presets (resolve-theme-key theme-key) (:light theme-presets)))
 
 (def ^:private md3-elevations
   {"--md-elevation-1" "none"
    "--md-elevation-2" "none"
    "--md-elevation-3" "none"})
 
-(defn- mix-srgb
+(defn- mix-oklab
   [a pct b]
-  (str "color-mix(in srgb, " a " " pct "%, " b ")"))
+  (str "color-mix(in oklab, " a " " pct "%, " b ")"))
 
 (defn- syntax-css-vars
   "Derive theme-aware syntax highlighting vars from Portal palette keys."
@@ -377,24 +424,26 @@
 
 (defn derive-md3-vars
   "Derives Material Design 3 surface, container, elevation, and syntax vars."
-  [{:portal.colors/keys [background background2 boolean namespace text border]
+  [{:portal.colors/keys [background background2 boolean namespace text border
+                         border-default on-primary]
     :or {background "#f8fafc" boolean "#2563eb" text "#0f172a"
          border "#cbd5e1"}
     :as palette}]
   (let [bg2 (or background2 background)
-        ns-col (or namespace boolean)]
+        ns-col (or namespace boolean)
+        outline (or border-default border)]
     (merge md3-elevations
            (syntax-css-vars palette)
            {"--md-surface" background
             "--md-surface-container" bg2
-            "--md-surface-container-high" (mix-srgb bg2 88 (str boolean " 12%"))
+            "--md-surface-container-high" (mix-oklab bg2 88 (str boolean " 12%"))
             "--md-primary" boolean
-            "--md-on-primary" background
-            "--md-secondary-container" (mix-srgb bg2 82 (str ns-col " 18%"))
+            "--md-on-primary" (or on-primary background)
+            "--md-secondary-container" (mix-oklab bg2 82 (str ns-col " 18%"))
             "--md-on-secondary-container" text
-            "--md-outline" border
-            "--md-outline-variant" (mix-srgb border 65 "transparent")
-            "--md-state-hover" (mix-srgb text 8 "transparent")})))
+            "--md-outline" outline
+            "--md-outline-variant" (mix-oklab border 65 "transparent")
+            "--md-state-hover" (mix-oklab text 8 "transparent")})))
 
 (defn resolve-theme-colors
   "Maps a palette into {--css-var value} pairs including MD3 tokens."
@@ -407,41 +456,127 @@
                     (assoc acc css-var hex))
                   acc))
               {}
-              mapping)]
-    (merge base (derive-md3-vars palette))))
+              mapping)
+        overrides (cond-> {}
+                    (:portal.colors/on-primary palette)
+                    (assoc "--text-button-primary" (:portal.colors/on-primary palette))
+                    (:portal.colors/border-default palette)
+                    (assoc "--border-default" (:portal.colors/border-default palette)))]
+    (merge base overrides (derive-md3-vars palette))))
+
+(defn read-persisted-theme
+  "Reads persisted theme keyword from localStorage, returning nil if unset/invalid."
+  []
+  (when (exists? js/window)
+    (try
+      (when-let [raw (.getItem (.-localStorage js/window) storage-key)]
+        (let [kw (keyword raw)]
+          (when (valid-theme-key? kw) kw)))
+      (catch :default _ nil))))
+
+(defn- persist-theme!
+  [theme-key]
+  (when (exists? js/window)
+    (try
+      (.setItem (.-localStorage js/window) storage-key (name theme-key))
+      (catch :default _ nil))))
 
 (defn- apply-css-var!
   [style-obj css-var hex]
   (let [set-prop (.-setProperty style-obj)]
     (.call set-prop style-obj css-var hex)))
 
+(defn- update-color-scheme-meta!
+  [scheme-str]
+  (when-let [meta-el (.querySelector js/document "meta[name=\"color-scheme\"]")]
+    (.setAttribute meta-el "content" scheme-str)))
+
+(defonce ^:private active-theme-atom (atom :light))
+(defonce ^:private listeners-installed? (atom false))
+
+(defn- install-theme-listeners!
+  []
+  (when (and (exists? js/window)
+             (compare-and-set! listeners-installed? false true))
+    (try
+      (.addEventListener
+       js/window
+       "storage"
+       (fn [e]
+         (when (= (.-key e) storage-key)
+           (let [kw (when-let [v (.-newValue e)] (keyword v))]
+             (when (valid-theme-key? kw)
+               (rf/dispatch [::sync-theme kw]))))))
+      (when (fn? (.-matchMedia js/window))
+        (let [mql (.matchMedia js/window "(prefers-color-scheme: dark)")]
+          (when (fn? (.-addEventListener mql))
+            (.addEventListener
+             mql
+             "change"
+             (fn [_]
+               (when (= :system @active-theme-atom)
+                 (rf/dispatch [::sync-theme :system])))))))
+      (catch :default _ nil))))
+
 (defn apply-theme-fx!
-  "Applies resolved CSS custom properties onto document root and body."
-  [{:theme/keys [id css-vars]}]
-  (when (exists? js/document)
-    (let [root-el (.-documentElement js/document)
-          root-style (.-style root-el)
-          body-style (.-style (.-body js/document))
-          set-attr (.-setAttribute root-el)]
-      (.call set-attr root-el "data-theme" (name (or id :light)))
-      (doseq [[k v] css-vars]
-        (apply-css-var! root-style k v))
-      (apply-css-var! body-style "background-color" "var(--bg-page)")
-      (apply-css-var! body-style "color" "var(--text-primary)"))))
+  "Applies resolved CSS custom properties, color-scheme meta, and persistence."
+  [{:theme/keys [id effective-id css-vars persist?]}]
+  (let [persisted (when (nil? persist?) (read-persisted-theme))
+        chosen-id (if (and (nil? persist?) (some? persisted) (not= persisted id))
+                    persisted
+                    (or id :light))
+        eff-id (if (not= chosen-id id)
+                 (resolve-theme-key chosen-id)
+                 (or effective-id (resolve-theme-key chosen-id)))
+        vars (if (not= chosen-id id)
+               (resolve-theme-colors (theme-by-id eff-id))
+               css-vars)
+        scheme-str (color-scheme-value chosen-id)]
+    (reset! active-theme-atom chosen-id)
+    (when (true? persist?)
+      (persist-theme! chosen-id))
+    (when (and (nil? persist?) (some? persisted) (not= persisted id))
+      (rf/dispatch [::sync-theme persisted]))
+    (install-theme-listeners!)
+    (when (exists? js/document)
+      (let [root-el (.-documentElement js/document)
+            root-style (.-style root-el)
+            body-style (.-style (.-body js/document))
+            set-attr (.-setAttribute root-el)]
+        (.call set-attr root-el "data-theme" (name eff-id))
+        (set! (.-colorScheme root-style) scheme-str)
+        (update-color-scheme-meta! scheme-str)
+        (doseq [[k v] vars]
+          (apply-css-var! root-style k v))
+        (apply-css-var! body-style "background-color" "var(--bg-page)")
+        (apply-css-var! body-style "color" "var(--text-primary)")))))
 
 (rf/reg-fx :theme/apply apply-theme-fx!)
+
+(defn- theme-event-fx
+  [db theme-key persist?]
+  (let [stored-key (if (valid-theme-key? theme-key)
+                     theme-key
+                     :light)
+        effective-key (resolve-theme-key stored-key)
+        palette (theme-by-id effective-key)]
+    {:db (assoc-in db [:ui :theme] stored-key)
+     :theme/apply {:theme/id stored-key
+                   :theme/effective-id effective-key
+                   :theme/scheme (theme-scheme stored-key)
+                   :theme/persist? persist?
+                   :theme/palette palette
+                   :theme/css-vars (resolve-theme-colors palette)}}))
 
 (rf/reg-event-fx
  ::set-theme
  (fn [{:keys [db]} [_ theme-key]]
-   (let [resolved-key (if (contains? theme-presets theme-key)
-                        theme-key
-                        :light)
-         palette (theme-by-id resolved-key)]
-     {:db (assoc-in db [:ui :theme] resolved-key)
-      :theme/apply {:theme/id resolved-key
-                    :theme/palette palette
-                    :theme/css-vars (resolve-theme-colors palette)}})))
+   (theme-event-fx db theme-key true)))
+
+(rf/reg-event-fx
+ ::sync-theme
+ (fn [{:keys [db]} [_ theme-key]]
+   (theme-event-fx db theme-key false)))
 
 (rf/reg-sub
  ::current-theme

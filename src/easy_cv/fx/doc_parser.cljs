@@ -3,13 +3,14 @@
    .pdf, .docx, .txt, .md, .json, and .edn documents in the browser."
   (:require ["mammoth/mammoth.browser.min.js" :as mammoth]
             [clojure.string :as str]
-            [re-frame.core :as rf]))
+            [re-frame.core :as rf]
+            [shadow.esm :as esm]))
 
 (def ^:private pdfjs-cdn-url
-  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.min.mjs")
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs")
 
 (def ^:private pdfjs-worker-url
-  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4/build/pdf.worker.min.mjs")
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs")
 
 (def ^:private plain-text-exts
   #{"txt" "md" "markdown" "json" "edn"})
@@ -20,10 +21,9 @@
 (defonce ^:private pdfjs-atom (atom nil))
 
 (defn- dynamic-import
-  "Invoke native ESM dynamic import without static bundler resolution."
+  "Invoke native ESM dynamic import via shadow.esm without eval/Function."
   [url]
-  (let [importer (js/Function. "u" "return import(u)")]
-    (importer url)))
+  (esm/dynamic-import url))
 
 (defn- load-pdfjs!
   "Lazily load and cache pdfjs-dist v4 ESM module from jsDelivr."

@@ -139,6 +139,10 @@
   [k]
   (str "latex-cfg-" (str/replace (name k) "?" "")))
 
+(defn- cfg-help-id
+  [k]
+  (str "latex-help-" (str/replace (name k) "?" "")))
+
 (defn- parse-opt-int
   [s]
   (let [trimmed (str/trim (str (or s "")))]
@@ -148,36 +152,46 @@
 
 (defn- render-boolean-field
   [{:cfg/keys [key label]} val on-change]
-  [:label {:class "flex items-center justify-between gap-2 cursor-pointer"}
-   [:span {:class (cls "text-xs font-semibold" t/text-secondary)} label]
-   [:input {:type "checkbox" :checked (boolean val)
-            :data-testid (cfg-testid key)
-            :class "w-4 h-4 accent-indigo-600 cursor-pointer"
-            :on-change #(do (on-change key (.. % -target -checked))
-                            (r/flush))}]])
+  (let [cid (cfg-testid key)]
+    [:label {:for cid
+             :class "flex items-center justify-between gap-2 cursor-pointer"}
+     [:span {:class (cls "text-xs font-semibold" t/text-secondary)} label]
+     [:input {:id cid :type "checkbox" :checked (boolean val)
+              :data-testid cid
+              :aria-describedby (cfg-help-id key)
+              :class "w-4 h-4 accent-indigo-600 cursor-pointer"
+              :on-change #(do (on-change key (.. % -target -checked))
+                              (r/flush))}]]))
 
 (defn- render-number-field
   [{:cfg/keys [key label min max]} val opt? on-change]
-  [:div {:class "flex items-center justify-between gap-2"}
-   [:label {:class (cls "text-xs font-semibold" t/text-secondary)} label]
-   [common/input
-    (assoc {:type "number" :min min :max max :class "w-24 text-xs py-1 px-2"
-            :placeholder (if opt? "Auto" "")
-            :data-testid (cfg-testid key)
-            :on-change #(on-change key (parse-opt-int (.. % -target -value)))}
-           :value (if (some? val) (str val) ""))]])
+  (let [cid (cfg-testid key)]
+    [:div {:class "flex items-center justify-between gap-2"}
+     [:label {:for cid :class (cls "text-xs font-semibold" t/text-secondary)}
+      label]
+     [common/input
+      (assoc {:id cid :type "number" :min min :max max
+              :class "w-24 text-xs py-1 px-2"
+              :placeholder (if opt? "Auto" "")
+              :data-testid cid
+              :aria-describedby (cfg-help-id key)
+              :on-change #(on-change key (parse-opt-int (.. % -target -value)))}
+             :value (if (some? val) (str val) ""))]]))
 
 (defn- render-select-field
   [{:cfg/keys [key label options]} val on-change]
-  (let [cur (cond (keyword? val) (str ":" (name val))
+  (let [cid (cfg-testid key)
+        cur (cond (keyword? val) (str ":" (name val))
                   (some? val) (str val)
                   :else ":auto")
         decode #(if (str/starts-with? % ":") (keyword (subs % 1)) %)]
     [:div {:class "flex items-center justify-between gap-2"}
-     [:label {:class (cls "text-xs font-semibold" t/text-secondary)} label]
+     [:label {:for cid :class (cls "text-xs font-semibold" t/text-secondary)}
+      label]
      [common/select
-      (assoc {:class "text-xs py-1 px-2 max-w-[160px]"
-              :data-testid (cfg-testid key)
+      (assoc {:id cid :class "text-xs py-1 px-2 max-w-[160px]"
+              :data-testid cid
+              :aria-describedby (cfg-help-id key)
               :on-change #(on-change key (decode (.. % -target -value)))}
              :value cur)
       (for [[v lbl] options
@@ -187,19 +201,22 @@
 
 (defn- render-preamble-field
   [{:cfg/keys [key label]} val on-change]
-  [:div {:class "space-y-1"}
-   [:label {:class (cls "text-xs font-semibold block" t/text-secondary)}
-    label]
-   [:div {:class (cls "border rounded overflow-hidden" t/border-default)}
-    [code-colors/highlighted-textarea
-     {:format :latex :value (or val "")
-      :testid (cfg-testid key)
-      :on-change #(on-change key %)
-      :pad-cls "p-2" :min-h-cls "min-h-16" :bg-cls t/bg-input}]]])
+  (let [cid (cfg-testid key)]
+    [:div {:class "space-y-1"}
+     [:label {:for cid
+              :class (cls "text-xs font-semibold block" t/text-secondary)}
+      label]
+     [:div {:class (cls "border rounded overflow-hidden" t/border-default)}
+      [code-colors/highlighted-textarea
+       {:format :latex :value (or val "")
+        :id cid :testid cid :aria-describedby (cfg-help-id key)
+        :on-change #(on-change key %)
+        :pad-cls "p-2" :min-h-cls "min-h-16" :bg-cls t/bg-input}]]]))
 
 (defn- render-cfg-item
   [{:cfg/keys [key kind help] :as spec} lcfg on-change]
-  (let [v (get lcfg key)]
+  (let [v (get lcfg key)
+        hid (cfg-help-id key)]
     [:div {:key (name key)
            :class (cls "p-2.5 rounded border space-y-1"
                        t/border-subtle t/bg-page)}
@@ -209,7 +226,7 @@
        :opt-number [render-number-field spec v true on-change]
        :select [render-select-field spec v on-change]
        :textarea [render-preamble-field spec v on-change])
-     [:p {:data-testid (str "latex-help-" (str/replace (name key) "?" ""))
+     [:p {:id hid :data-testid hid
           :class (cls "text-[11px] leading-snug" t/text-muted)}
       help]]))
 
@@ -237,7 +254,8 @@
           (= :compiling status) ["Auto-compile: Compiling..." "text-indigo-400"]
           pending? ["Auto-compile: Buffered (5s)..." "text-sky-400"]
           :else ["Auto-compile: Active (5s)" "text-emerald-500"])]
-    [:span {:data-testid "latex-autocompile-status"
+    [:span {:role "status"
+            :data-testid "latex-autocompile-status"
             :class (cls "text-xs font-medium" tone)}
      txt]))
 
@@ -250,6 +268,7 @@
      [autocompile-badge auto-state status]
      [:div {:class "flex flex-wrap gap-1.5"}
       [common/button {:size :xs :data-testid "toggle-latex-autocompile-btn"
+                      :aria-pressed (boolean en?)
                       :variant (if en? :tonal :primary)
                       :on-click on-toggle-auto}
        (if en? "Remove Auto-Compile" "Enable Auto-Compile (5s)")]
@@ -313,8 +332,9 @@
                       :data-testid "compiled-pdf-frame"
                       :class "w-full h-[640px] rounded border"}]
     (= status :compiling)
-    [common/card {} "Compiling LaTeX document via BusyTeX WASM..."]
-    error [common/card {} (str "Compilation failed: " error)]
+    [common/card {:role "status"}
+     "Compiling LaTeX document via BusyTeX WASM..."]
+    error [common/card {:role "alert"} (str "Compilation failed: " error)]
     :else [common/card {} "Click Compile PDF (BusyTeX) to build the PDF."]))
 
 (defn compiled-pdf-pane

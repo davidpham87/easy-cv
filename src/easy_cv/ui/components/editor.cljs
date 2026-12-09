@@ -24,7 +24,8 @@
 
 (defn- line-numbers-gutter
   [text]
-  [:div {:class (cls "select-none text-right pr-3 py-3 font-mono text-xs"
+  [:div {:aria-hidden "true"
+         :class (cls "select-none text-right pr-3 py-3 font-mono text-xs"
                      "leading-6 border-r shrink-0"
                      t/bg-sidebar t/text-muted t/border-subtle)}
    (for [n (range 1 (inc (line-count text)))]
@@ -59,6 +60,7 @@
   [:div {:class "flex items-center gap-2"}
    (when on-toggle-expand
      [common/button {:size :xs :data-testid "editor-toggle-expand-btn"
+                     :aria-pressed (boolean expanded?)
                      :on-click on-toggle-expand}
       (if expanded? "Compact (21L)" "Expand Full")])
    (when on-apply
@@ -69,10 +71,13 @@
   [{:editor/keys [format formats on-format-change on-apply apply-label
                   expanded? on-toggle-expand]}]
   (let [fmts (or formats editor-formats)]
-    [:div {:class (cls "flex items-center justify-between px-3 py-2 border-b"
+    [:div {:role "toolbar"
+           :aria-label "Editor actions"
+           :class (cls "flex items-center justify-between px-3 py-2 border-b"
                        t/bg-toolbar t/border-subtle)}
      [common/select
       (assoc {:data-testid "editor-format-select"
+              :aria-label "Editor format"
               :on-change #(when on-format-change
                             (on-format-change
                              (keyword (.. % -target -value))))}
@@ -90,7 +95,8 @@
   [{:editor/keys [format text on-change diagnostics read-only? expanded?]
     :as props}]
   (r/with-let [exp? (r/atom (if (some? expanded?) (boolean expanded?) true))]
-    (let [wrap-cls (if @exp?
+    (let [fmt (or format :edn)
+          wrap-cls (if @exp?
                      "flex flex-1 min-h-64"
                      "flex flex-1 min-h-64 max-h-[32rem] overflow-auto")]
       [:div {:class (cls "flex flex-col border rounded overflow-hidden"
@@ -101,9 +107,12 @@
        [:div {:class wrap-cls}
         [line-numbers-gutter text]
         [code-colors/highlighted-textarea
-         {:format (or format :edn) :value text :on-change on-change
+         {:format fmt :value text :on-change on-change
           :read-only? read-only? :pad-cls "p-3" :min-h-cls "min-h-64"
-          :bg-cls t/bg-input}]]
+          :bg-cls t/bg-input
+          :aria-label (str (str/upper-case (name fmt)) " source code editor")
+          :autoCorrect "off"
+          :autoCapitalize "none"}]]
        [diagnostics-bar diagnostics]])))
 
 (defn editor-panel

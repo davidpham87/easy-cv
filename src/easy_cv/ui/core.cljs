@@ -86,12 +86,15 @@
     [:div {:class (str "flex items-center gap-1.5 px-2 py-1 shrink-0 "
                        "rounded-full border m3-tonal-surface print:hidden "
                        theme/md-outline-variant)}
-     [:div {:class "hidden xl:flex items-center gap-1.5"}
+     [:div {:role "group"
+            :aria-label "Quick theme"
+            :class "hidden xl:flex items-center gap-1.5"}
       (for [{:theme/keys [key label]} quick-theme-options]
         ^{:key (name key)}
         [common/button
          {:size :xs
           :variant (when (= current key) :primary)
+          :aria-pressed (= current key)
           :on-click #(rf/dispatch [::theme/set-theme key])}
          label])]
      [theme-select current]]))
@@ -101,15 +104,18 @@
   []
   (let [current @(rf/subscribe [::theme/current-theme])]
     [:div {:class "space-y-2"}
-     [:div {:class (str "text-xs font-semibold uppercase tracking-wider "
-                        theme/text-muted)}
+     [:h3 {:class (str "text-xs font-semibold uppercase tracking-wider "
+                       theme/text-muted)}
       "Quick Theme"]
-     [:div {:class "grid grid-cols-2 gap-1.5"}
+     [:div {:role "group"
+            :aria-label "Quick theme"
+            :class "grid grid-cols-2 gap-1.5"}
       (for [{:theme/keys [key label]} quick-theme-options]
         ^{:key (name key)}
         [common/button
          {:size :sm
           :variant (when (= current key) :primary)
+          :aria-pressed (= current key)
           :class "w-full justify-center"
           :on-click #(rf/dispatch [::theme/set-theme key])}
          label])]]))
@@ -127,14 +133,23 @@
                        :archive
                        route-kw)]
     [layout/page-container {}
+     [:a {:href "#main-content"
+          :class (str "sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 "
+                      "focus:z-50 focus:px-4 focus:py-2 focus:rounded-full "
+                      "focus:font-medium focus:text-sm cv-tonal-active print:hidden")}
+      "Skip to main content"]
      [layout/flex-col {:class "w-full h-full overflow-hidden"}
       [:div {:class "print:hidden"}
        [nav/top-bar {:active-route active-route
                      :active-label (route-label active-route)
                      :drawer-footer [mobile-theme-controls]}]]
       [nav/portal-to-top-bar [theme-toggle]]
-      [layout/main {}
-       [view route-kw]]]]))
+      [layout/main {:id "main-content" :tab-index -1}
+       [view route-kw]]]
+     [:div {:id "app-live-region"
+            :role "status"
+            :aria-live "polite"
+            :class "sr-only"}]]))
 
 (defn mount-root
   "Mounts or updates the Reagent root inside #app."

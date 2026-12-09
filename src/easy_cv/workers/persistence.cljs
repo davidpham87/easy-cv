@@ -98,6 +98,19 @@
          (worker/reply-envelope
           req-id op {:persistence/error "SQLite DB not initialized"}))))))
 
+(defn- request-persistent-storage!
+  "Best-effort request for persistent OPFS storage quota."
+  []
+  (when (and (exists? js/navigator)
+             (.-storage js/navigator)
+             (fn? (.. js/navigator -storage -persist)))
+    (-> (.persist (.-storage js/navigator))
+        (.then (fn [granted?]
+                 (log! "Persistent storage granted:" granted?)))
+        (.catch (fn [^js err]
+                  (log-error! "Persistent storage request failed:"
+                              (or (when err (.-message err)) err)))))))
+
 (defn- start-db!
   [^js sqlite3]
   (let [oo1 (.-oo1 sqlite3)
@@ -106,6 +119,8 @@
              (new (.-OpfsDb oo1) "/easy-cv.sqlite3")
              (new (.-DB oo1) "/easy-cv.sqlite3" "ct"))
         tier (if opfs? :opfs :memory)]
+    (when opfs?
+      (request-persistent-storage!))
     (ensure-tables! db)
     (reset! db-state {:sqlite/lib sqlite3
                       :sqlite/db db

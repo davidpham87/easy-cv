@@ -4,16 +4,18 @@
             [cognitect.transit :as t]))
 
 (def ^:private default-timeout-ms 10000)
+(def ^:private transit-writer (t/writer :json))
+(def ^:private transit-reader (t/reader :json))
 
 (defn transit-encode
   "Encodes Clojure data into a Transit JSON string."
   [x]
-  (t/write (t/writer :json) x))
+  (t/write transit-writer x))
 
 (defn transit-decode
   "Decodes a Transit JSON string into Clojure data."
   [s]
-  (t/read (t/reader :json) s))
+  (t/read transit-reader s))
 
 (defn make-envelope
   "Creates a correlated RPC request envelope."

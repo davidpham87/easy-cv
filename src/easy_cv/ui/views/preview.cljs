@@ -105,7 +105,10 @@
  (fn [opts]
    (when (exists? js/window)
      (if (and (map? opts) (:defer? opts))
-       (js/setTimeout #(.print js/window) 50)
+       (if (exists? js/requestAnimationFrame)
+         (js/requestAnimationFrame
+          #(js/requestAnimationFrame (fn [] (.print js/window))))
+         (.print js/window))
        (.print js/window)))))
 
 (rf/reg-fx
@@ -329,7 +332,8 @@
   [:div {:class "space-y-1"}
    (when (= status :ready)
      [:div {:class "cv-toolbar"}
-      [:span {:data-testid "latex-compile-status"
+      [:span {:role "status"
+              :data-testid "latex-compile-status"
               :class "text-xs font-medium text-emerald-500"}
        (str "Compiled PDF (" pdf-bytes " bytes)")]
       (when pdf-uint8
@@ -339,15 +343,18 @@
                                    "application/pdf" pdf-uint8])}
          "Download cv.pdf"])])
    (when (= status :error)
-     [:p {:data-testid "latex-compile-error"
+     [:p {:role "alert"
+          :data-testid "latex-compile-error"
           :class "text-xs text-rose-500"}
       error])])
 
 (defn- busytex-controls
   [engine outputs busy?]
   [:<>
+   [:label {:for "latex-engine-select" :class "sr-only"} "LaTeX engine"]
    [common/select
-    (assoc {:data-testid "latex-engine-select"
+    (assoc {:id "latex-engine-select"
+            :data-testid "latex-engine-select"
             :on-change #(rf/dispatch [::set-latex-engine
                                       (keyword (.. % -target -value))])}
            :value (name engine))
@@ -438,17 +445,19 @@
   [mode tab]
   [:div {:class (cls "cv-header-row pb-3 mb-4 border-b print:hidden"
                      t/border-subtle)}
-   [:div {:class "cv-toolbar"}
+   [:div {:class "cv-toolbar" :role "tablist" :aria-label "Preview modes"}
     (for [[m lbl] preview-modes]
       ^{:key m}
       [common/button {:size :sm :variant (when (= mode m) :primary)
+                      :role "tab" :aria-selected (= mode m)
                       :data-testid (str "preview-mode-" (name m))
                       :on-click #(rf/dispatch [::set-preview-mode m])} lbl])]
    (when (= mode :source)
-     [:div {:class "cv-toolbar"}
+     [:div {:class "cv-toolbar" :role "tablist" :aria-label "Source formats"}
       (for [{:fmt/keys [key label]} source-tabs]
         ^{:key key}
         [common/button {:size :xs :variant (when (= tab key) :primary)
+                        :role "tab" :aria-selected (= tab key)
                         :on-click #(rf/dispatch [::set-source-tab key])}
          label])])])
 
@@ -466,10 +475,12 @@
       :on-click #(rf/dispatch [:easy-cv.ui.views.solver/create-default-config])}
      "New Default Config"]
     [:a {:href "#/solver"
+         :data-testid "preview-new-person-link"
+         :class (cls "inline-flex items-center justify-center py-1.5 px-4"
+                     "text-sm font-medium rounded-full border m3-interactive"
+                     "cv-tonal-active" t/md-outline-variant t/bg-button-hover)
          :on-click #(rf/dispatch [:easy-cv.ui.views.solver/open-new-person])}
-     [common/button {:variant :tonal :size :sm
-                     :data-testid "preview-new-person-link"}
-      "+ New Person & CV"]]]])
+     "+ New Person & CV"]]])
 
 (defn- render-mode-pane
   [canonical style-cfg outputs mode tab latex-state]

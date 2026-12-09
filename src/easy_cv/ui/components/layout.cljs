@@ -67,32 +67,69 @@
    :1-2 ["w-full lg:w-1/3" "w-full lg:w-2/3"]
    :1-3 ["w-full lg:w-1/4" "w-full lg:w-3/4"]})
 
+(defn- slug-id
+  [s]
+  (-> (str s)
+      str/lower-case
+      (str/replace #"[^a-z0-9]+" "-")
+      (str/replace #"^-|-$" "")))
+
+(defn- tab-id
+  [id-prefix side]
+  (str "split-tab-" id-prefix "-" (name side)))
+
+(defn- panel-id
+  [id-prefix side]
+  (str "split-panel-" id-prefix "-" (name side)))
+
 (defn- tab-btn-cls
   [active? pad-cls text-cls]
   (if active?
-    (cls pad-cls "rounded-full font-semibold m3-interactive cv-tonal-active"
+    (cls pad-cls "rounded-full font-medium m3-interactive cv-tonal-active"
          text-cls)
     (cls pad-cls "rounded-full font-medium m3-interactive bg-transparent"
          "opacity-80 hover:opacity-100" text-cls t/text-secondary)))
 
+(defn- handle-mobile-tab-keydown
+  [target on-select ^js e]
+  (let [k (.-key e)]
+    (when (#{"ArrowLeft" "ArrowRight" "Home" "End"} k)
+      (.preventDefault e)
+      (let [next-side (case k
+                        "Home" :left
+                        "End" :right
+                        (if (= target :left) :right :left))]
+        (on-select next-side)
+        (when-let [tablist (.. e -currentTarget (closest "[role='tablist']"))]
+          (let [next-tid (str "split-view-tab-" (name next-side))]
+            (when-let [btn (.querySelector tablist
+                                           (str "[data-testid='" next-tid "']"))]
+              (.focus btn))))))))
+
 (defn- mobile-tab-btn
-  [active-tab target label on-select]
+  [id-prefix active-tab target label on-select]
   (let [active? (= active-tab target)]
-    [:button {:type "button" :role "tab" :aria-selected active?
+    [:button {:type "button"
+              :id (tab-id id-prefix target)
+              :role "tab"
+              :aria-selected active?
+              :aria-controls (panel-id id-prefix target)
+              :tab-index (if active? 0 -1)
               :data-testid (str "split-view-tab-" (name target))
               :class (tab-btn-cls active? "w-full min-h-10 px-3 py-2" "text-sm")
-              :on-click #(on-select target)}
+              :on-click #(on-select target)
+              :on-key-down #(handle-mobile-tab-keydown target on-select %)}
      label]))
 
 (defn- mobile-tab-bar
-  [active-tab left-label right-label on-select]
+  [id-prefix active-tab left-label right-label on-select]
   [:div {:class (cls "sticky top-0 z-10 shrink-0 lg:hidden print:hidden"
                      "px-3 py-2 border-b" t/bg-toolbar t/md-outline-variant)}
    [:div {:role "tablist" :aria-label "Panel switcher"
           :data-testid "split-view-tabs"
           :class "cv-panel grid grid-cols-2 gap-1 p-1 rounded-full"}
-    [mobile-tab-btn active-tab :left left-label on-select]
-    [mobile-tab-btn active-tab :right right-label on-select]]])
+    [mobile-tab-btn id-prefix active-tab :left left-label on-select]
+    [mobile-tab-btn id-prefix active-tab :right right-label on-select]]])
 
 (defn- desktop-mode-btn
   [active-mode target label on-select]
@@ -126,30 +163,37 @@
     (cls mob desk)))
 
 (defn- split-pane
-  [side-cls content]
-  [:div {:class (cls "flex-1 min-h-0 h-full overflow-auto m3-panel-enter"
+  [id-prefix side side-cls content]
+  [:div {:id (panel-id id-prefix side)
+         :role "tabpanel"
+         :aria-labelledby (tab-id id-prefix side)
+         :class (cls "flex-1 min-h-0 h-full overflow-auto"
+                     "scroll-pt-14 lg:scroll-pt-0 m3-panel-enter"
                      side-cls)}
    content])
 
 (defonce ^:private split-state (r/atom {}))
 
 (defn- split-panes-row
-  [opts tab mode left right]
+  [opts id-prefix tab mode left right]
   (let [{:keys [ratio left-class right-class]} opts
         [left-w right-w] (get split-ratios ratio (:1-2 split-ratios))]
     [:div {:class (cls "flex flex-col lg:flex-row flex-1 min-h-0 w-full"
                        "overflow-hidden print:block print:h-auto"
                        "print:overflow-visible")}
-     [split-pane (cls t/bg-page t/md-outline-variant
-                      (pane-vis-cls tab mode :left left-w) left-class) left]
-     [split-pane (cls "print:block print:w-full print:h-auto"
-                      "print:overflow-visible" t/bg-page
-                      (pane-vis-cls tab mode :right right-w) right-class)
+     [split-pane id-prefix :left
+      (cls t/bg-page t/md-outline-variant
+           (pane-vis-cls tab mode :left left-w) left-class) left]
+     [split-pane id-prefix :right
+      (cls "print:block print:w-full print:h-auto"
+           "print:overflow-visible" t/bg-page
+           (pane-vis-cls tab mode :right right-w) right-class)
       right]]))
 
 (defn- render-split-panes
   [opts state-key left right]
   (let [{:keys [left-label right-label default-mobile-tab]} opts
+        id-prefix (str (slug-id left-label) "-" (slug-id right-label))
         tab (get-in @split-state [state-key :mobile-tab]
                     (or default-mobile-tab :left))
         mode (get-in @split-state [state-key :desktop-mode] :split)
@@ -158,9 +202,9 @@
     [:div {:class (cls "flex flex-col h-full w-full overflow-hidden"
                        "print:block print:h-auto print:overflow-visible"
                        t/bg-page)}
-     [mobile-tab-bar tab left-label right-label set-tab!]
+     [mobile-tab-bar id-prefix tab left-label right-label set-tab!]
      [desktop-mode-bar mode left-label right-label set-mode!]
-     (split-panes-row opts tab mode left right)]))
+     (split-panes-row opts id-prefix tab mode left right)]))
 
 (defn split-view
   "Renders a responsive MD3 two-pane view: tabbed below lg, split/focus lg+."

@@ -53,7 +53,7 @@
    :zenburn-cv
    {:sheet-bg "#3f3f3f" :text "#dcdccc" :muted "#9fc59f" :item-title "#efdcbc"
     :header-fg "#f0dfaf" :accent "#dfaf8f"
-    :chip-bg "#4f4f4f" :chip-fg "#cc9393" :chip-border "#6f6f6f"}
+    :chip-bg "#4f4f4f" :chip-fg "#f0dfaf" :chip-border "#6f6f6f"}
    :nordic-slate
    {:sheet-bg "#f8fafc" :text "#0f172a" :muted "#475569" :item-title "#0f172a"
     :header-fg "#0f172a" :accent "#0c4a6e"

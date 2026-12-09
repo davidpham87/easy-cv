@@ -109,9 +109,10 @@
   (let [authors (when (seq (:document/authors item))
                   (str/join ", " (:document/authors item)))
         sub (str/join " · "
-                      (remove str/blank? [authors (:document/venue item)]))]
+                      (remove str/blank? [authors (:document/venue item)]))
+        dt (some-> (:document/date item) escape-html)]
     (str "<li class=\"cv-item\">"
-         (render-item-heading (:document/name item) sub (:document/date item))
+         (render-item-heading (:document/name item) sub dt)
          "</li>")))
 
 (defn- render-hobby-li
@@ -153,8 +154,9 @@
              rf (item-renderer id to)]
          (str "<section class=\"cv-section\" data-section=\""
               (escape-html (clojure.core/name id)) "\">"
-              "<h2>" (escape-html heading) "</h2>"
-              "<ul>" (apply str (map rf visible)) "</ul>"
+              (when-not (:omit-heading? opts)
+                (str "<h2>" (escape-html heading) "</h2>"))
+              "<ul role=\"list\">" (apply str (map rf visible)) "</ul>"
               "</section>"))))))
 
 (defn- chip-radius
@@ -165,12 +167,19 @@
   [style]
   (tokens/resolve-cv-colors style))
 
+(defn- safe-css-font
+  "Sanitize a CSS font name by stripping injection characters and escaping HTML."
+  [s]
+  (-> (str (or s ""))
+      (str/replace #"[;{}<>\\]" "")
+      escape-html))
+
 (defn- css-vars-block
   [style colors]
   (let [font (get-in style [:font :body] "Inter")
         hfont (get-in style [:font :heading] font)]
-    (str ":root{--cv-font-body:\"" (escape-html font) "\",sans-serif;"
-         "--cv-font-head:\"" (escape-html hfont) "\",sans-serif;"
+    (str ":root{--cv-font-body:\"" (safe-css-font font) "\",sans-serif;"
+         "--cv-font-head:\"" (safe-css-font hfont) "\",sans-serif;"
          "--cv-accent:" (safe-hex (:accent colors) "#1e3a8a") ";"
          "--cv-header-bg:" (safe-hex (:header-bg colors) "transparent") ";"
          "--cv-header-fg:" (safe-hex (:header-fg colors) "#0f172a") ";"
@@ -207,11 +216,14 @@
 
 (defn- layout-and-item-css
   []
-  (str ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;"
+  (str "#cv-sheet{container-type:inline-size}"
+       ".cv-nav ul{list-style:none;padding:0;margin:0 0 1rem;"
+       "display:flex;flex-wrap:wrap;gap:.75rem}"
+       ".cv-columns{display:grid;grid-template-columns:1.38fr 1fr;"
        "gap:1.5rem;align-items:start}"
        ".cv-col-main,.cv-col-side{min-width:0}"
        ".cv-section>ul{list-style:none;padding-left:0;margin:.35rem 0 .9rem}"
-       ".cv-item{margin-bottom:.65rem}"
+       ".cv-item{margin-bottom:.65rem;break-inside:avoid}"
        ".cv-item-title strong{color:var(--cv-item-title)}"
        ".cv-item-sub{display:flex;justify-content:space-between;"
        "align-items:baseline;gap:.5rem;margin-top:.1rem}"
@@ -220,7 +232,7 @@
        ".cv-dates{color:var(--cv-muted);font-size:.88em;font-weight:600;"
        "white-space:nowrap;margin-left:auto}"
        ".cv-item ul{list-style:disc;padding-left:1.15rem;margin:.25rem 0}"
-       "@media (max-width:640px){.cv-columns{grid-template-columns:1fr}}"))
+       "@container (inline-size < 640px){.cv-columns{grid-template-columns:1fr}}"))
 
 (defn render-css
   "Generate self-contained CSS rules from CVStyle."
@@ -231,13 +243,13 @@
          "margin:1.5rem auto;padding:1.5rem;color:var(--cv-text);line-height:1.45;"
          "background:var(--cv-sheet-bg)}"
          "h1,h2{font-family:var(--cv-font-head)}"
-         "h2{color:var(--cv-accent);"
+         "h2{color:var(--cv-accent);break-after:avoid;"
          "border-bottom:1.5px solid var(--cv-accent);padding-bottom:.2rem}"
          (layout-and-item-css)
          (header-and-chip-css style colors)
          "@media print{@page{size:A4;margin:0}"
          "*,*::before,*::after{-webkit-print-color-adjust:exact;"
-         "print-color-adjust:exact;color-adjust:exact}"
+         "print-color-adjust:exact}"
          "html,body{margin:0;padding:0;max-width:none;"
          "background:var(--cv-sheet-bg)}"
          "#cv-sheet{margin:0;padding:12mm;max-width:none;"
@@ -325,18 +337,28 @@
            "<aside class=\"cv-col-side\">" (ren side) "</aside></div>")
       (ren main))))
 
+(defn- safe-inline-css
+  "Prevent </style> breakout in inline <style> blocks."
+  [css]
+  (str/replace (str (or css "")) "</" "<\\/"))
+
 (defn render-html
   "Render a CanonicalCV map into a standalone HTML5 string."
   ([canonical] (render-html canonical {}))
   ([canonical opts]
    (let [p (:cv/person canonical)
-         css (or (:css opts) (render-css (:cv/style canonical)))
+         css (safe-inline-css (or (:css opts) (render-css (:cv/style canonical))))
          to (schema/resolve-title-order canonical opts)
          body (render-body-html canonical to opts)]
      (str "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+          "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
+          "<meta http-equiv=\"Content-Security-Policy\" "
+          "content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:;\">"
           "<title>" (escape-html (:cv/title canonical)) "</title>"
           "<style>" css "</style>"
           (safe-json-ld-script canonical)
-          "</head><body><main id=\"cv-sheet\">"
+          "</head><body>"
+          (or (:nav-html opts) "")
+          "<main id=\"cv-sheet\">"
           (render-header p) body
           "</main></body></html>"))))

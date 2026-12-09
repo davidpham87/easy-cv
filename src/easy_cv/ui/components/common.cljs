@@ -41,7 +41,10 @@
   (let [{:keys [variant disabled class size]} props
         clean (dissoc props :variant :class :size)
         final-cls (cls (button-classes variant disabled size) class)]
-    (into [:button (assoc clean :class final-cls)] children)))
+    (into [:button (assoc clean
+                          :type (or (:type clean) "button")
+                          :class final-cls)]
+          children)))
 
 (defn button-info
   "Renders a compact informational pill action button."
@@ -60,15 +63,17 @@
 
 (defn help-button
   "Renders a subtle circular MD3 help icon link."
-  [{:keys [href title class]}]
-  [:a {:href href
-       :target "_blank"
-       :rel "noopener noreferrer"
-       :class (cls "inline-flex items-center justify-center rounded-full"
-                   "w-7 h-7 opacity-70 hover:opacity-100 m3-interactive"
-                   t/text-secondary class)
-       :title (or title "Help")}
-   [:span {:class "text-xs font-bold"} "?"]])
+  [{:keys [href title aria-label class]}]
+  (let [label (or aria-label (str (or title "Help") " (opens in new tab)"))]
+    [:a {:href href
+         :target "_blank"
+         :rel "noopener noreferrer"
+         :aria-label label
+         :class (cls "inline-flex items-center justify-center rounded-full"
+                     "w-7 h-7 opacity-70 hover:opacity-100 m3-interactive"
+                     t/text-secondary class)
+         :title (or title "Help")}
+     [:span {:aria-hidden "true" :class "text-xs font-bold"} "?"]]))
 
 (defn- emit-change!
   [on-change on-change-event input-type e]
@@ -85,6 +90,7 @@
   [{:keys [value on-change on-change-event placeholder class checked]
     input-type :type :as props}]
   (let [base (cls "cv-field w-full rounded-xl px-3 py-1.5 focus:ring-1"
+                  "focus-visible:outline-2 focus-visible:outline-offset-2"
                   t/ring-focus class)
         clean (dissoc props :class :value :on-change :on-change-event
                       :placeholder :type :checked)
@@ -97,7 +103,9 @@
   "Renders an MD3 outlined select dropdown."
   [props & children]
   (let [{:keys [on-change on-change-event class value]} props
-        base (cls "cv-field px-3 py-1.5 rounded-xl cursor-pointer" class)
+        base (cls "cv-field px-3 py-1.5 rounded-xl cursor-pointer"
+                  "focus-visible:outline-2 focus-visible:outline-offset-2"
+                  class)
         clean (dissoc props :class :value :on-change :on-change-event)]
     (into [:select (assoc clean
                           :class base
@@ -111,7 +119,8 @@
   "Renders a monospace MD3 outlined textarea."
   [{:keys [value on-change on-change-event placeholder class] :as props}]
   (let [base (cls "cv-field w-full rounded-2xl p-3.5 font-mono text-sm"
-                  "focus:ring-1" t/ring-focus class)
+                  "focus:ring-1 focus-visible:outline-2 focus-visible:outline-offset-2"
+                  t/ring-focus class)
         clean (dissoc props :class :value :placeholder
                       :on-change :on-change-event)]
     [:textarea (assoc clean
@@ -124,11 +133,14 @@
 
 (defn pre-block
   "Renders a preformatted scrollable MD3 code surface."
-  [{:keys [content class]}]
-  [:pre {:class (cls "w-full border rounded-2xl p-4 font-mono text-sm"
+  [{:keys [content class aria-label]}]
+  [:pre {:tab-index 0
+         :role "region"
+         :aria-label (or aria-label "Code block")
+         :class (cls "w-full border rounded-2xl p-4 font-mono text-sm"
                      "overflow-auto m3-tonal-surface" t/text-code
                      t/md-outline-variant class)}
-   content])
+   [:code content]])
 
 (defn card
   "Renders a MD3 elevated tonal card container."
@@ -143,8 +155,13 @@
   [props & children]
   (let [base (cls "overflow-x-auto rounded-2xl border m3-card-elevated"
                   "m3-enter" t/bg-table-body t/md-outline-variant
-                  (:class props))]
-    (into [:div (assoc (dissoc props :class) :class base)] children)))
+                  (:class props))
+        attrs (merge {:tab-index 0
+                      :role "region"
+                      :aria-label "Data table"}
+                     (dissoc props :class)
+                     {:class base})]
+    (into [:div attrs] children)))
 
 (defn table
   "Renders a styled table."
@@ -176,8 +193,9 @@
   "Renders a table header cell."
   [props & children]
   (let [base (cls "px-4 py-2.5 text-left text-xs font-semibold uppercase"
-                  "tracking-wider" t/text-accent (:class props))]
-    (into [:th (assoc (dissoc props :class) :class base)] children)))
+                  "tracking-wider" t/text-accent (:class props))
+        attrs (merge {:scope "col"} (dissoc props :class) {:class base})]
+    (into [:th attrs] children)))
 
 (defn td
   "Renders a table data cell."
@@ -188,12 +206,16 @@
 
 (defn page-header
   "Renders an MD3 headline page header with optional right actions."
-  [text & children]
-  (into [:div {:class (cls "cv-header-row mb-6 pb-3 border-b"
-                           t/md-outline-variant)}
-         [:h2 {:class (cls "text-2xl font-bold tracking-tight"
-                           t/text-accent)} text]]
-        children))
+  [first-arg & more]
+  (let [[opts text children] (if (map? first-arg)
+                               [first-arg (first more) (rest more)]
+                               [{} first-arg more])
+        heading-tag (or (:as opts) :h1)]
+    (into [:div {:class (cls "cv-header-row mb-6 pb-3 border-b"
+                             t/md-outline-variant (:class opts))}
+           [heading-tag {:class (cls "text-2xl font-bold tracking-tight"
+                                     t/text-accent)} text]]
+          children)))
 
 (defn section-header
   "Renders an MD3 section header with optional right actions."
@@ -204,49 +226,93 @@
         children))
 
 (defn label
-  "Renders an MD3 form field label."
-  [text]
-  [:label {:class (cls "block text-xs font-semibold uppercase tracking-wide"
-                       "mb-1.5" t/text-secondary)}
-   text])
+  "Renders an MD3 form field label. Supports (label text) and (label props & children)."
+  ([text]
+   (label {} text))
+  ([props & children]
+   (if (map? props)
+     (let [base (cls "block text-xs font-semibold uppercase tracking-wide"
+                     "mb-1.5" t/text-secondary (:class props))
+           clean (dissoc props :class)]
+       (into [:label (assoc clean :class base)] children))
+     (into [:label {:class (cls "block text-xs font-semibold uppercase tracking-wide"
+                                "mb-1.5" t/text-secondary)}]
+           (cons props children)))))
+
+(defn- handle-tab-keydown
+  [tabs idx on-change ^js e]
+  (let [k (.-key e)
+        n (count tabs)]
+    (when (and (pos? n) (#{"ArrowLeft" "ArrowRight" "Home" "End"} k))
+      (.preventDefault e)
+      (let [next-idx (case k
+                       "ArrowRight" (mod (inc idx) n)
+                       "ArrowLeft" (mod (dec idx) n)
+                       "Home" 0
+                       "End" (dec n))
+            next-tab (nth tabs next-idx)
+            next-tid (or (:tab/id next-tab) (:id next-tab))]
+        (when on-change (on-change next-tid))
+        (when-let [tablist (.. e -currentTarget (closest "[role='tablist']"))]
+          (let [btns (.querySelectorAll tablist "[role='tab']")]
+            (when-let [target (aget btns next-idx)]
+              (.focus target))))))))
 
 (defn- tab-item-view
-  [tab active-tab-id on-change]
+  [tab idx tabs active-tab-id on-change]
   (let [tid (or (:tab/id tab) (:id tab))
         lbl (or (:tab/label tab) (:label tab))
         on-close (or (:tab/on-close tab) (:on-close tab))
-        item-cls (cls "flex items-center px-4 py-2 cursor-pointer"
-                      "border-t border-l border-r rounded-t-xl min-w-fit"
-                      "m3-interactive"
-                      (if (= tid active-tab-id)
+        active? (= tid active-tab-id)
+        wrap-cls (cls "flex items-center border-t border-l border-r"
+                      "rounded-t-xl min-w-fit m3-interactive"
+                      (if active?
                         (cls t/bg-card t/border-default t/text-accent
-                             "-mb-px pb-2.5 z-10")
+                             "-mb-px z-10")
                         (cls t/bg-input "border-transparent"
-                             t/text-secondary "pb-2 opacity-75")))]
-    [:div {:class item-cls :on-click #(when on-change (on-change tid))}
-     [:span {:class "whitespace-nowrap font-medium text-sm"} lbl]
+                             t/text-secondary "opacity-75")))]
+    [:div {:class wrap-cls}
+     [:button {:type "button"
+               :role "tab"
+               :aria-selected active?
+               :tab-index (if active? 0 -1)
+               :class (cls "px-4 py-2 cursor-pointer whitespace-nowrap"
+                           "font-medium text-sm bg-transparent border-0"
+                           "focus-visible:outline-2 focus-visible:outline-offset-2")
+               :on-click #(when on-change (on-change tid))
+               :on-key-down #(handle-tab-keydown tabs idx on-change %)}
+      lbl]
      (when on-close
-       [:button {:class (cls "ml-2 p-0.5 rounded-full hover:bg-white/10"
+       [:button {:type "button"
+                 :aria-label (str "Close " lbl)
+                 :class (cls "mr-2 p-0.5 rounded-full hover:bg-white/10"
                              t/text-muted "hover:text-red-400")
                  :on-click (fn [e] (.stopPropagation e) (on-close tid))}
-        [:span {:class "text-xs font-bold leading-none"} "x"]])]))
+        [:span {:aria-hidden "true" :class "text-xs font-bold leading-none"} "x"]])]))
 
 (defn tabs
   "Renders a horizontal MD3 tab bar with optional close and add actions."
-  [{:keys [tabs active-tab-id on-change on-add class]}]
-  [:div {:class (cls "flex items-center space-x-2 border-b"
-                     t/md-outline-variant class)}
-   [:div {:class "flex-grow flex items-center space-x-1 overflow-x-auto px-1"}
-    (for [tab tabs]
-      ^{:key (str (or (:tab/id tab) (:id tab)))}
-      [tab-item-view tab active-tab-id on-change])]
-   (when on-add
-     [:button {:class (cls "px-3 py-1.5 rounded-full font-bold text-sm"
-                           "leading-none mb-1 m3-interactive" t/bg-button-xs
-                           t/bg-button-xs-hover t/text-button)
-               :on-click on-add
-               :title "Add New"}
-      "+"])])
+  [{:keys [tabs active-tab-id on-change on-add class aria-label]}]
+  (let [tabs-vec (vec tabs)]
+    [:div {:class (cls "flex items-center space-x-2 border-b"
+                       t/md-outline-variant class)}
+     [:div {:role "tablist"
+            :aria-label (or aria-label "Tabs")
+            :class "flex-grow flex items-center space-x-1 overflow-x-auto px-1"}
+      (map-indexed
+       (fn [idx tab]
+         ^{:key (str (or (:tab/id tab) (:id tab)))}
+         [tab-item-view tab idx tabs-vec active-tab-id on-change])
+       tabs-vec)]
+     (when on-add
+       [:button {:type "button"
+                 :aria-label "Add tab"
+                 :class (cls "px-3 py-1.5 rounded-full font-bold text-sm"
+                             "leading-none mb-1 m3-interactive" t/bg-button-xs
+                             t/bg-button-xs-hover t/text-button)
+                 :on-click on-add
+                 :title "Add New"}
+        "+"])]))
 
 (defn nav-tabs
   "Renders secondary horizontal MD3 navigation tabs."
@@ -264,6 +330,7 @@
                           (cls "bg-transparent opacity-80 hover:opacity-100"
                                t/text-secondary)))]
        ^{:key (str tid)}
-       [:button {:class btn-cls
+       [:button {:type "button"
+                 :class btn-cls
                  :on-click #(when on-change (on-change tid))}
         lbl]))])

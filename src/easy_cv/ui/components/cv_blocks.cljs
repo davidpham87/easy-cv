@@ -77,7 +77,7 @@
                    :colors colors
                    :class-overrides (or (:class-overrides opts)
                                         (:class-overrides st))})]
-    {:layout layout :title-order to
+    {:design design :layout layout :title-order to
      :colors (when (seq colors) colors)
      :classes (assoc resolved :cv/title-order to)}))
 
@@ -88,9 +88,11 @@
     (when (seq clean) clean)))
 
 (defn- sheet-inline-style
-  [colors]
+  [design colors]
   (compact-style
-   {:backgroundColor (:sheet-bg colors)
+   {:containerType "inline-size"
+    :colorScheme (if (= design :zenburn-cv) "only dark" "only light")
+    :backgroundColor (:sheet-bg colors)
     :--cv-accent (:accent colors)
     :--cv-header-bg (:header-bg colors)
     :--cv-header-fg (:header-fg colors)
@@ -137,22 +139,25 @@
 
 (defn- render-header
   "Render CV person header with contact details and optional summary."
-  [person cv-title classes colors layout]
-  (let [full-name (or (:person/name person) cv-title "Curriculum Vitae")
-        contacts (contact-line person)
-        banner? (or (= layout :header-banner) (some? (:header-bg colors)))
-        hdr-cls (if banner?
-                  (str (:header classes) " px-6 py-5 rounded-lg")
-                  (:header classes))
-        fg-style (compact-style {:color (:header-fg colors)})
-        sub-style (compact-style {:color (:header-fg colors) :opacity 0.9})
-        sum-style (compact-style {:color (:header-fg colors) :opacity 0.85})]
-    [:header {:class hdr-cls :style (header-inline-style colors)}
-     [:h1 {:class (:title classes) :style fg-style} full-name]
-     (when contacts [:p {:class (:subtitle classes) :style sub-style} contacts])
-     (when-not (str/blank? (:person/summary person))
-       [:p {:class (:muted classes) :style sum-style}
-        (:person/summary person)])]))
+  ([person cv-title classes colors layout]
+   (render-header person cv-title classes colors layout :h2))
+  ([person cv-title classes colors layout heading-tag]
+   (let [full-name (or (:person/name person) cv-title "Curriculum Vitae")
+         contacts (contact-line person)
+         banner? (or (= layout :header-banner) (some? (:header-bg colors)))
+         hdr-cls (if banner?
+                   (str (:header classes) " px-6 py-5 rounded-lg")
+                   (:header classes))
+         h-tag (or heading-tag :h2)
+         fg-style (compact-style {:color (:header-fg colors)})
+         sub-style (compact-style {:color (:header-fg colors) :opacity 0.9})
+         sum-style (compact-style {:color (:header-fg colors) :opacity 0.85})]
+     [:header {:class hdr-cls :style (header-inline-style colors)}
+      [h-tag {:class (:title classes) :style fg-style} full-name]
+      (when contacts [:p {:class (:subtitle classes) :style sub-style} contacts])
+      (when-not (str/blank? (:person/summary person))
+        [:p {:class (:muted classes) :style sum-style}
+         (:person/summary person)])])))
 
 (defn- render-section-heading
   "Render styled section heading and optional divider line."
@@ -161,7 +166,8 @@
    [:h2 {:class (:section-title classes)
          :style (accent-inline-style colors)}
     title]
-   [:hr {:class (str "border-t mb-2 " (:divider classes))
+   [:hr {:aria-hidden "true"
+         :class (str "border-t mb-2 " (:divider classes))
          :style (compact-style {:borderColor (:accent colors)})}]])
 
 (defn- visible-section-items
@@ -357,11 +363,12 @@
    (if-not (map? canonical-cv)
      [:div {:class "p-6 text-sm text-[var(--text-muted)]"}
       "Select or configure a CV target to preview."]
-     (let [{:keys [layout classes colors]}
-           (resolve-preview-classes canonical-cv opts)]
-       [:article {:class (:sheet classes)
-                  :style (sheet-inline-style colors)}
+     (let [{:keys [design layout classes colors]}
+           (resolve-preview-classes canonical-cv opts)
+           heading-tag (or (:heading-tag opts) :h2)]
+       [:article {:class (str "@container " (:sheet classes))
+                  :style (sheet-inline-style design colors)}
         (render-header (:cv/person canonical-cv)
                        (:cv/title canonical-cv)
-                       classes colors layout)
+                       classes colors layout heading-tag)
         (render-body layout (:cv/sections canonical-cv) classes colors)]))))

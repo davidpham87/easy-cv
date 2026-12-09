@@ -55,7 +55,11 @@
   (let [^js w-runner (make-runner base-path preload-pkgs)]
     (-> (.initialize w-runner true)
         (.then (fn [_] w-runner))
-        (.catch (fn [_]
+        (.catch (fn [^js err]
+                  (when (exists? js/console)
+                    (js/console.warn
+                     "[latex-wasm] Web Worker initialization failed; falling back to main-thread WASM compilation (UI may pause during compilation):"
+                     (or (when err (.-message err)) err)))
                   (when (.-terminate w-runner) (.terminate w-runner))
                   (let [^js d-runner (make-runner base-path preload-pkgs)]
                     (-> (.initialize d-runner false)
