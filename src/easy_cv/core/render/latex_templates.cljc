@@ -157,9 +157,8 @@
        "\\noindent{\\color{cvaccent}\\large\\bfseries #1}"
        (sec-tail "{\\color{black}\\hrule height 0.5pt}" rule-space-pt)
        "\\newcommand{\\cventry}[4]{\\par\\noindent\\textbf{\\color{cvlink}#1}"
-       "\\cvifempty{#2}{\\cvif{#3}{\\hfill\\textbf{#3}}}"
-       "\\cvif{#2}{\\par\\noindent\\textit{#2}"
-       "\\cvif{#3}{\\hfill\\textbf{#3}}}"
+       "\\cvif{#3}{\\hfill\\textbf{#3}}"
+       "\\cvif{#2}{\\par\\noindent\\textit{#2}}"
        "\\cvif{#4}{\\par\\noindent #4}\\par\\vspace{" entry-gap-pt "pt}}\n"))
 
 (defn- banking-macros

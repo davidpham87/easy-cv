@@ -105,12 +105,31 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest model-catalog-test
-  (testing "Model catalog contains expected Gemma 4 LLMs and Decision Models"
+  (testing "Model catalog contains expected Gemma 4, SmolLM2, Chrome Built-in AI, and Decision Models"
     (is (= "onnx-community/gemma-4-E2B-it-ONNX"
            (get-in ai/model-catalog [:gemma-4-e2b :model/repo])))
     (is (true? (get-in ai/model-catalog [:gemma-4-e2b :model/default?])))
     (is (= "onnx-community/gemma-4-E4B-it-ONNX"
            (get-in ai/model-catalog [:gemma-4-e4b :model/repo])))
+    (is (= "HuggingFaceTB/SmolLM2-360M-Instruct"
+           (get-in ai/model-catalog [:smollm2-360m :model/repo])))
+    (is (= "q4" (get-in ai/model-catalog [:smollm2-360m :model/dtype])))
+    (is (= "q8" (get-in ai/model-catalog [:smollm2-360m :model/fallback-dtype])))
+    (is (true? (get-in ai/model-catalog [:smollm2-360m :model/mobile-safe?])))
+    (is (= "HuggingFaceTB/SmolLM2-135M-Instruct"
+           (get-in ai/model-catalog [:smollm2-135m :model/repo])))
+    (is (= "q8" (get-in ai/model-catalog [:smollm2-135m :model/dtype])))
+    (is (true? (get-in ai/model-catalog [:smollm2-135m :model/mobile-safe?])))
+    (is (= :chrome-builtin (get-in ai/model-catalog [:chrome-builtin :model/id])))
+    (is (= "chrome-builtin-language-model"
+           (get-in ai/model-catalog [:chrome-builtin :model/repo])))
+    (is (= :chrome-prompt-api
+           (get-in ai/model-catalog [:chrome-builtin :model/backend])))
+    (is (= "Chrome Built-in AI (Gemini Nano)"
+           (get-in ai/model-catalog [:chrome-builtin :model/name])))
+    (is (some #(= :chrome-builtin (:model/id %)) (ai/llm-models)))
+    (is (some #(= :smollm2-360m (:model/id %)) (ai/llm-models)))
+    (is (some #(= :smollm2-135m (:model/id %)) (ai/llm-models)))
     (is (= "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/main/embeddinggemma-2-text-270m.litertlm"
            (get-in ai/model-catalog [:mediapipe-embeddinggemma-2 :model/url])))
     (is (= :mediapipe-decision-maker
@@ -119,7 +138,45 @@
            (get-in ai/model-catalog [:onnx-embeddinggemma-2 :model/repo])))
     (is (= :gemma-4-e2b (:model/id (first (ai/llm-models)))))
     (is (= :mediapipe-embeddinggemma-2 (:model/id (first (ai/decision-models)))))
+    (is (= (ai/decision-models) (ai/embedding-models)))
     (is (= (ai/get-model :gemma-4-e4b) (:gemma-4-e4b ai/model-catalog)))))
+
+(deftest model-cache-summary-test
+  (testing "URL classifiers identify weight and tokenizer files with query strings"
+    (is (true? (ai/weight-file-url? "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/resolve/main/onnx/model_q4.onnx?download=1")))
+    (is (true? (ai/weight-file-url? "https://huggingface.co/onnx-community/gemma-4-E2B-it-ONNX/resolve/main/onnx/model_q4f16.onnx_data")))
+    (is (true? (ai/weight-file-url? "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/main/embeddinggemma-2-text-270m.litertlm")))
+    (is (false? (ai/weight-file-url? "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/resolve/main/tokenizer.json")))
+    (is (true? (ai/tokenizer-file-url? "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/resolve/main/tokenizer.json")))
+    (is (true? (ai/tokenizer-file-url? "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/resolve/main/tokenizer_config.json"))))
+
+  (testing "summarize-cached-entries aggregates cached, partial, and embedding models accurately"
+    (let [entries [{:url "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/resolve/main/tokenizer.json"
+                    :bytes 2097152}
+                   {:url "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/resolve/main/onnx/model_quantized.onnx"
+                    :bytes 364564671}
+                   {:url "https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/main/tokenizer_config.json"
+                    :bytes 4096}
+                   {:url "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/onnx/model_quantized.onnx"
+                    :bytes 24117248}]
+          summary (ai/summarize-cached-entries entries)
+          smol-360 (get-in summary [:models :smollm2-360m])
+          smol-135 (get-in summary [:models :smollm2-135m])
+          minilm (get-in summary [:models :minilm-l6-v2])
+          chrome (get-in summary [:models :chrome-builtin])]
+      (is (true? (:cached? smol-360)))
+      (is (false? (:partial? smol-360)))
+      (is (true? (:has-weights? smol-360)))
+      (is (true? (:has-tokenizer? smol-360)))
+      (is (= 2 (:file-count smol-360)))
+      (is (= 349.7 (:mb smol-360)))
+      (is (false? (:cached? smol-135)))
+      (is (true? (:partial? smol-135)))
+      (is (= 1 (:file-count smol-135)))
+      (is (true? (:cached? minilm)))
+      (is (= 23.0 (:mb minilm)))
+      (is (false? (:cached? chrome)))
+      (is (= (+ 2097152 364564671 4096 24117248) (:total-bytes summary))))))
 
 ;; ---------------------------------------------------------------------------
 ;; 2. Tool-Call Parsing Tests

@@ -17,7 +17,10 @@ const MEDIAPIPE_WASM_ROOT =
 const MEDIAPIPE_MODEL_URL =
   "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/main/embeddinggemma-2-text-270m.litertlm";
 const ONNX_EMBEDDING_MODEL_ID = "onnx-community/embeddinggemma-2-ONNX";
+const ONNX_EMBEDDING_WASM_MODEL_ID = "sjenit/embeddinggemma-2-ONNX-wasm";
+const ONNX_EMBEDDING_FALLBACK_MODEL_ID = "Xenova/all-MiniLM-L6-v2";
 const DEFAULT_LLM_MODEL_ID = "onnx-community/gemma-4-E2B-it-ONNX";
+const MOBILE_SAFE_LLM_MODEL_ID = "HuggingFaceTB/SmolLM2-360M-Instruct";
 const DECISION_QUESTION =
   "Is this candidate background fact relevant to the job offer?";
 const MATRYOSHKA_DIM = 256;
@@ -34,6 +37,42 @@ function formatError(err) {
   if (!err) return "Unknown error";
   if (typeof err === "string") return err;
   return err.message || String(err);
+}
+
+function isMobileIOS() {
+  const ua = self.navigator?.userAgent || "";
+  const platform = self.navigator?.platform || "";
+  const maxTouchPoints = self.navigator?.maxTouchPoints || 0;
+  return (
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (platform === "MacIntel" && maxTouchPoints > 1)
+  );
+}
+
+function isMobileDevice() {
+  const ua = self.navigator?.userAgent || "";
+  return (
+    isMobileIOS() ||
+    /Android|webOS|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)
+  );
+}
+
+function isGemma4Model(modelId) {
+  return /gemma-4/i.test(String(modelId || ""));
+}
+
+function isLargeGemma4Model(modelId) {
+  return /gemma-4.*(E2B|E4B|2B|4B)/i.test(String(modelId || ""));
+}
+
+function wasmSessionOptions(device) {
+  if (device === "wasm" || isMobileDevice()) {
+    return {
+      enableCpuMemArena: false,
+      enableMemPattern: false,
+    };
+  }
+  return undefined;
 }
 
 async function hasWebGPU() {
@@ -61,22 +100,70 @@ async function getTransformers() {
         { cause: err }
       );
     }
-    if (transformersMod.env) {
-      transformersMod.env.allowLocalModels = false;
+    const env = transformersMod.env;
+    if (env) {
+      env.allowRemoteModels = true;
+      env.allowLocalModels = false;
+      env.useBrowserCache = Boolean(typeof self !== "undefined" && self.caches);
+      if (env.backends?.onnx?.wasm) {
+        const cores = self.navigator?.hardwareConcurrency || 2;
+        env.backends.onnx.wasm.numThreads = isMobileDevice()
+          ? 1
+          : Math.min(2, Math.max(1, cores));
+      }
     }
   }
   return transformersMod;
 }
 
+function isWeightFile(file) {
+  const name = String(file || "").toLowerCase();
+  return (
+    name.endsWith(".onnx") ||
+    name.includes(".onnx_data") ||
+    name.endsWith(".litertlm") ||
+    name.endsWith(".safetensors")
+  );
+}
+
 function makeProgressPoster(type) {
   return (info) => {
+    const rawStatus = info?.status ?? "loading";
+    const file = info?.file ?? "";
+    const progress = typeof info?.progress === "number" ? info.progress : null;
+    const loaded = typeof info?.loaded === "number" ? info.loaded : null;
+    const total = typeof info?.total === "number" ? info.total : null;
+
+    if (rawStatus === "done" && isWeightFile(file)) {
+      self.postMessage({
+        type,
+        phase: "initializing",
+        status: "initializing",
+        file: "Cached in browser. Initializing runtime...",
+        progress: 100,
+        loaded,
+        total,
+      });
+      return;
+    }
+
+    const phase =
+      rawStatus === "initializing"
+        ? "initializing"
+        : rawStatus === "fallback"
+          ? "fallback"
+          : rawStatus === "ready" || rawStatus === "done"
+            ? "ready"
+            : "downloading";
+
     self.postMessage({
       type,
-      status: info?.status ?? "loading",
-      file: info?.file ?? "",
-      progress: typeof info?.progress === "number" ? info.progress : null,
-      loaded: typeof info?.loaded === "number" ? info.loaded : null,
-      total: typeof info?.total === "number" ? info.total : null,
+      phase,
+      status: rawStatus === "progress" ? "downloading" : rawStatus,
+      file,
+      progress,
+      loaded,
+      total,
     });
   };
 }
@@ -86,79 +173,176 @@ function resolveLlmModelClass(transformers) {
   return Gemma4ForConditionalGeneration || AutoModelForCausalLM;
 }
 
+async function loadGemma4Model(
+  transformers,
+  modelId,
+  webgpuAvailable,
+  supportsF16,
+  progressCallback
+) {
+  const { AutoProcessor } = transformers;
+  const ModelClass = resolveLlmModelClass(transformers);
+  if (!AutoProcessor || !ModelClass) {
+    throw new Error(
+      "Transformers.js v4 did not export AutoProcessor / Gemma4ForConditionalGeneration."
+    );
+  }
+
+  const preferredDevice = webgpuAvailable ? "webgpu" : "wasm";
+  const preferredDtype = webgpuAvailable ? (supportsF16 ? "q4f16" : "q4") : "q4";
+
+  const processor = await AutoProcessor.from_pretrained(modelId, {
+    progress_callback: progressCallback,
+  });
+
+  let device = preferredDevice;
+  let dtype = preferredDtype;
+  let model = null;
+
+  try {
+    const opts = {
+      dtype: preferredDtype,
+      device: preferredDevice,
+      progress_callback: progressCallback,
+    };
+    const sessionOpts = wasmSessionOptions(preferredDevice);
+    if (sessionOpts) opts.session_options = sessionOpts;
+    model = await ModelClass.from_pretrained(modelId, opts);
+  } catch (primaryErr) {
+    if (preferredDevice === "webgpu") {
+      device = "wasm";
+      dtype = "q4";
+      progressCallback({
+        status: "fallback",
+        file: `${modelId} (falling back to wasm/q4)`,
+        progress: 0,
+      });
+      try {
+        model = await ModelClass.from_pretrained(modelId, {
+          dtype: "q4",
+          device: "wasm",
+          session_options: wasmSessionOptions("wasm"),
+          progress_callback: progressCallback,
+        });
+      } catch (fallbackErr) {
+        throw new Error(
+          `Failed to load LLM on both webgpu and wasm: ${formatError(fallbackErr)}`,
+          { cause: fallbackErr }
+        );
+      }
+    } else {
+      throw new Error(
+        `Failed to load LLM on ${preferredDevice}: ${formatError(primaryErr)}`,
+        { cause: primaryErr }
+      );
+    }
+  }
+
+  return { processor, model, device, dtype };
+}
+
+async function loadStandardCausalLm(
+  transformers,
+  modelId,
+  webgpuAvailable,
+  supportsF16,
+  progressCallback
+) {
+  const { AutoTokenizer, AutoModelForCausalLM } = transformers;
+  if (!AutoTokenizer || !AutoModelForCausalLM) {
+    throw new Error(
+      "Transformers.js v4 did not export AutoTokenizer / AutoModelForCausalLM."
+    );
+  }
+
+  const tokenizer = await AutoTokenizer.from_pretrained(modelId, {
+    progress_callback: progressCallback,
+  });
+
+  const candidates = webgpuAvailable
+    ? [
+        ...(supportsF16 ? [{ device: "webgpu", dtype: "q4f16" }] : []),
+        { device: "webgpu", dtype: "q4" },
+        { device: "wasm", dtype: "q8" },
+        { device: "wasm", dtype: "q4" },
+      ]
+    : [
+        { device: "wasm", dtype: "q8" },
+        { device: "wasm", dtype: "q4" },
+      ];
+
+  let lastErr = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const { device, dtype } = candidates[i];
+    if (i > 0) {
+      progressCallback({
+        status: "fallback",
+        file: `${modelId} (retrying ${device}/${dtype})`,
+        progress: 0,
+      });
+    }
+    try {
+      const opts = {
+        dtype,
+        device,
+        progress_callback: progressCallback,
+      };
+      const sessionOpts = wasmSessionOptions(device);
+      if (sessionOpts) opts.session_options = sessionOpts;
+      const model = await AutoModelForCausalLM.from_pretrained(modelId, opts);
+      return { processor: tokenizer, model, device, dtype };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw new Error(`Failed to load ${modelId}: ${formatError(lastErr)}`, {
+    cause: lastErr,
+  });
+}
+
 async function loadLlm(msg) {
   const modelId = msg.modelId || DEFAULT_LLM_MODEL_ID;
   const progressCallback = makeProgressPoster("llm-progress");
 
   try {
-    progressCallback({ status: "initiate", file: modelId, progress: 0 });
-    const transformers = await getTransformers();
-    const { AutoProcessor } = transformers;
-    const ModelClass = resolveLlmModelClass(transformers);
-
-    if (!AutoProcessor || !ModelClass) {
+    if (isMobileIOS() && isLargeGemma4Model(modelId) && !msg.forceMobile) {
       throw new Error(
-        "Transformers.js v4 did not export AutoProcessor / Gemma4ForConditionalGeneration."
+        `Blocked ${modelId} on iOS Safari to prevent a tab crash: iOS limits browser tabs to ~1.5-2 GB RAM, while 2B/4B Gemma 4 models require 3-5 GB. Select a mobile-safe model (${MOBILE_SAFE_LLM_MODEL_ID} or HuggingFaceTB/SmolLM2-135M-Instruct) instead.`
       );
     }
 
+    progressCallback({ status: "initiate", file: modelId, progress: 0 });
+    const transformers = await getTransformers();
     const { available: webgpuAvailable, supportsF16 } = await hasWebGPU();
-    const preferredDevice = webgpuAvailable ? "webgpu" : "wasm";
-    const preferredDtype = webgpuAvailable
-      ? supportsF16
-        ? "q4f16"
-        : "q4"
-      : "q4";
 
-    const processor = await AutoProcessor.from_pretrained(modelId, {
-      progress_callback: progressCallback,
-    });
-
-    let device = preferredDevice;
-    let dtype = preferredDtype;
-    let model = null;
-
-    try {
-      model = await ModelClass.from_pretrained(modelId, {
-        dtype: preferredDtype,
-        device: preferredDevice,
-        progress_callback: progressCallback,
-      });
-    } catch (primaryErr) {
-      if (preferredDevice === "webgpu") {
-        // Fallback to WASM q4 when WebGPU shader/buffer init fails.
-        device = "wasm";
-        dtype = "q4";
-        progressCallback({
-          status: "fallback",
-          file: `${modelId} (falling back to wasm/q4)`,
-          progress: 0,
-        });
-        try {
-          model = await ModelClass.from_pretrained(modelId, {
-            dtype: "q4",
-            device: "wasm",
-            progress_callback: progressCallback,
-          });
-        } catch (fallbackErr) {
-          throw new Error(
-            `Failed to load LLM on both webgpu and wasm: ${formatError(fallbackErr)}`,
-            { cause: fallbackErr }
-          );
-        }
-      } else {
-        throw new Error(
-          `Failed to load LLM on ${preferredDevice}: ${formatError(primaryErr)}`,
-          { cause: primaryErr }
+    const loaded = isGemma4Model(modelId)
+      ? await loadGemma4Model(
+          transformers,
+          modelId,
+          webgpuAvailable,
+          supportsF16,
+          progressCallback
+        )
+      : await loadStandardCausalLm(
+          transformers,
+          modelId,
+          webgpuAvailable,
+          supportsF16,
+          progressCallback
         );
-      }
-    }
 
-    llmState = { processor, model, modelId, device, dtype };
+    llmState = {
+      processor: loaded.processor,
+      model: loaded.model,
+      modelId,
+      device: loaded.device,
+      dtype: loaded.dtype,
+    };
     self.postMessage({
       type: "llm-ready",
       modelId,
-      device,
+      device: loaded.device,
     });
   } catch (err) {
     self.postMessage({
@@ -264,7 +448,7 @@ async function generateText(msg) {
     self.postMessage({
       type: "generation-error",
       reqId,
-      error: "Gemma 4 model is not loaded yet.",
+      error: "LLM model is not loaded yet.",
     });
     return;
   }
@@ -421,18 +605,74 @@ async function loadOnnxEmbeddingGemma(modelId, progressCallback) {
   if (typeof pipeline !== "function") {
     throw new Error("Transformers.js v4 did not export pipeline().");
   }
-  return pipeline("feature-extraction", modelId, {
-    dtype: "q4",
-    progress_callback: progressCallback,
-  });
+
+  const { available: webgpuAvailable } = await hasWebGPU();
+  const candidates = [];
+
+  if (modelId === ONNX_EMBEDDING_FALLBACK_MODEL_ID) {
+    candidates.push({
+      modelId: ONNX_EMBEDDING_FALLBACK_MODEL_ID,
+      device: "wasm",
+      dtype: "q8",
+    });
+  } else if (modelId === ONNX_EMBEDDING_WASM_MODEL_ID) {
+    candidates.push(
+      { modelId: ONNX_EMBEDDING_WASM_MODEL_ID, device: "wasm", dtype: "q4" },
+      { modelId: ONNX_EMBEDDING_FALLBACK_MODEL_ID, device: "wasm", dtype: "q8" }
+    );
+  } else {
+    if (webgpuAvailable) {
+      candidates.push({
+        modelId: modelId || ONNX_EMBEDDING_MODEL_ID,
+        device: "webgpu",
+        dtype: "q4",
+      });
+    }
+    candidates.push(
+      { modelId: ONNX_EMBEDDING_WASM_MODEL_ID, device: "wasm", dtype: "q4" },
+      { modelId: ONNX_EMBEDDING_FALLBACK_MODEL_ID, device: "wasm", dtype: "q8" }
+    );
+  }
+
+  let lastErr = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    if (i > 0) {
+      progressCallback({
+        status: "fallback",
+        file: `Falling back to ${candidate.modelId} (${candidate.device}/${candidate.dtype})`,
+        progress: 0,
+      });
+    }
+    try {
+      const opts = {
+        device: candidate.device,
+        dtype: candidate.dtype,
+        progress_callback: progressCallback,
+      };
+      const sessionOpts = wasmSessionOptions(candidate.device);
+      if (sessionOpts) opts.session_options = sessionOpts;
+      const extractor = await pipeline("feature-extraction", candidate.modelId, opts);
+      return {
+        extractor,
+        modelId: candidate.modelId,
+        device: candidate.device,
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw lastErr || new Error("Failed to load any ONNX embedding model.");
 }
 
 async function loadDecisionModel(msg) {
   const requestedBackend = msg?.backend || "mediapipe";
   const progressCallback = makeProgressPoster("decision-progress");
+  const ios = isMobileIOS();
 
   try {
-    if (requestedBackend !== "onnx") {
+    if (requestedBackend !== "onnx" && !ios) {
       const mpModelUrl = msg?.modelId || MEDIAPIPE_MODEL_URL;
       const { available: webgpuAvailable } = await hasWebGPU();
       if (webgpuAvailable) {
@@ -462,26 +702,34 @@ async function loadDecisionModel(msg) {
       } else {
         progressCallback({
           status: "fallback",
-          file: "WebGPU unavailable; falling back to ONNX EmbeddingGemma 2",
+          file: "WebGPU unavailable; falling back to WASM-safe ONNX embeddings",
           progress: 0,
         });
       }
+    } else if (ios && requestedBackend !== "onnx") {
+      progressCallback({
+        status: "fallback",
+        file: "Skipping MediaPipe on iOS/WebKit; loading WASM-safe ONNX embeddings",
+        progress: 0,
+      });
     }
 
     const onnxModelId =
       requestedBackend === "onnx" && msg?.modelId
         ? msg.modelId
         : ONNX_EMBEDDING_MODEL_ID;
-    const extractor = await loadOnnxEmbeddingGemma(onnxModelId, progressCallback);
+    const loaded = await loadOnnxEmbeddingGemma(onnxModelId, progressCallback);
     decisionState = {
       engine: "onnx",
-      modelId: onnxModelId,
-      extractor,
+      modelId: loaded.modelId,
+      device: loaded.device,
+      extractor: loaded.extractor,
     };
     self.postMessage({
       type: "decision-ready",
       engine: "onnx",
-      modelId: onnxModelId,
+      modelId: loaded.modelId,
+      device: loaded.device,
     });
   } catch (err) {
     self.postMessage({
@@ -718,3 +966,17 @@ self.onmessage = (event) => {
       });
   }
 };
+
+self.addEventListener("error", (event) => {
+  self.postMessage({
+    type: "worker-error",
+    error: formatError(event?.error || event?.message || "Unhandled AI worker error"),
+  });
+});
+
+self.addEventListener("unhandledrejection", (event) => {
+  self.postMessage({
+    type: "worker-error",
+    error: formatError(event?.reason || "Unhandled AI worker promise rejection"),
+  });
+});

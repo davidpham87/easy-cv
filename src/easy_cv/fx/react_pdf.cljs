@@ -85,8 +85,7 @@
          "item" #js {"marginBottom" 6}
          "row" #js {"flexDirection" "row" "justifyContent" "space-between"
                     "alignItems" "flex-start"}
-         "subRow" #js {"flexDirection" "row" "justifyContent" "space-between"
-                       "alignItems" "flex-start" "marginTop" 1}
+         "subRow" #js {"marginTop" 1}
          "leftCol" #js {"flex" 1 "flexShrink" 1 "minWidth" 0 "paddingRight" 8}
          "title" #js {"fontWeight" "bold" "color" title-col}
          "subtitle" #js {"fontStyle" "italic" "color" muted-col}
@@ -129,34 +128,27 @@
       (el Text #js {"style" (.-chipText styles)} label)))
 
 (defn- render-title-row
-  [^js styles title subtitle meta {:keys [font-size stack-meta?]}]
+  [^js styles title meta {:keys [font-size stack-meta?]}]
   (let [t-st #js [(.-title styles)
                   #js {"fontSize" font-size "lineHeight" 1.25}]
-        inline-meta? (and meta (str/blank? subtitle) (not stack-meta?))]
-    (if inline-meta?
+        has-meta? (not (str/blank? meta))]
+    (if (and has-meta? (not stack-meta?))
       (el View #js {"style" (.-row styles)}
           (el View #js {"style" (.-leftCol styles)}
               (el Text #js {"style" t-st} title))
           (el Text #js {"style" (.-meta styles)} meta))
       (el View nil
           (el Text #js {"style" t-st} title)
-          (when (and meta (str/blank? subtitle))
+          (when has-meta?
             (el Text #js {"style" (.-metaStacked styles)} meta))))))
 
 (defn- render-subtitle-row
-  [^js styles subtitle meta {:keys [subtitle-font-size stack-sub-meta?]}]
+  [^js styles subtitle {:keys [subtitle-font-size]}]
   (when-not (str/blank? subtitle)
     (let [s-st #js [(.-subtitle styles)
                     #js {"fontSize" subtitle-font-size "lineHeight" 1.25}]]
-      (if (and meta (not stack-sub-meta?))
-        (el View #js {"style" (.-subRow styles)}
-            (el View #js {"style" (.-leftCol styles)}
-                (el Text #js {"style" s-st} subtitle))
-            (el Text #js {"style" (.-meta styles)} meta))
-        (el View nil
-            (el Text #js {"style" s-st} subtitle)
-            (when meta
-              (el Text #js {"style" (.-metaStacked styles)} meta)))))))
+      (el View #js {"style" (.-subRow styles)}
+          (el Text #js {"style" s-st} subtitle)))))
 
 (defn- render-highlights
   [^js styles idx hls]
@@ -176,8 +168,8 @@
                           :as item}]
   (let [spec (rp/title-layout-spec (assoc item :layout layout))]
     (el View #js {"key" (str "it-" idx) "style" (.-item styles)}
-        (render-title-row styles title subtitle meta spec)
-        (render-subtitle-row styles subtitle meta spec)
+        (render-title-row styles title meta spec)
+        (render-subtitle-row styles subtitle spec)
         (when-not (str/blank? detail)
           (el Text #js {"style" (.-detail styles)} detail))
         (render-highlights styles idx highlights)

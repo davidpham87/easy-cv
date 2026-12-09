@@ -95,14 +95,13 @@
         dense-max (if narrow? 42 64)
         tlen (count (str (or title "")))
         slen (count (str (or subtitle "")))
-        has-sub? (not (str/blank? subtitle))
         has-meta? (not (str/blank? meta-str))]
     {:font-size (cond (> tlen dense-max) 8.5
                       (> tlen inline-max) 9.1
                       :else 9.8)
      :subtitle-font-size (if (> slen inline-max) 8.4 8.9)
-     :stack-meta? (and has-meta? (not has-sub?) (> tlen inline-max))
-     :stack-sub-meta? (and has-meta? has-sub? (> slen (+ inline-max 12)))}))
+     :stack-meta? (and has-meta? (> tlen inline-max))
+     :stack-sub-meta? false}))
 
 (defn partition-pdf-sections
   "Split PdfSections into {:main [...] :side [...]} when two-column active."

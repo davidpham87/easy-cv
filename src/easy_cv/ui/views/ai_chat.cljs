@@ -20,7 +20,20 @@
 
 (def ^:private llm-display-labels
   {:gemma-4-e2b "Gemma 4 E2B (WebGPU)"
-   :gemma-4-e4b "Gemma 4 E4B (WebGPU)"})
+   :gemma-4-e4b "Gemma 4 E4B (WebGPU)"
+   :smollm2-360m "SmolLM2 360M (Mobile-Safe)"
+   :smollm2-135m "SmolLM2 135M (Ultra-Light Mobile)"
+   :chrome-builtin "Chrome Built-in AI (Gemini Nano)"})
+
+(defn- ios-device?
+  []
+  (when (exists? js/navigator)
+    (let [ua (or (.-userAgent js/navigator) "")
+          platform (or (.-platform js/navigator) "")
+          touch (or (.-maxTouchPoints js/navigator) 0)]
+      (boolean
+       (or (re-find #"(?i)iPhone|iPad|iPod" ua)
+           (and (= platform "MacIntel") (> touch 1)))))))
 
 (def ^:private starter-prompts
   ["Extract facts from pasted text"
@@ -39,6 +52,27 @@
     (let [n (if (<= p 1.0) (* 100.0 p) (double p))]
       (js/Math.max 0 (js/Math.min 100 (js/Math.round n))))))
 
+(defn- format-mb-label
+  [mb]
+  (when (and (number? mb) (pos? mb))
+    (if (>= mb 10.0)
+      (str (js/Math.round mb) " MB")
+      (str mb " MB"))))
+
+(defn- cached-badge-text
+  [{:keys [mb]}]
+  (if-let [size-str (format-mb-label mb)]
+    (str "Cached locally (" size-str ")")
+    "Cached locally"))
+
+(defn- cached-decision-info
+  [model-cache]
+  (let [models (:models model-cache)]
+    (some (fn [{:model/keys [id]}]
+            (let [entry (get models id)]
+              (when (:cached? entry) entry)))
+          (ai/decision-models))))
+
 (defn- status-badge-cls
   [status]
   (case status
@@ -47,18 +81,77 @@
     :error "!border-red-500/40 !text-red-600 dark:!text-red-400"
     ""))
 
+(defn- initializing-phase?
+  [{:keys [phase status]}]
+  (or (= "initializing" phase) (= "initializing" status)))
+
 (defn- llm-status-label
-  [status device]
+  [status device progress cached?]
   (case status
-    :loading "Downloading"
-    :ready (str "Ready (" (str/upper-case (or device "WebGPU")) ")")
+    :loading (cond
+               (initializing-phase? progress) "Initializing runtime..."
+               (= "fallback" (:phase progress)) "Switching backend..."
+               :else "Downloading...")
+    :ready (cond
+             (= device "chrome-builtin") "Ready (Chrome AI)"
+             cached? (str "Ready (Cached · " (str/upper-case (or device "WebGPU")) ")")
+             :else (str "Ready (" (str/upper-case (or device "WebGPU")) ")"))
     :error "Error"
     "Idle"))
 
+(defn- chrome-availability-info
+  [availability]
+  (case availability
+    "available"
+    {:badge "Ready"
+     :cls "!border-emerald-500/40 !text-emerald-600 dark:!text-emerald-400"
+     :hint "Gemini Nano is ready in Chrome — click Load to start instantly without downloading ONNX weights."}
+    "downloadable"
+    {:badge "Ready to download via Chrome"
+     :cls "!border-blue-500/40 !text-blue-600 dark:!text-blue-400"
+     :hint "Chrome supports Built-in AI and will download Gemini Nano when you click Load."}
+    "downloading"
+    {:badge "Downloading via Chrome"
+     :cls "!border-blue-500/40 !text-blue-600 dark:!text-blue-400"
+     :hint "Chrome is downloading Gemini Nano in the background."}
+    "unavailable"
+    {:badge "Not available in this browser"
+     :cls "!border-amber-500/40 !text-amber-600 dark:!text-amber-400"
+     :hint "Requires desktop Chrome 138+/148+ with Gemini Nano Prompt API enabled. Choose Gemma 4 or SmolLM2 instead."}
+    {:badge "Checking..."
+     :cls ""
+     :hint "Probing window.LanguageModel availability in this browser..."}))
+
+(defn- chrome-builtin-hint
+  [selected-llm-id availability]
+  (when (= selected-llm-id :chrome-builtin)
+    (let [{:keys [badge hint] badge-cls :cls} (chrome-availability-info availability)]
+      [:div {:data-testid "ai-chrome-builtin-hint"
+             :class (cls "flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px]"
+                         t/md-surface-container-high t/text-secondary t/md-outline-variant)}
+       [common/badge {:data-testid "ai-chrome-availability-badge"
+                      :class badge-cls}
+        badge]
+       [:span hint]])))
+
+(defn- llm-load-button-label
+  [selected-llm-id llm-status cached?]
+  (if (= selected-llm-id :chrome-builtin)
+    (case llm-status
+      :loading "Loading Chrome AI..."
+      :ready "Reload Chrome AI"
+      "Load Chrome Built-in AI")
+    (case llm-status
+      :loading "Loading Model..."
+      :ready "Reload Model"
+      (if cached? "Load from Cache" "Download & Load"))))
+
 (defn- decision-status-label
-  [status engine]
+  [status engine progress]
   (case status
-    :loading "Downloading"
+    :loading (if (initializing-phase? progress)
+               "Initializing runtime..."
+               "Downloading...")
     :ready (if (= engine "onnx")
              "Ready (ONNX Fallback)"
              "Ready (MediaPipe GPU)")
@@ -69,81 +162,162 @@
 ;; Model & Decision Bar Subcomponents
 ;; ---------------------------------------------------------------------------
 
+(defn- progress-label
+  [{:keys [file status phase]}]
+  (cond
+    (initializing-phase? {:phase phase :status status})
+    "Cached in browser. Initializing runtime..."
+    (= "fallback" phase)
+    (or file "Switching backend...")
+    (not (str/blank? (str file)))
+    (str "Downloading " file)
+    :else
+    (or status "Downloading model...")))
+
 (defn- progress-bar
-  [{:keys [progress file status]}]
+  [{:keys [progress] :as info}]
   (let [pct (or (format-progress-pct progress) 0)
-        lbl (or file status "Downloading model...")]
+        init? (initializing-phase? info)
+        lbl (progress-label info)]
     [:div {:class "mt-2 space-y-1"}
      [:div {:class (cls "flex items-center justify-between text-[11px]" t/text-muted)}
       [:span {:class "truncate max-w-[75%]"} lbl]
-      [:span {:class "font-mono font-semibold"} (str pct "%")]]
-     [:progress {:class (cls "w-full h-1.5 rounded-full overflow-hidden"
-                             "accent-[var(--bg-button-primary)]"
-                             t/md-surface-container-high)
-                 :max 100
-                 :value pct
-                 :aria-label lbl}]]))
+      [:span {:class "font-mono font-semibold"} (if init? "Init..." (str pct "%"))]]
+     [:progress (cond-> {:class (cls "w-full h-1.5 rounded-full overflow-hidden"
+                                     "accent-[var(--bg-button-primary)]"
+                                     t/md-surface-container-high
+                                     (when init? "animate-pulse motion-reduce:animate-none"))
+                         :max 100
+                         :aria-label lbl}
+                  (not init?) (assoc :value pct))]]))
+
+(defn- ios-mobile-hint
+  [selected-llm-id]
+  (when (ios-device?)
+    [:div {:data-testid "ai-ios-hint"
+           :class (cls "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px]"
+                       t/md-secondary-container t/md-on-secondary-container t/md-outline-variant)}
+     [:span
+      "iOS Safari limits tab RAM (~1.5–2 GB). Use "
+      [:strong "SmolLM2 135M (~137 MB)"]
+      " or "
+      [:strong "SmolLM2 360M"]
+      " instead of 3–5 GB Gemma 4 E2B/E4B."]
+     (when-not (#{:smollm2-135m :smollm2-360m} selected-llm-id)
+       [common/button
+        {:size :xs
+         :variant :tonal
+         :on-click #(rf/dispatch [::ev/set-selected-llm :smollm2-135m])}
+        "Use SmolLM2 135M"])]))
+
+(defn- cache-ready-hint
+  [selected-llm-id llm-status llm-cache-info]
+  (when (and (:cached? llm-cache-info)
+             (= llm-status :idle)
+             (not= selected-llm-id :chrome-builtin))
+    (let [size-str (format-mb-label (:mb llm-cache-info))]
+      [:div {:data-testid "ai-cache-ready-hint"
+             :class (cls "flex flex-wrap items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px]"
+                         t/md-surface-container-high t/text-secondary t/md-outline-variant)}
+       [:span
+        (str "Model files are already cached in your browser"
+             (when size-str (str " (" size-str ")"))
+             " — click Load from Cache to initialize without re-downloading.")]])))
+
+(defn- llm-cache-controls
+  [selected-llm-id llm-status llm-cache-info model-cache]
+  (let [cached? (boolean (:cached? llm-cache-info))
+        has-any-cache? (or cached?
+                           (:partial? llm-cache-info)
+                           (pos? (or (:total-bytes model-cache) 0)))
+        clear-target (if (or cached? (:partial? llm-cache-info))
+                       selected-llm-id
+                       :all)]
+    [:<>
+     (when (and cached? (not= selected-llm-id :chrome-builtin))
+       [common/badge {:data-testid "ai-llm-cache-badge"
+                      :class "!border-emerald-500/40 !text-emerald-600 dark:!text-emerald-400"}
+        (cached-badge-text llm-cache-info)])
+     (when (and has-any-cache? (not= llm-status :loading))
+       [common/button
+        {:data-testid "ai-clear-cache-btn"
+         :size :xs
+         :variant :default
+         :on-click #(rf/dispatch [::ev/clear-model-cache clear-target])}
+        "Clear Cache"])]))
 
 (defn- llm-controls-row
-  [{:keys [selected-llm-id llm-status llm-device llm-progress llm-error]}]
-  [:div {:class "space-y-2"}
-   [:div {:class "flex flex-wrap items-center gap-2"}
-    [common/select
-     {:data-testid "ai-llm-select"
-      :aria-label "Select Gemma 4 Model"
-      :class "text-xs !py-1.5 !px-2.5 font-medium"
-      :value (name (or selected-llm-id ai/default-llm-id))
-      :on-change-event [::ev/set-selected-llm]}
-     (for [{:model/keys [id name]} (ai/llm-models)]
-       ^{:key (clojure.core/name id)}
-       [:option {:value (clojure.core/name id)}
-        (get llm-display-labels id name)])]
-    [common/button
-     {:data-testid "ai-load-llm-btn"
-      :size :xs
-      :variant (if (= llm-status :ready) :tonal :primary)
-      :disabled (= llm-status :loading)
-      :on-click #(rf/dispatch [::ev/load-llm])}
-     (case llm-status
-       :loading "Loading Gemma 4..."
-       :ready "Reload Gemma 4"
-       "Download / Load Gemma 4")]
-    [common/badge {:data-testid "ai-llm-status"
-                   :class (status-badge-cls llm-status)}
-     (llm-status-label llm-status llm-device)]]
-   (when (= llm-status :loading)
-     [progress-bar llm-progress])
-   (when (and (= llm-status :error) llm-error)
-     [:div {:role "alert" :class (cls "text-xs" t/text-danger)} llm-error])])
+  [{:keys [selected-llm-id llm-status llm-device llm-progress llm-error
+           chrome-llm-availability model-cache]}]
+  (let [llm-cache-info (get-in model-cache [:models selected-llm-id])
+        cached? (boolean (:cached? llm-cache-info))]
+    [:div {:class "space-y-2"}
+     [:div {:class "flex flex-wrap items-center gap-2"}
+      [common/select
+       {:data-testid "ai-llm-select"
+        :aria-label "Select Local LLM Model"
+        :class "text-xs !py-1.5 !px-2.5 font-medium"
+        :value (name (or selected-llm-id ai/default-llm-id))
+        :on-change-event [::ev/set-selected-llm]}
+       (for [{:model/keys [id name]} (ai/llm-models)]
+         ^{:key (clojure.core/name id)}
+         [:option {:value (clojure.core/name id)}
+          (get llm-display-labels id name)])]
+      [common/button
+       {:data-testid "ai-load-llm-btn"
+        :size :xs
+        :variant (if (= llm-status :ready) :tonal :primary)
+        :disabled (= llm-status :loading)
+        :on-click #(rf/dispatch [::ev/load-llm])}
+       (llm-load-button-label selected-llm-id llm-status cached?)]
+      [common/badge {:data-testid "ai-llm-status"
+                     :class (status-badge-cls llm-status)}
+       (llm-status-label llm-status llm-device llm-progress cached?)]
+      [llm-cache-controls selected-llm-id llm-status llm-cache-info model-cache]]
+     [chrome-builtin-hint selected-llm-id chrome-llm-availability]
+     [cache-ready-hint selected-llm-id llm-status llm-cache-info]
+     (when (= llm-status :loading)
+       [progress-bar llm-progress])
+     (when llm-error
+       [:div {:role "alert" :class (cls "text-xs" t/text-danger)} llm-error])]))
 
 (defn- decision-controls-row
-  [{:keys [decision-status decision-engine decision-progress decision-error]}]
-  [:div {:class "space-y-2 pt-1 border-t border-dashed border-[var(--md-outline-variant)]"}
-   [:div {:class "flex flex-wrap items-center gap-2"}
-    [common/button
-     {:data-testid "ai-load-decision-btn"
-      :size :xs
-      :variant (if (= decision-status :ready) :tonal :default)
-      :disabled (= decision-status :loading)
-      :on-click #(rf/dispatch [::ev/load-decision-model])}
-     (case decision-status
-       :loading "Loading Decision Model..."
-       :ready "Reload Decision Model"
-       "Load Decision Model (EmbeddingGemma 2)")]
-    [common/badge {:data-testid "ai-decision-status"
-                   :class (status-badge-cls decision-status)}
-     (decision-status-label decision-status decision-engine)]
-    [:span {:class (cls "text-[11px]" t/text-muted)}
-     "Instant local BM25 scoring works immediately before download."]]
-   (when (= decision-status :loading)
-     [progress-bar decision-progress])
-   (when (and (= decision-status :error) decision-error)
-     [:div {:role "alert" :class (cls "text-xs" t/text-danger)} decision-error])])
+  [{:keys [decision-status decision-engine decision-progress decision-error model-cache]}]
+  (let [dec-cache (cached-decision-info model-cache)
+        dec-cached? (boolean (:cached? dec-cache))]
+    [:div {:class "space-y-2 pt-1 border-t border-dashed border-[var(--md-outline-variant)]"}
+     [:div {:class "flex flex-wrap items-center gap-2"}
+      [common/button
+       {:data-testid "ai-load-decision-btn"
+        :size :xs
+        :variant (if (= decision-status :ready) :tonal :default)
+        :disabled (= decision-status :loading)
+        :on-click #(rf/dispatch [::ev/load-decision-model])}
+       (case decision-status
+         :loading "Loading Decision Model..."
+         :ready "Reload Decision Model"
+         (if dec-cached?
+           "Load Decision Model from Cache"
+           "Load Decision Model (EmbeddingGemma 2)"))]
+      [common/badge {:data-testid "ai-decision-status"
+                     :class (status-badge-cls decision-status)}
+       (decision-status-label decision-status decision-engine decision-progress)]
+      (when dec-cached?
+        [common/badge {:data-testid "ai-decision-cache-badge"
+                       :class "!border-emerald-500/40 !text-emerald-600 dark:!text-emerald-400"}
+         (cached-badge-text dec-cache)])
+      [:span {:class (cls "text-[11px]" t/text-muted)}
+       "Instant local BM25 scoring works immediately before download."]]
+     (when (= decision-status :loading)
+       [progress-bar decision-progress])
+     (when decision-error
+       [:div {:role "alert" :class (cls "text-xs" t/text-danger)} decision-error])]))
 
 (defn- model-decision-bar
   [slice]
   [:div {:class (cls "p-3 border-b space-y-2.5 shrink-0"
                      t/md-surface-container t/md-outline-variant)}
+   [ios-mobile-hint (:selected-llm-id slice)]
    [llm-controls-row slice]
    [decision-controls-row slice]])
 
