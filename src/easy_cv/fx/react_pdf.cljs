@@ -1,7 +1,7 @@
 (ns easy-cv.fx.react-pdf
   "Re-frame effect handler rendering CanonicalCV via @react-pdf/renderer."
   (:require ["@react-pdf/renderer"
-             :refer [Document Page StyleSheet Text View pdf]]
+             :refer [Document Link Page StyleSheet Text View pdf]]
             ["react" :as react]
             [clojure.string :as str]
             [easy-cv.core.latex-wasm :as lw]
@@ -104,6 +104,9 @@
          "bullet" #js {"width" 8 "fontSize" 8.5 "color" accent-hex}
          "hlText" #js {"flex" 1 "flexShrink" 1 "minWidth" 0
                        "fontSize" 8.8 "lineHeight" 1.3 "color" text-col}
+         "linkWrap" #js {"flexDirection" "row" "flexWrap" "wrap" "marginTop" 2}
+         "link" #js {"color" accent-hex "fontSize" 8.3
+                     "textDecoration" "underline" "marginRight" 8}
          "chipWrap" #js {"flexDirection" "row" "flexWrap" "wrap" "marginTop" 3}
          "chip" (chip-style-map doc)
          "chipText" #js {"fontSize" 8 "color" (or chip-fg "#1e293b")}}))
@@ -161,10 +164,23 @@
             (el Text #js {"style" (.-hlText styles)} hl)))
       hls))))
 
+(defn- render-links
+  [^js styles idx links]
+  (when (seq links)
+    (el View #js {"style" (.-linkWrap styles)}
+        (clj->js
+         (map-indexed
+          (fn [lidx {:pdf/keys [link-label link-url]}]
+            (el Link #js {"key" (str "link-" idx "-" lidx)
+                          "src" link-url
+                          "style" (.-link styles)}
+                link-label))
+          links)))))
+
 (defn- render-item-el
   "Render one PdfItemLine map into a @react-pdf View element."
   [^js styles layout idx {:pdf/keys [title subtitle meta detail
-                                     highlights tags]
+                                     highlights links tags]
                           :as item}]
   (let [spec (rp/title-layout-spec (assoc item :layout layout))]
     (el View #js {"key" (str "it-" idx) "style" (.-item styles)}
@@ -173,6 +189,7 @@
         (when-not (str/blank? detail)
           (el Text #js {"style" (.-detail styles)} detail))
         (render-highlights styles idx highlights)
+        (render-links styles idx links)
         (when (seq tags)
           (el View #js {"style" (.-chipWrap styles)}
               (clj->js

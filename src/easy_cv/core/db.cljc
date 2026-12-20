@@ -163,6 +163,61 @@
   (vec (concat (all-facts db)
                (remove :item/uuid (list-cv-configs db)))))
 
+(defn- portable-ref
+  "Resolve a pulled reference against db and return stable portable data."
+  [db v]
+  (cond
+    (uuid? v) v
+    (and (vector? v) (= :item/uuid (first v))) (second v)
+    (map? v)
+    (or (:item/uuid v)
+        (:cv/id v)
+        (when (int? (:db/id v))
+          (let [pulled (d/pull db '[*] (:db/id v))]
+            (or (:item/uuid pulled)
+                (:cv/id pulled)
+                (strip-db-ids pulled))))
+        (strip-db-ids v))
+    :else v))
+
+(defn- portable-entity
+  "Strip database ids and replace entity references with portable values."
+  [db entity]
+  (reduce-kv
+   (fn [acc k v]
+     (assoc acc k
+            (if (contains? ref-attrs k)
+              (if (and (sequential? v)
+                       (not (and (vector? v) (= :item/uuid (first v)))))
+                (mapv #(portable-ref db %) v)
+                (portable-ref db v))
+              (strip-db-ids v))))
+   {}
+   (dissoc entity :db/id)))
+
+(defn- portable-rank
+  "Return dependency order so lookup refs exist before they are referenced."
+  [entity]
+  (cond
+    (:cv/id entity) 3
+    (or (:person/email entity) (:org/name entity)) 0
+    (:skill/name entity) 1
+    :else 2))
+
+(defn archive-entities
+  "Return all archive entities as portable data suitable for EDN persistence."
+  [db]
+  (let [dval (as-db db)
+        facts (d/q '[:find [(pull ?e [*]) ...]
+                     :where [?e :item/uuid _]]
+                   dval)
+        entities (concat (remove :highlight/text facts)
+                         (remove :item/uuid (list-cv-configs dval)))]
+    (->> entities
+         (sort-by (fn [e]
+                    [(portable-rank e) (str (or (:item/uuid e) (:cv/id e)))]))
+         (mapv #(portable-entity dval %)))))
+
 (defn find-cv-config
   "Lookup a CVConfig entity by :cv/id or :item/uuid, returning nil if absent."
   [db cv-id]

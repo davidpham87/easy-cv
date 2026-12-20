@@ -74,6 +74,8 @@ existing key from `wiki/docs/schema.md`):
  :project/url         {}
  :project/start-date  {}
  :project/end-date    {}
+ :project/highlights  {} ;; Ordered vector of strings or highlight maps
+ :project/links       {} ;; Ordered vector of URL strings or labeled link maps
  :project/skills      {:db/cardinality :db.cardinality/many
                        :db/valueType   :db.type/ref}
 
@@ -264,6 +266,16 @@ and export clean relational JSON.
 3. **Migration on boot**: When loading a snapshot with `v < current-v`,
    a pure chain `(migrate-snapshot snap v current-v)` applies additive
    transforms before calling `d/from-serializable`.
+
+### Optional Google Drive Persistence
+
+Users can additionally save parsed facts or the complete archive to their own
+Google Drive without a backend. The browser uses a validated OAuth implicit
+redirect and the per-file `drive.file` scope. Versioned EDN envelopes preserve
+Clojure data types and existing import semantics; access tokens stay in memory,
+and loading only populates the editor until the user confirms import. See
+[05: Google Drive Persistence](05-google-drive-persistence.md) for the threat
+model, file format, and module boundaries.
 
 ### SQL-Tables JSON Export and Backup
 

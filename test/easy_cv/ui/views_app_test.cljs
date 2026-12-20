@@ -6,6 +6,7 @@
             [datascript.core :as d]
             [day8.re-frame.test :as rf-test]
             [easy-cv.core.db :as db]
+            [easy-cv.core.drive :as drive]
             [easy-cv.fx.datascript :as fx-ds]
             [easy-cv.fx.router :as fx-router]
             [easy-cv.ui.core :as ui-core]
@@ -59,6 +60,49 @@
        (is (= (inc before-cnt) (count (db/all-facts @fx-ds/conn))))
        (is (= {:filter :all} (:archive @rf-db/app-db)))
        (is (= {:source-tab :html} (:render @rf-db/app-db)))))))
+
+(deftest google-drive-parsed-data-round-trip-test
+  (testing "Parsed projects save to EDN and load for review before import"
+    (reset-demo-conn!)
+    (rf-test/run-test-sync
+     (let [saved (atom nil)
+           before (count (db/all-facts @fx-ds/conn))
+           project {:item/uuid (random-uuid)
+                    :item/type :project
+                    :project/name "Drive Reused Project"
+                    :project/description "Stored without a backend"
+                    :project/url "https://example.com"
+                    :project/highlights ["Reusable highlight"]
+                    :project/links [{:link/label "Docs"
+                                     :link/url "https://example.com/docs"}]}
+           file {:id "file-1" :name drive/file-name
+                 :webViewLink "https://drive.google.com/file/d/file-1/view"}]
+       (rf/reg-fx :google-drive/save #(reset! saved %))
+       (seed-app-slices!
+        {:editor {:format :edn
+                  :text (pr-str [project])
+                  :drive {:client-id "client.apps.googleusercontent.com"}}})
+       (rf/dispatch [::editor/save-parsed-data])
+       (let [payload @saved
+             decoded (drive/decode-archive (:content payload))]
+         (is (some? payload))
+         (is (= "client.apps.googleusercontent.com" (:client-id payload)))
+         (is (not (contains? payload :token)))
+         (is (:ok? decoded))
+         (is (= "Drive Reused Project"
+                (:project/name (first (:facts decoded)))))
+         (is (= "https://example.com/docs"
+                (get-in (first (:facts decoded)) [:project/links 0 :link/url])))
+         (rf/dispatch [::editor/drive-saved 1 "parsed facts" file])
+         (is (= "file-1" (get-in @rf-db/app-db [:editor :drive :file :id])))
+         (rf/dispatch [::editor/drive-loaded {:content (:content payload)
+                                              :file file}])
+         (is (= :edn (get-in @rf-db/app-db [:editor :format])))
+         (is (re-find #"Drive Reused Project"
+                      (get-in @rf-db/app-db [:editor :text])))
+         (is (= before (count (db/all-facts @fx-ds/conn))))
+         (rf/dispatch [::editor/apply-import])
+         (is (= (inc before) (count (db/all-facts @fx-ds/conn)))))))))
 
 (deftest render-slice-isolation-and-export-test
   (testing "Preview events isolate [:render] and render all export formats"

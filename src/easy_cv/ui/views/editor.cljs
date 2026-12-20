@@ -2,14 +2,17 @@
   "Code Editor and multi-format I/O view with isolated [:editor] slice."
   (:require [clojure.string :as str]
             [easy-cv.core.db :as db]
+            [easy-cv.core.drive :as drive]
             [easy-cv.core.importer-guide :as guide]
             [easy-cv.core.io :as io]
             [easy-cv.core.render :as render]
             [easy-cv.core.solver :as solver]
             [easy-cv.fx.datascript :as fx-ds]
+            [easy-cv.fx.google-drive :as fx-drive]
             [easy-cv.ui.components.code-colors :as code-colors]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.components.editor :as editor-comp]
+            [easy-cv.ui.components.google-drive :as drive-ui]
             [easy-cv.ui.components.layout :as layout]
             [easy-cv.ui.theme :as t]
             [easy-cv.ui.views.editor-helpers :as helpers]
@@ -209,6 +212,165 @@
                        :io/filename filename
                        :io/mime-type mime-type}}))
 
+(def ^:private default-drive-state
+  {:client-id "" :status nil :error? false :busy? false
+   :connected? false :file nil})
+
+(defn- iso-now []
+  (.toISOString (js/Date.)))
+
+(defn- set-drive-state
+  [db state]
+  (update-in db [:editor :drive] merge state))
+
+(defn- drive-error-db
+  [db message]
+  (set-drive-state db {:busy? false :error? true :status message}))
+
+(rf/reg-cofx ::ds-db (fn [cofx _] (assoc cofx :ds-db @fx-ds/conn)))
+
+(defn- save-drive-fx
+  [db facts label]
+  (let [client-id (get-in db [:editor :drive :client-id])
+        file-id (get-in db [:editor :drive :file :id])
+        fact-count (count facts)]
+    (cond
+      (str/blank? client-id)
+      {:db (drive-error-db db "Enter a Web OAuth client ID first")}
+
+      (zero? fact-count)
+      {:db (drive-error-db db "There are no importable facts to save")}
+
+      :else
+      (try
+        (let [content (drive/encode-archive facts (iso-now))]
+          {:db (set-drive-state
+                db {:busy? true :error? false
+                    :status (str "Saving " fact-count " " label "…")})
+           :google-drive/save
+           {:client-id client-id
+            :content content
+            :name drive/file-name
+            :file-id file-id
+            :on-success [::drive-saved fact-count label]
+            :on-error [::drive-failed]}})
+        (catch :default e
+          {:db (drive-error-db db (fx-drive/error-message e))})))))
+
+(rf/reg-event-fx
+ ::set-drive-client-id
+ (fn [db [_ client-id]]
+   {:db (set-drive-state db {:client-id client-id :connected? false
+                             :file nil :status nil :error? false})
+    :google-drive/disconnect {}}))
+
+(rf/reg-event-fx
+ ::connect-drive
+ (fn [{:keys [db]} _]
+   (let [client-id (get-in db [:editor :drive :client-id])]
+     (if (str/blank? client-id)
+       {:db (drive-error-db db "Enter a Web OAuth client ID first")}
+       {:db (set-drive-state db {:busy? true :error? false
+                                 :status "Connecting to Google…"})
+        :google-drive/connect {:client-id client-id
+                               :on-success [::drive-connected]
+                               :on-error [::drive-failed]}}))))
+
+(rf/reg-event-db
+ ::drive-connected
+ (fn [db _]
+   (set-drive-state db {:busy? false :connected? true :error? false
+                        :status "Connected to Google Drive."})))
+
+(rf/reg-event-db
+ ::drive-restored
+ (fn [db [_ {:keys [ok? client-id message]}]]
+   (if ok?
+     (set-drive-state db {:client-id (or client-id
+                                          (get-in db [:editor :drive :client-id]))
+                          :busy? false :connected? true :error? false
+                          :status "Connected to Google Drive. Choose Save or Load to continue."})
+     (-> db
+         (set-drive-state {:client-id (or client-id
+                                          (get-in db [:editor :drive :client-id]))
+                           :busy? false :connected? false})
+         (drive-error-db (str "Google Drive: " message))))))
+
+(rf/reg-event-db
+ ::drive-failed
+ (fn [db [_ {:keys [message status]}]]
+   (cond-> (drive-error-db db (str "Google Drive: " message))
+     (contains? #{401 403} status)
+     (set-drive-state {:connected? false}))))
+
+(rf/reg-event-fx
+ ::disconnect-drive
+ (fn [db _]
+   {:db (set-drive-state db {:busy? false :connected? false :error? false
+                             :status "Disconnected from Google Drive." :file nil})
+    :google-drive/disconnect {}}))
+
+(rf/reg-event-fx
+ ::save-parsed-data
+ (fn [{:keys [db]} _]
+   (let [fmt (get-in db [:editor :format] :edn)
+         text (get-in db [:editor :text] "")
+         res (parse-editor-source fmt text)]
+     (if (:editor/ok? res)
+       (save-drive-fx db (parsed->tx-data (:editor/data res)) "parsed facts")
+       {:db (drive-error-db db "Fix editor validation errors before saving")}))))
+
+(rf/reg-event-fx
+ ::save-archive
+ [(rf/inject-cofx ::ds-db)]
+ (fn [{:keys [db ds-db]} _]
+   (save-drive-fx db (db/archive-entities ds-db) "archive facts")))
+
+(rf/reg-event-db
+ ::drive-saved
+ (fn [db [_ fact-count label file]]
+   (set-drive-state db {:busy? false :connected? true :error? false :file file
+                        :status (str "Saved " fact-count " " label " to "
+                                     drive/file-name ".")})))
+
+(rf/reg-event-fx
+ ::load-drive
+ (fn [{:keys [db]} _]
+   (let [client-id (get-in db [:editor :drive :client-id])]
+     (if (str/blank? client-id)
+       {:db (drive-error-db db "Enter a Web OAuth client ID first")}
+       {:db (set-drive-state db {:busy? true :error? false
+                                 :status "Loading Easy CV data from Drive…"})
+        :google-drive/load {:client-id client-id
+                            :name drive/file-name
+                            :on-success [::drive-loaded]
+                            :on-error [::drive-failed]}}))))
+
+(rf/reg-event-db
+ ::drive-loaded
+ (fn [db [_ {:keys [content file]}]]
+   (let [res (drive/decode-archive content)]
+     (if (:ok? res)
+       (let [facts (:facts res)
+             text (pr-str facts)
+             parsed (parse-editor-source :edn text)]
+         (-> db
+             (update :editor merge
+                     {:format :edn
+                      :text text
+                      :diagnostics (:editor/diagnostics parsed)
+                      :errors (:editor/errors parsed)
+                      :import-msg (str "Loaded " (count facts)
+                                       " fact(s); review and choose Import to Archive")})
+             (set-drive-state {:busy? false :connected? true :error? false
+                               :file file
+                               :status (str "Loaded " (count facts)
+                                            " facts into the editor.")})))
+       (-> db
+           (set-drive-state {:file file})
+           (drive-error-db (str "Could not load Drive data: "
+                                (str/join "; " (:errors res)))))))))
+
 (rf/reg-sub ::format (fn [db _] (get-in db [:editor :format] :edn)))
 (rf/reg-sub ::text (fn [db _] (get-in db [:editor :text] "")))
 (rf/reg-sub ::diagnostics (fn [db _] (get-in db [:editor :diagnostics] [])))
@@ -222,6 +384,9 @@
 (rf/reg-sub ::prompt-role (fn [db _] (get-in db [:editor :prompt-role] "")))
 (rf/reg-sub ::prompt-notes (fn [db _] (get-in db [:editor :prompt-notes] "")))
 (rf/reg-sub ::copy-msg (fn [db _] (get-in db [:editor :copy-msg])))
+(rf/reg-sub ::drive-state
+            (fn [db _]
+              (merge default-drive-state (get-in db [:editor :drive]))))
 
 (rf/reg-sub
  ::llm-prompt
@@ -303,6 +468,24 @@
      :editor/on-apply #(rf/dispatch [::apply-import])
      :editor/apply-label "Import to Archive"}]])
 
+(defn- drive-panel
+  []
+  (let [{:keys [client-id status error? busy? connected? file]}
+        @(rf/subscribe [::drive-state])]
+    [drive-ui/card
+     {:client-id client-id
+      :status status
+      :error? error?
+      :busy? busy?
+      :connected? connected?
+      :file file
+      :on-client-id-change #(rf/dispatch [::set-drive-client-id %])
+      :on-connect #(rf/dispatch [::connect-drive])
+      :on-save-parsed #(rf/dispatch [::save-parsed-data])
+      :on-save-archive #(rf/dispatch [::save-archive])
+      :on-load #(rf/dispatch [::load-drive])
+      :on-disconnect #(rf/dispatch [::disconnect-drive])}]))
+
 (defn- editor-left-pane
   [fmt text diags errors import-msg archive-src cv-src]
   [:div {:class "cv-page"}
@@ -312,7 +495,8 @@
      "Edit EDN, YAML, JSON-LD, BibTeX, or CSL-JSON with live checks."]]
    [format-selector-bar fmt archive-src cv-src]
    [editor-body fmt text diags]
-   [malli-error-card errors import-msg]])
+   [malli-error-card errors import-msg]
+   [drive-panel]])
 
 (defn- editor-right-pane
   [fmt]

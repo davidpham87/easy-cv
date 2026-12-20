@@ -514,6 +514,10 @@
   [:div [common/label {:for id} lbl]
    [common/input (assoc {:id id :placeholder placeholder :on-change-event evt}
                         (keyword "value") (or val ""))]])
+(defn- qf-textarea [id lbl placeholder val evt]
+  [:div [common/label {:for id} lbl]
+   [common/textarea {:id id :rows 2 :placeholder placeholder
+                     :on-change-event evt :value (or val "")}]])
 (defn- qf-kind-select [kind on-kind-change]
   [:div [common/label {:for "quick-add-kind"} "Kind"]
    [common/select
@@ -533,9 +537,20 @@
    (when (and (= :person (:fact/kind qf)) on-add-person-cv)
      [common/button {:variant :tonal :size :sm :on-click on-add-person-cv
                      :data-testid "quick-add-person-cv-btn"} "Add + CV"])])
+(defn- project-quick-fields
+  [qf]
+  [:div {:class "grid grid-cols-1 md:grid-cols-2 gap-2 mt-2"}
+   [qf-input "quick-add-project-link" "Project URL"
+     "https://github.com/you/project" (:fact/link qf)
+     [:easy-cv.ui.views.archive/update-quick-fact :fact/link]]
+   [qf-textarea "quick-add-project-highlights" "Highlights (one per line)"
+     "Built a reusable EDN archive\nAdded clickable project links"
+     (:fact/highlights-text qf)
+     [:easy-cv.ui.views.archive/update-quick-fact :fact/highlights-text]]])
+
 (defn quick-add-card
   "Render inline form for quickly adding a fact to DataScript."
-  [{:keys [qf has-configs? on-kind-change on-add on-add-person-cv
+  [{:keys [qf error has-configs? on-kind-change on-add on-add-person-cv
            on-create-default]}]
   [common/card {:class (str "mb-4 !shadow-none " t/bg-card)}
    [common/section-header "Quick Add Fact"
@@ -547,7 +562,12 @@
     [qf-kind-select (:fact/kind qf) on-kind-change]
     [qf-input "quick-add-title" "Title / Name" "Clojure, Dev" (:fact/title qf)
      [:easy-cv.ui.views.archive/update-quick-fact :fact/title]]
-    [qf-input "quick-add-detail" "Details / Category" "Category/email/role"
+    [qf-input "quick-add-detail" "Details / Description" "Category/email/description"
      (:fact/detail qf)
      [:easy-cv.ui.views.archive/update-quick-fact :fact/detail]]
-    [quick-add-actions qf on-add on-add-person-cv]]])
+    [quick-add-actions qf on-add on-add-person-cv]]
+   (when (= :project (:fact/kind qf))
+     [project-quick-fields qf])
+   (when-not (str/blank? error)
+     [:p {:role "alert" :class "text-xs text-red-600 mt-2"}
+      error])])

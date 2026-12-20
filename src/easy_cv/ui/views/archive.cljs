@@ -100,6 +100,11 @@
              (when (and (exists? js/navigator) (.-clipboard js/navigator))
                (.writeText (.-clipboard js/navigator) (str text)))))
 
+(defn- empty-quick-fact
+  [kind]
+  {:fact/kind kind :fact/title "" :fact/detail "" :fact/tags-text ""
+   :fact/link "" :fact/highlights-text ""})
+
 (def ^:private default-slice
   {:filter-type :all :filter-tag "" :search-text ""
    :sort-by :label :sort-dir :asc
@@ -107,8 +112,7 @@
    :inspector-format :edn :inspector-copied? false
    :inspector-draft nil :inspector-diagnostics [] :inspector-status nil
    :selected-tier :junior :snapshot-label "" :snapshots []
-   :quick-fact {:fact/kind :skill :fact/title ""
-                :fact/detail "" :fact/tags-text ""}})
+   :quick-fact-error nil :quick-fact (empty-quick-fact :skill)})
 
 (defn- clear-inspector-state
   [db]
@@ -265,17 +269,25 @@
                    {:db (assoc-in db [:archive :inspector-copied?] true)
                     ::copy-clipboard! text}))
 (rf/reg-event-db ::update-quick-fact
-                 (fn [db [_ f v]] (assoc-in db [:archive :quick-fact f] v)))
+                 (fn [db [_ f v]]
+                   (-> db
+                       (assoc-in [:archive :quick-fact f] v)
+                       (assoc-in [:archive :quick-fact-error] nil))))
 (rf/reg-event-fx
  ::add-quick-fact
  (fn [{:keys [db]} _]
    (let [qf (get-in db [:archive :quick-fact])]
      (if (str/blank? (:fact/title qf))
        {}
-       {:db (assoc-in db [:archive :quick-fact]
-                      {:fact/kind (:fact/kind qf :skill)
-                       :fact/title "" :fact/detail "" :fact/tags-text ""})
-        :ds/transact [(build-quick-fact qf)]}))))
+       (try
+         {:db (-> db
+                  (assoc-in [:archive :quick-fact]
+                            (empty-quick-fact (:fact/kind qf :skill)))
+                  (assoc-in [:archive :quick-fact-error] nil))
+          :ds/transact [(build-quick-fact qf)]}
+         (catch :default e
+           {:db (assoc-in db [:archive :quick-fact-error]
+                          (or (ex-message e) "Could not add fact"))}))))))
 (rf/reg-event-fx
  ::add-quick-person-cv
  [(rf/inject-cofx ::ds-db)]
@@ -290,8 +302,7 @@
      {:db (-> db
               (assoc-in [:solver :active-cv-id] (:cv/id res))
               (assoc-in [:archive :quick-fact]
-                        {:fact/kind :person :fact/title ""
-                         :fact/detail "" :fact/tags-text ""}))
+                        (empty-quick-fact :person)))
       :ds/transact (:tx res)})))
 (rf/reg-event-fx
  ::load-tier-archive
@@ -322,8 +333,8 @@
          [::inspector-status :inspector-status nil]
          [::selected-tier :selected-tier :junior] [::snapshots :snapshots []]
          [::snapshot-label :snapshot-label ""]
-         [::quick-fact :quick-fact {:fact/kind :skill :fact/title ""
-                                    :fact/detail "" :fact/tags-text ""}]]]
+         [::quick-fact-error :quick-fact-error nil]
+         [::quick-fact :quick-fact (empty-quick-fact :skill)]]]
   (rf/reg-sub sub-k :<- [::slice]
               (fn [s _] (let [v (get s field)] (if (some? v) v default-v)))))
 (rf/reg-sub ::all-facts :<- [:easy-cv.fx.datascript/db]
@@ -458,6 +469,7 @@
 
 (defn- quick-add-props []
   {:qf @(rf/subscribe [::quick-fact])
+   :error @(rf/subscribe [::quick-fact-error])
    :has-configs? (boolean (seq @(rf/subscribe [::cv-configs])))
    :on-kind-change #(rf/dispatch [::update-quick-fact :fact/kind %])
    :on-add #(rf/dispatch [::add-quick-fact])

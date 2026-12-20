@@ -7,7 +7,7 @@
 
 (def schema-version
   "Current canonical CV and snapshot schema version."
-  1)
+  2)
 
 (def ds-schema
   "Accreted DataScript schema preserving all wiki/docs/schema.md keys."
@@ -53,6 +53,8 @@
    :project/url          {}
    :project/start-date   {}
    :project/end-date     {}
+   :project/highlights   {}
+   :project/links        {}
    :project/skills       {:db/cardinality :db.cardinality/many
                           :db/valueType   :db.type/ref}
 
@@ -128,6 +130,40 @@
 (def ^:private NonEmptyStr
   [:string {:min 1 :max 160}])
 
+(def ^:private http-url-re
+  #"^[Hh][Tt][Tt][Pp][Ss]?://\S+$")
+
+(def HttpUrl
+  "Malli schema for absolute HTTP(S) links safe to expose in renderers."
+  [:and
+   {:error/message "Expected an absolute HTTP(S) URL"}
+   :string
+   [:re http-url-re]])
+
+(def ProjectLink
+  "Malli schema for a labeled project hyperlink."
+  [:map
+   [:link/label {:optional true} NonEmptyStr]
+   [:link/url HttpUrl]])
+
+(defn safe-http-url?
+  "Return true when value is a non-blank absolute HTTP(S) URL string."
+  [v]
+  (and (string? v)
+       (boolean (re-matches http-url-re (str/trim v)))))
+
+(defn normalize-http-url
+  "Trim a URL, defaulting schemeless input to HTTPS and rejecting other schemes."
+  [s]
+  (let [value (str/trim (str (or s "")))
+        candidate (cond
+                    (str/blank? value) nil
+                    (re-find #"(?i)^https?://" value) value
+                    (str/starts-with? value "//") (str "https:" value)
+                    (re-find #"^[A-Za-z][A-Za-z0-9+.-]*:" value) nil
+                    :else (str "https://" value))]
+    (when (safe-http-url? candidate) candidate)))
+
 (def Person
   "Malli schema for the CV owner profile."
   [:map
@@ -198,9 +234,12 @@
    [:output/display? {:optional true} :boolean]
    [:project/name NonEmptyStr]
    [:project/description {:optional true} :string]
-   [:project/url {:optional true} :string]
+   [:project/url {:optional true} HttpUrl]
    [:project/start-date {:optional true} DateISO]
    [:project/end-date {:optional true} [:maybe DateISO]]
+   [:project/highlights {:optional true}
+    [:vector [:or :string HistoryHighlight]]]
+   [:project/links {:optional true} [:vector [:or HttpUrl ProjectLink]]]
    [:project/skills {:optional true} [:vector [:or :uuid :string Skill]]]])
 
 (def Document
@@ -329,10 +368,44 @@
     (mapv normalize-highlight hs)
     []))
 
+(defn normalize-project-link
+  "Normalize a URL string or link map without discarding invalid boundary input."
+  [x]
+  (let [link (if (map? x) x {:link/url x})
+        url (str/trim (str (or (:link/url link) "")))
+        label (str/trim (str (or (:link/label link) url)))]
+    (cond-> {:link/url url}
+      (not (str/blank? label)) (assoc :link/label label))))
+
+(defn normalize-project
+  "Normalize ordered project highlights and additional links at I/O boundaries."
+  [project]
+  (cond-> project
+    (contains? project :project/highlights)
+    (update :project/highlights normalize-highlights)
+    (contains? project :project/links)
+    (update :project/links #(mapv normalize-project-link %))))
+
+(defn project-links
+  "Return distinct safe project links, including the legacy primary URL."
+  [project]
+  (let [primary (when (safe-http-url? (:project/url project))
+                  {:link/label "Project" :link/url (:project/url project)})]
+    (->> (cons primary (:project/links project))
+         (keep identity)
+         (map normalize-project-link)
+         (filter #(safe-http-url? (:link/url %)))
+         (reduce (fn [links link]
+                   (if (some #(= (:link/url link) (:link/url %)) links)
+                     links
+                     (conj links link)))
+                 [])
+         vec)))
+
 (defn visible-highlights
-  "Return vector of displayable highlight strings from a HistoryItem."
+  "Return vector of displayable highlight strings from a HistoryItem or Project."
   [item]
-  (->> (:history/highlights item)
+  (->> (or (:history/highlights item) (:project/highlights item))
        (filter displayable?)
        (mapv #(or (:highlight/text %) (str %)))
        (remove str/blank?)

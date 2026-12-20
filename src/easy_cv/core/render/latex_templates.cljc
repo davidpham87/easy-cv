@@ -296,13 +296,31 @@
                   (esc-fn (:hobby/description item)) "}\n")
     (str "  \\cvgeneric{" (esc-fn (pr-str item)) "}\n")))
 
+(defn- render-project-details-semantic
+  [esc-fn item]
+  (let [hls (remove str/blank? (schema/visible-highlights item))
+        links (schema/project-links item)]
+    (str (when (seq hls)
+           (str "\\begin{cvhighlights}\n"
+                (apply str (map #(str "  \\cvhighlight{" (esc-fn %) "}\n") hls))
+                "\\end{cvhighlights}\n"))
+         (when (seq links)
+           (str "\\par\\noindent\\small "
+                (str/join " \\quad "
+                          (map (fn [{:link/keys [label url]}]
+                                 (str "\\href{" (esc-fn url) "}{"
+                                      (esc-fn (or label url)) "}"))
+                               links))
+                "\\par\n")))))
+
 (defn- render-projects-semantic
   [esc-fn date-fn visible]
   (str (apply str
               (for [it visible]
                 (str "\\cvproject{" (esc-fn (:project/name it)) "}{"
                      (or (date-fn it) "") "}{"
-                     (esc-fn (:project/description it)) "}\n")))
+                     (esc-fn (:project/description it)) "}\n"
+                     (render-project-details-semantic esc-fn it))))
        "\n"))
 
 (defn- render-skills-semantic
