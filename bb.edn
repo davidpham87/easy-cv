@@ -13,4 +13,6 @@
                 :task (shell "npm run latex:assets")}
   e2e  {:doc "Run Playwright ClojureScript E2E tests"
         :task (do (shell "npm run css:build")
-                  (shell "npx shadow-cljs compile app e2e"))}}}
+                  (shell "npx shadow-cljs compile app e2e"))}
+  bench {:doc "Run benchmark suites (p50/p95/p99 for solve, render, Transit, SQL export)"
+         :task (shell "clojure -M:bench")}}}
