@@ -1,6 +1,8 @@
 (ns easy-cv.bench
-  "Benchmark suite reporting p50/p95/p99 for db, solve-cv, and HoneySQL."
-  (:require [easy-cv.core.db :as db]
+  "Benchmark suite reporting p50/p95/p99 for db, solve-cv, HoneySQL, render,
+   Transit round-trip, and SQL JSON export."
+  (:require [cognitect.transit :as t]
+            [easy-cv.core.db :as db]
             [easy-cv.core.generators :as gen]
             [easy-cv.core.honeysql :as hsql]
             [easy-cv.core.render :as render]
@@ -77,23 +79,96 @@
      (assoc (summarize-timings (str "solve-" target-count) timings)
             :bench/fact-count target-count))))
 
+(defn- make-fact-row
+  [idx]
+  {:fact/uuid (str "u-" idx)
+   :fact/entity-type :history
+   :fact/attrs-transit "{}"
+   :fact/updated-at idx
+   :fact/archived 0})
+
 (defn bench-honeysql-batch
   "Measures HoneySQL batch query generation p50/p95/p99 for n facts."
   ([n-facts] (bench-honeysql-batch n-facts 15))
   ([n-facts iters]
-   (let [rows (mapv (fn [idx]
-                      {:fact/uuid (str "u-" idx)
-                       :fact/entity-type :history
-                       :fact/attrs-transit "{}"
-                       :fact/updated-at idx
-                       :fact/archived 0})
-                    (range n-facts))
+   (let [rows (mapv make-fact-row (range n-facts))
          timings (mapv (fn [_]
                          (let [t0 (now-ms)]
                            (mapv hsql/upsert-fact-query rows)
                            (- (now-ms) t0)))
                        (range iters))]
      (summarize-timings (str "honeysql-" n-facts) timings))))
+
+(defn bench-transit-roundtrip
+  "Measures Transit encode+decode round-trip p50/p95/p99 for n facts.
+   Exercises the worker bus serialization path (Suite C)."
+  ([n-facts] (bench-transit-roundtrip n-facts 15))
+  ([n-facts iters]
+   (let [writer (t/writer :json)
+         reader (t/reader :json)
+         facts (mapv (fn [idx]
+                       {:item/uuid (str "uuid-" idx)
+                        :history/org {:org/name (str "Org-" idx)}
+                        :history/role (str "Role-" idx)
+                        :history/start {:date/year (+ 2000 (mod idx 20))}
+                        :history/tags #{(keyword (str "tag-" (mod idx 10)))}})
+                     (range n-facts))
+         ;; Correctness check outside timing loop
+         encoded (t/write writer facts)
+         decoded (t/read reader encoded)
+         _ (assert (= (count facts) (count decoded)))
+         timings (mapv (fn [_]
+                         (let [t0 (now-ms)]
+                           (t/write writer facts)
+                           (t/read reader encoded)
+                           (- (now-ms) t0)))
+                       (range iters))
+         summary (summarize-timings (str "transit-roundtrip-" n-facts) timings)]
+     (assoc summary
+            :bench/fact-count n-facts
+            :bench/sla-ms 50.0
+            :bench/sla-pass? (< (:bench/p95 summary) 50.0)))))
+
+(defn bench-sql-json-dump
+  "Measures SQL tables JSON export map construction p50/p95/p99 for n rows.
+   Exercises hsql/sql-tables->json-map and hsql/db->sql-export (Suite C)."
+  ([n-rows] (bench-sql-json-dump n-rows 15))
+  ([n-rows iters]
+   (let [fact-rows (mapv (fn [idx]
+                           {:uuid (str "u-" idx)
+                            :entity_type "history"
+                            :attrs_transit "{}"
+                            :updated_at idx
+                            :archived 0})
+                         (range n-rows))
+         cv-rows (mapv (fn [idx]
+                         {:uuid (str "cv-" idx)
+                          :title (str "CV " idx)
+                          :config_transit "{}"
+                          :updated_at idx})
+                       (range 5))
+         snap-rows (mapv (fn [idx]
+                           {:id (str "snap-" idx)
+                            :parent_id nil
+                            :label (str "Snapshot " idx)
+                            :schema_version 1
+                            :db_transit "{}"
+                            :created_at idx})
+                         (range 3))
+         exported-at "2025-01-01T00:00:00Z"
+         tables {:facts fact-rows :cv_configs cv-rows :snapshots snap-rows}
+         ;; Correctness check outside timing loop (Malli validation is slow)
+         _ (assert (hsql/valid-export? (hsql/sql-tables->json-map tables exported-at)))
+         timings (mapv (fn [_]
+                         (let [t0 (now-ms)]
+                           (hsql/sql-tables->json-map tables exported-at)
+                           (- (now-ms) t0)))
+                       (range iters))
+         summary (summarize-timings (str "sql-json-dump-" n-rows) timings)]
+     (assoc summary
+            :bench/row-count n-rows
+            :bench/sla-ms 50.0
+            :bench/sla-pass? (< (:bench/p95 summary) 50.0)))))
 
 (def render-formats
   "Target formats benchmarked for live 60fps preview SLA (<10ms p95)."
@@ -127,16 +202,65 @@
      (mapv #(bench-render-format canonical % iters) render-formats))))
 
 (defn run-suite
-  "Runs solver (50/200/500), HoneySQL, and render-cv benchmark suites."
+  "Runs all benchmark suites: solver, HoneySQL, render, Transit, SQL JSON dump."
   ([] (run-suite 15))
   ([iters]
    {:bench/solve [(bench-solve-scale 50 iters)
                   (bench-solve-scale 200 iters)
                   (bench-solve-scale 500 iters)]
-    :bench/honeysql (bench-honeysql-batch 500 iters)
-    :bench/render (bench-render-suite iters)}))
+    :bench/honeysql (bench-honeysql-batch 1000 iters)
+    :bench/render (bench-render-suite iters)
+    :bench/worker-io [(bench-transit-roundtrip 1000 iters)
+                      (bench-sql-json-dump 1000 iters)]}))
+
+(defn- format-ms
+  [v]
+  #?(:clj (format "%.3f" (double v))
+     :cljs (.toFixed (double v) 3)))
+
+(defn format-markdown
+  "Formats benchmark results as a GitHub Step Summary Markdown table."
+  [results]
+  (let [rows (atom [])]
+    (doseq [s (:bench/solve results)]
+      (swap! rows conj
+             [(str "solve-" (:bench/fact-count s))
+              (format-ms (:bench/p50 s))
+              (format-ms (:bench/p95 s))
+              (format-ms (:bench/p99 s))
+              (if (:bench/sla-pass? s) "✅" "❌")]))
+    (let [h (:bench/honeysql results)]
+      (swap! rows conj
+             [(:bench/label h)
+              (format-ms (:bench/p50 h))
+              (format-ms (:bench/p95 h))
+              (format-ms (:bench/p99 h))
+              "—"]))
+    (doseq [r (:bench/render results)]
+      (swap! rows conj
+             [(:bench/label r)
+              (format-ms (:bench/p50 r))
+              (format-ms (:bench/p95 r))
+              (format-ms (:bench/p99 r))
+              (if (:bench/sla-pass? r) "✅" "❌")]))
+    (doseq [w (:bench/worker-io results)]
+      (swap! rows conj
+             [(:bench/label w)
+              (format-ms (:bench/p50 w))
+              (format-ms (:bench/p95 w))
+              (format-ms (:bench/p99 w))
+              (if (:bench/sla-pass? w) "✅" "❌")]))
+    (str "### Benchmark Results (p50/p95/p99 in ms)\n\n"
+         "| Benchmark | p50 | p95 | p99 | SLA |\n"
+         "|-----------|-----|-----|-----|-----|\n"
+         (apply str (map (fn [[label p50 p95 p99 sla]]
+                           (str "| " label " | " p50 " | " p95 " | " p99 " | " sla " |\n"))
+                         @rows)))))
 
 (defn -main
-  "CLI entrypoint printing formatted p50/p95/p99 benchmark results."
-  [& _]
-  (println (pr-str (run-suite 15))))
+  "CLI entrypoint. Pass 'md' as first arg for Markdown, else prints EDN."
+  [& [fmt]]
+  (let [results (run-suite 15)]
+    (if (= "md" fmt)
+      (println (format-markdown results))
+      (println (pr-str results)))))

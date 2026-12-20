@@ -37,6 +37,42 @@ jobs:
     - name: Run tests
       run: clojure -X:test
 
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Prepare java
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '21'
+    - name: Install clojure tools
+      uses: DeLaGuardo/setup-clojure@12.5
+      with:
+        cli: 'latest'
+    - name: Cache deps.edn and .cpcache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.m2/repository
+          ~/.gitlibs
+          ~/.deps.clj
+          .cpcache
+        key: ${{ runner.os }}-bench-${{ hashFiles('deps.edn') }}
+        restore-keys: |
+          ${{ runner.os }}-bench-
+    - name: Run benchmarks (Markdown for step summary)
+      run: clojure -M:bench md | tee /tmp/bench-summary.md
+    - name: Publish benchmark step summary
+      run: cat /tmp/bench-summary.md >> "$GITHUB_STEP_SUMMARY"
+    - name: Run benchmarks (EDN for artifact)
+      run: clojure -M:bench > /tmp/bench-results.edn
+    - name: Upload benchmark results artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: benchmark-results
+        path: /tmp/bench-results.edn
+        retention-days: 30
 
   shadow-cljs-compile:
     runs-on: ubuntu-latest
