@@ -99,14 +99,29 @@
                        (range iters))]
      (summarize-timings (str "honeysql-" n-facts) timings))))
 
+(defn- transit-encode
+  "Encodes data to a Transit JSON string. Handles CLJ/CLJS API differences."
+  [data]
+  #?(:clj (let [out (java.io.ByteArrayOutputStream.)
+                writer (t/writer out :json)]
+            (t/write writer data)
+            (.toString out "UTF-8"))
+     :cljs (t/write (t/writer :json) data)))
+
+(defn- transit-decode
+  "Decodes a Transit JSON string back to data. Handles CLJ/CLJS API differences."
+  [s]
+  #?(:clj (let [in (java.io.ByteArrayInputStream. (.getBytes s "UTF-8"))
+                reader (t/reader in :json)]
+            (t/read reader))
+     :cljs (t/read (t/reader :json) s)))
+
 (defn bench-transit-roundtrip
   "Measures Transit encode+decode round-trip p50/p95/p99 for n facts.
    Exercises the worker bus serialization path (Suite C)."
   ([n-facts] (bench-transit-roundtrip n-facts 15))
   ([n-facts iters]
-   (let [writer (t/writer :json)
-         reader (t/reader :json)
-         facts (mapv (fn [idx]
+   (let [facts (mapv (fn [idx]
                        {:item/uuid (str "uuid-" idx)
                         :history/org {:org/name (str "Org-" idx)}
                         :history/role (str "Role-" idx)
@@ -114,13 +129,12 @@
                         :history/tags #{(keyword (str "tag-" (mod idx 10)))}})
                      (range n-facts))
          ;; Correctness check outside timing loop
-         encoded (t/write writer facts)
-         decoded (t/read reader encoded)
+         encoded (transit-encode facts)
+         decoded (transit-decode encoded)
          _ (assert (= (count facts) (count decoded)))
          timings (mapv (fn [_]
                          (let [t0 (now-ms)]
-                           (t/write writer facts)
-                           (t/read reader encoded)
+                           (transit-decode (transit-encode facts))
                            (- (now-ms) t0)))
                        (range iters))
          summary (summarize-timings (str "transit-roundtrip-" n-facts) timings)]
