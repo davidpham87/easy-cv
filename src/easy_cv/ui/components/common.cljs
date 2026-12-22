@@ -1,8 +1,13 @@
 (ns easy-cv.ui.components.common
   "Reusable Reagent UI primitives styled with MD3 surfaces and theme vars."
-  (:require [cljs-components.style.unstyled]
+  (:require [cljs-components.headless.tabs :as cc-tabs]
+            [cljs-components.style.unstyled]
             [cljs-components.ui.badge :as cc-badge]
             [cljs-components.ui.button :as cc-btn]
+            [cljs-components.ui.card :as cc-card]
+            [cljs-components.ui.code-view :as cc-code]
+            [cljs-components.ui.form :as cc-form]
+            [cljs-components.ui.table :as cc-table]
             [clojure.string :as str]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]))
@@ -138,14 +143,16 @@
 
 (defn pre-block
   "Renders a preformatted scrollable MD3 code surface."
-  [{:keys [content class aria-label]}]
-  [:pre {:tab-index 0
-         :role "region"
-         :aria-label (or aria-label "Code block")
-         :class (cls "w-full border rounded-2xl p-4 font-mono text-sm"
-                     "overflow-auto m3-tonal-surface" t/text-code
-                     t/md-outline-variant class)}
-   [:code content]])
+  [{:keys [content class aria-label code-format]}]
+  (let [base (cls "w-full border rounded-2xl p-4 font-mono text-sm"
+                  "overflow-auto m3-tonal-surface" t/text-code
+                  t/md-outline-variant class)]
+    (cc-code/code-pre {:code/format (or code-format :edn)
+                       :code/text (str (or content ""))
+                       :aria-label (or aria-label "Code block")
+                       :skin :unstyled
+                       :slot-mode :replace
+                       :slots {:root base :code ""}})))
 
 (defn card
   "Renders a MD3 elevated tonal card container."
@@ -153,61 +160,79 @@
   (let [base (cls "rounded-2xl border p-5 m3-card-elevated m3-enter"
                   "m3-hover-lift" t/text-primary t/md-outline-variant
                   (:class props))]
-    (into [:div (assoc (dissoc props :class) :class base)] children)))
+    (apply cc-card/card
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:root base})
+           children)))
 
 (defn table-container
   "Renders a horizontally scrollable MD3 table container."
   [props & children]
   (let [base (cls "overflow-x-auto rounded-2xl border m3-card-elevated"
                   "m3-enter" t/bg-table-body t/md-outline-variant
-                  (:class props))
-        attrs (merge {:tab-index 0
-                      :role "region"
-                      :aria-label "Data table"}
-                     (dissoc props :class)
-                     {:class base})]
-    (into [:div attrs] children)))
+                  (:class props))]
+    (apply cc-table/table-container
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:container base})
+           children)))
 
 (defn table
   "Renders a styled table."
   [props & children]
   (let [base (cls "min-w-full divide-y" t/border-subtle (:class props))]
-    (into [:table (assoc (dissoc props :class) :class base)] children)))
+    (apply cc-table/table
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:table base})
+           children)))
 
 (defn thead
   "Renders a table header."
   [props & children]
   (let [base (cls t/bg-table-head (:class props))]
-    (into [:thead (assoc (dissoc props :class) :class base)] children)))
+    (apply cc-table/thead
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:thead base})
+           children)))
 
 (defn tbody
   "Renders a table body."
   [props & children]
   (let [base (cls "divide-y" t/bg-table-body t/border-subtle
                   (:class props))]
-    (into [:tbody (assoc (dissoc props :class) :class base)] children)))
+    (apply cc-table/tbody
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:tbody base})
+           children)))
 
 (defn tr
   "Renders a table row with smooth hover highlight."
   [props & children]
   (let [base (cls "transition-colors" t/bg-table-row-hover
                   (:class props))]
-    (into [:tr (assoc (dissoc props :class) :class base)] children)))
+    (apply cc-table/tr
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:tr base})
+           children)))
 
 (defn th
   "Renders a table header cell."
   [props & children]
   (let [base (cls "px-4 py-2.5 text-left text-xs font-semibold uppercase"
-                  "tracking-wider" t/text-accent (:class props))
-        attrs (merge {:scope "col"} (dissoc props :class) {:class base})]
-    (into [:th attrs] children)))
+                  "tracking-wider" t/text-accent (:class props))]
+    (apply cc-table/th
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:th base})
+           children)))
 
 (defn td
   "Renders a table data cell."
   [props & children]
   (let [base (cls "px-4 py-2 whitespace-nowrap text-sm"
                   t/text-primary (:class props))]
-    (into [:td (assoc (dissoc props :class) :class base)] children)))
+    (apply cc-table/td
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:td base})
+           children)))
 
 (defn page-header
   "Renders an MD3 headline page header with optional right actions."
@@ -235,32 +260,33 @@
   ([text]
    (label {} text))
   ([props & children]
-   (if (map? props)
-     (let [base (cls "block text-xs font-semibold uppercase tracking-wide"
-                     "mb-1.5" t/text-secondary (:class props))
-           clean (dissoc props :class)]
-       (into [:label (assoc clean :class base)] children))
-     (into [:label {:class (cls "block text-xs font-semibold uppercase tracking-wide"
-                                "mb-1.5" t/text-secondary)}]
-           (cons props children)))))
+   (let [p (if (map? props) props {})
+         kids (if (map? props) children (cons props children))
+         base (cls "block text-xs font-semibold uppercase tracking-wide"
+                   "mb-1.5" t/text-secondary (:class p))]
+     (apply cc-form/label
+            (assoc (dissoc p :class) :skin :unstyled :slot-mode :replace
+                   :slots {:root base})
+            kids))))
 
 (defn- handle-tab-keydown
   [tabs idx on-change ^js e]
   (let [k (.-key e)
-        n (count tabs)]
-    (when (and (pos? n) (#{"ArrowLeft" "ArrowRight" "Home" "End"} k))
+        items (mapv #(assoc % :tab/id (or (:tab/id %) (:id %))) tabs)
+        cur-id (:tab/id (nth items idx nil))
+        res (cc-tabs/on-key-down {:tabs/id "ecv" :tabs/active-id cur-id
+                                  :tabs/focused-id cur-id
+                                  :tabs/activation :auto}
+                                 items k :horizontal)]
+    (when (:prevent-default? res)
       (.preventDefault e)
-      (let [next-idx (case k
-                       "ArrowRight" (mod (inc idx) n)
-                       "ArrowLeft" (mod (dec idx) n)
-                       "Home" 0
-                       "End" (dec n))
-            next-tab (nth tabs next-idx)
-            next-tid (or (:tab/id next-tab) (:id next-tab))]
+      (let [next-tid (:focus-id res)
+            next-idx (first (keep-indexed
+                             #(when (= (:tab/id %2) next-tid) %1) items))]
         (when on-change (on-change next-tid))
         (when-let [tablist (.. e -currentTarget (closest "[role='tablist']"))]
           (let [btns (.querySelectorAll tablist "[role='tab']")]
-            (when-let [target (aget btns next-idx)]
+            (when-let [target (and next-idx (aget btns next-idx))]
               (.focus target))))))))
 
 (defn- tab-item-view
