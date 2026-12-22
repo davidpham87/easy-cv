@@ -161,6 +161,11 @@
   [:item/uuid :person/name :person/job-title :person/email :person/phone
    :person/website :person/summary :person/location :person/links])
 
+(defn- normalize-cv-id
+  "Preserve UUID :cv/id or convert keyword/other id to string."
+  [id]
+  (if (uuid? id) id (web-cv/kw->str-key id)))
+
 (defn canonical->web-config
   "Deterministically encode CanonicalCV into a WebCVConfig map."
   ([canonical] (canonical->web-config canonical {}))
@@ -169,8 +174,7 @@
                           [:work :education :volunteer])
          pairs (mapv history->web raw-hist)
          secs (default-sections)
-         base {:cv/id (let [id (:cv/id canonical)]
-                        (if (uuid? id) id (web-cv/kw->str-key id)))
+         base {:cv/id (normalize-cv-id (:cv/id canonical))
                :cv/title (:cv/title canonical)
                :cv/schema-version web-cv/web-schema-version
                :cv/style (web-style-from-canonical (:cv/style canonical) theme)
@@ -231,6 +235,7 @@
   "Losslessly convert WebSkill into a DataScript :skill fact."
   [s]
   (cond-> (merge s {:item/type :skill})
+    (nil? (:skill/level s)) (dissoc :skill/level)
     (some? (:skill/level s)) (assoc :skill/level (str (:skill/level s))
                                     :web/skill-level (:skill/level s))
     (seq (:item/tags s))
