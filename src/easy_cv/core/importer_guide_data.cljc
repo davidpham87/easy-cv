@@ -37,8 +37,11 @@
     :entity/required [":project/name"]
     :entity/optional [":project/description" ":project/url"
                       ":project/start-date" ":project/end-date"
+                      ":project/highlights" ":project/links"
                       ":project/skills" ":item/tags" ":output/display?"]
-    :entity/notes ":project/skills accepts skill UUIDs or names."}
+    :entity/notes
+    (str ":project/skills accepts skill UUIDs or names. Links use HTTP(S);"
+         " highlights accept strings or :highlight/text maps.")}
    {:entity/type :document
     :entity/label "Document / Publication"
     :entity/required [":document/name" ":document/type"]
@@ -96,7 +99,11 @@
        "  :item/type :project\n"
        "  :project/name \"Easy CV\"\n"
        "  :project/description \"Local-first CV archive and solver\"\n"
-       "  :project/start-date \"2024-01\"}\n"
+       "  :project/start-date \"2024-01\"\n"
+       "  :project/url \"https://github.com/davidpham87/easy-cv\"\n"
+       "  :project/highlights [\"Reusable EDN facts\" \"Clickable project links\"]\n"
+       "  :project/links [{:link/label \"Live demo\"\n"
+       "                   :link/url \"https://davidpham87.github.io/easy-cv/\"}]}\n"
        " {:item/uuid #uuid \"66666666-6666-4666-8666-666666666666\"\n"
        "  :item/type :document\n"
        "  :document/name \"Notes on Analytical Engines\"\n"
@@ -141,7 +148,14 @@
        "  item/type: project\n"
        "  project/name: \"Easy CV\"\n"
        "  project/description: \"Local-first CV archive and solver\"\n"
-       "  project/start-date: \"2024-01\""))
+       "  project/start-date: \"2024-01\"\n"
+       "  project/url: \"https://github.com/davidpham87/easy-cv\"\n"
+       "  project/highlights:\n"
+       "    - \"Reusable EDN facts\"\n"
+       "    - \"Clickable project links\"\n"
+       "  project/links:\n"
+       "    - link/label: \"Live demo\"\n"
+       "      link/url: \"https://davidpham87.github.io/easy-cv/\""))
 
 (def json-ld-starter-example
   "Valid Schema.org Person JSON-LD starter payload."
@@ -176,7 +190,11 @@
        "    \"@type\": \"CreativeWork\",\n"
        "    \"name\": \"Easy CV\",\n"
        "    \"description\": \"Local-first CV archive and solver\",\n"
-       "    \"dateCreated\": \"2024-01\"\n"
+       "    \"dateCreated\": \"2024-01\",\n"
+       "    \"url\": \"https://github.com/davidpham87/easy-cv\",\n"
+       "    \"sameAs\": [\"https://davidpham87.github.io/easy-cv/\"],\n"
+       "    \"additionalProperty\": [{\"@type\": \"PropertyValue\",\n"
+       "      \"name\": \"Highlight\", \"value\": \"Reusable EDN facts\"}]\n"
        "  }]\n"
        "}"))
 

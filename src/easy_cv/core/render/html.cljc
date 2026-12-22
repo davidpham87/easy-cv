@@ -78,6 +78,20 @@
                          skills))
          "</div>")))
 
+(defn- render-project-links
+  "Render safe project hyperlinks as standalone HTML."
+  [item]
+  (let [links (schema/project-links item)]
+    (when (seq links)
+      (str "<div class=\"cv-links\">"
+           (apply str
+                  (map (fn [{:link/keys [label url]}]
+                         (str "<a href=\"" (escape-html url)
+                              "\" target=\"_blank\" rel=\"noopener noreferrer\">"
+                              (escape-html (or label url)) "</a>"))
+                       links))
+           "</div>"))))
+
 (defn- render-project-li
   "Render one Project item as HTML."
   [item]
@@ -87,6 +101,8 @@
          (render-item-heading (:project/name item) nil (format-dates item))
          (when-let [d (:project/description item)]
            (str "<p>" (escape-html d) "</p>"))
+         (render-highlights-ul (schema/visible-highlights item))
+         (render-project-links item)
          (render-project-tags skills)
          "</li>")))
 

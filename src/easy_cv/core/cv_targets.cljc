@@ -2,6 +2,7 @@
   "Pure builders for Person entities and default or person-linked CVConfigs."
   (:require [clojure.string :as str]
             [easy-cv.core.db :as db]
+            [easy-cv.core.schema :as schema]
             [easy-cv.core.solver :as solver]))
 
 (defn slug->cv-id
@@ -131,9 +132,29 @@
        (and (not email?) (not (str/blank? detail)))
        (assoc :person/location detail)))))
 
+(defn- parse-project-highlights
+  "Parse one project highlight per line into normalized highlight maps."
+  [s]
+  (->> (str/split (str (or s "")) #"\r?\n")
+       (map str/trim)
+       (remove str/blank?)
+       schema/normalize-highlights))
+
+(defn- quick-project-fact
+  "Build a project with an optional safe URL and ordered highlights."
+  [base title detail link highlights-text]
+  (let [url (schema/normalize-http-url link)]
+    (when (and (not (str/blank? link)) (nil? url))
+      (throw (ex-info "Project URL must be a valid HTTP(S) link"
+                      {:type ::invalid-project-link})))
+    (cond-> (assoc base :project/name title :project/description detail)
+      url (assoc :project/url url)
+      (not (str/blank? highlights-text))
+      (assoc :project/highlights (parse-project-highlights highlights-text)))))
+
 (defn build-quick-fact
   "Build a schema-compatible DataScript fact map from quick-entry fields."
-  [{:fact/keys [kind title detail tags-text]}]
+  [{:fact/keys [kind title detail tags-text link highlights-text]}]
   (let [uid (random-uuid)
         tags (parse-tags tags-text)
         base (cond-> {:item/uuid uid} (seq tags) (assoc :item/tags tags))]
@@ -141,7 +162,7 @@
       :person (merge base (quick-person-fact uid title detail))
       :skill (assoc base :skill/name title :skill/category
                     (if (str/blank? detail) "General" detail))
-      :project (assoc base :project/name title :project/description detail)
+      :project (quick-project-fact base title detail link highlights-text)
       :hobby (assoc base :hobby/name title :hobby/description detail)
       :document (assoc base :document/name title :document/type :publication
                        :document/venue detail)

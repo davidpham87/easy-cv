@@ -52,6 +52,26 @@
       (is (= "Bletchley Park" (:person/location p-loc)))
       (is (string? (:person/email p-loc))))))
 
+(deftest quick-fact-project-test
+  (testing "Quick Add builds described projects with safe links and highlights"
+    (let [project (cv-targets/build-quick-fact
+                   {:fact/kind :project
+                    :fact/title "Easy CV"
+                    :fact/detail "Local-first CV facts"
+                    :fact/link "github.com/davidpham87/easy-cv"
+                    :fact/highlights-text "Reusable EDN\nClickable links"})]
+      (is (= "Easy CV" (:project/name project)))
+      (is (= "Local-first CV facts" (:project/description project)))
+      (is (= "https://github.com/davidpham87/easy-cv" (:project/url project)))
+      (is (= ["Reusable EDN" "Clickable links"]
+             (mapv :highlight/text (:project/highlights project))))
+      (is (thrown-with-msg?
+           #?(:clj clojure.lang.ExceptionInfo :cljs js/Error)
+           #"HTTP\(S\)"
+           (cv-targets/build-quick-fact
+            {:fact/kind :project :fact/title "Unsafe"
+             :fact/link "javascript:alert(1)"}))))))
+
 #?(:cljs
    (deftest re-frame-person-and-default-config-events-test
      (testing "Solver events create default config & new person+CV on empty db"

@@ -89,6 +89,8 @@
 
 (def ^:private named-schemas
   [[:DateISO schema/DateISO]
+   [:HttpUrl schema/HttpUrl]
+   [:ProjectLink schema/ProjectLink]
    [:Person schema/Person]
    [:Organization schema/Organization]
    [:HistoryHighlight schema/HistoryHighlight]
@@ -139,6 +141,8 @@
                    :fields {"name" ":project/name"
                             "description" ":project/description"
                             "url" ":project/url"
+                            "sameAs" ":project/links"
+                            "additionalProperty" ":project/highlights"
                             "dateCreated" ":project/start-date"}}
    "ScholarlyArticle" {:easy-cv/entity :document
                        :document/type :publication

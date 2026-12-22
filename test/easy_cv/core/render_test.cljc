@@ -8,10 +8,12 @@
             [easy-cv.core.generators :as gens]
             [easy-cv.core.io :as io]
             [easy-cv.core.react-pdf :as rp]
+            [easy-cv.core.schema :as schema]
             [easy-cv.core.render :as render]
             [easy-cv.core.render.html :as html]
             [easy-cv.core.render.latex :as latex]
             [easy-cv.core.render.latex-templates :as tpl]
+            [malli.core :as m]
             #?(:cljs [easy-cv.ui.components.cv-blocks :as cv-blocks])))
 
 (def ^:private adversarial-strings
@@ -410,3 +412,63 @@
          (let [tree (pr-str (cv-blocks/cv-preview cv))]
            (is (str/includes? tree "\"2023-01 — 2025-01\""))
            (is (str/includes? tree "\"2024-01 — 2024-12\"")))))))
+
+(defn- project-link-cv
+  []
+  {:cv/id :project-links
+   :cv/title "Project Links"
+   :cv/schema-version schema/schema-version
+   :cv/style {:theme :modern-minimal :layout :single-column
+              :font {:heading "Inter" :body "Inter" :mono "monospace"}}
+   :cv/person {:person/name "Ada Lovelace" :person/email "ada@example.org"}
+   :cv/sections
+   [{:section/id :projects
+     :section/items
+     [{:item/uuid #uuid "55555555-5555-4555-8555-555555555555"
+       :item/type :project
+       :project/name "Easy CV"
+       :project/description "Reusable facts"
+       :project/url "https://example.com"
+       :project/highlights [{:highlight/text "Visible highlight"}
+                            {:highlight/text "Hidden highlight"
+                             :output/display? false}]
+       :project/links [{:link/label "Docs"
+                        :link/url "https://example.com/docs"}
+                       {:link/label "Unsafe"
+                        :link/url "javascript:alert(1)"}]}]}]})
+
+(deftest project-links-and-highlights-render-everywhere-test
+  (testing "All renderers emit safe links and only visible project highlights"
+    (let [cv (project-link-cv)
+          htm (render/render :html cv)
+          md (render/render :markdown cv)
+          tex (:tex (render/render :latex cv))
+          pdf (rp/canonical->pdf-model cv {})
+          pdf-item (get-in pdf [:pdf/sections 0 :pdf/items 0])
+          jld (render/render :json-ld cv)
+          facts-result (io/parse-input :json-ld jld {:target :facts})
+          project (first (filter #(contains? % :project/name)
+                                 (:io/data facts-result)))]
+      (is (str/includes? htm "href=\"https://example.com/docs\""))
+      (is (str/includes? htm ">Docs</a>"))
+      (is (str/includes? md "[Docs](https://example.com/docs)"))
+      (is (str/includes? tex "\\href{https://example.com/docs}{Docs}"))
+      (is (= ["Visible highlight"] (:pdf/highlights pdf-item)))
+      (is (= [{:pdf/link-label "Project" :pdf/link-url "https://example.com"}
+              {:pdf/link-label "Docs" :pdf/link-url "https://example.com/docs"}]
+             (:pdf/links pdf-item)))
+      (is (m/validate rp/ReactPdfDoc pdf))
+      (is (:ok? facts-result))
+      (is (= ["Visible highlight"] (schema/visible-highlights project)))
+      (is (= "https://example.com/docs"
+             (:link/url (second (schema/project-links project)))))
+      (doseq [output [htm md tex jld]]
+        (is (str/includes? output "Visible highlight"))
+        (is (not (str/includes? output "Hidden highlight")))
+        (is (not (str/includes? output "javascript:"))))
+      #?(:cljs
+         (let [tree (pr-str (cv-blocks/cv-preview cv))]
+           (is (str/includes? tree "https://example.com/docs"))
+           (is (str/includes? tree "Visible highlight"))
+           (is (not (str/includes? tree "Hidden highlight")))
+           (is (not (str/includes? tree "javascript:"))))))))

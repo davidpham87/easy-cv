@@ -73,3 +73,28 @@
                        (m/validate schema/HistoryItem item)
                        (= disp (schema/displayable? item))
                        (= disp (schema/displayable? hl))))))
+
+(deftest project-links-and-highlights-test
+  (testing "Projects normalize ordered safe links and reusable highlights"
+    (let [project (schema/normalize-project
+                   {:project/name "Easy CV"
+                    :project/url "https://example.com"
+                    :project/highlights ["Visible"
+                                         {:highlight/text "Hidden"
+                                          :output/display? false}]
+                    :project/links ["https://example.com"
+                                    {:link/label "Docs"
+                                     :link/url "https://example.com/docs"}
+                                    {:link/label "Unsafe"
+                                     :link/url "javascript:alert(1)"}]})
+          links (schema/project-links project)]
+      (is (schema/valid? schema/Project
+                         (dissoc project :project/links)))
+      (is (= ["Visible"] (schema/visible-highlights project)))
+      (is (= ["https://example.com" "https://example.com/docs"]
+             (mapv :link/url links)))
+      (is (= ["Project" "Docs"] (mapv :link/label links)))
+      (is (= "https://example.com/docs"
+             (schema/normalize-http-url "example.com/docs")))
+      (is (nil? (schema/normalize-http-url "javascript:alert(1)")))
+      (is (not (schema/valid? schema/Project project))))))

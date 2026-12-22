@@ -88,7 +88,8 @@
   [k v]
   (cond
     (and (= :item/tags k) (coll? v)) (set (map keyword v))
-    (and (= :history/highlights k) (coll? v)) (schema/normalize-highlights v)
+    (and (contains? #{:history/highlights :project/highlights} k) (coll? v))
+    (schema/normalize-highlights v)
     (and (contains? kw-fields k) (string? v)) (keyword v)
     (and (contains? uuid-fields k) (string? v)) (or (parse-uuid v) v)
     (and (= :project/skills k) (coll? v))
@@ -96,13 +97,16 @@
     :else v))
 
 (defn- normalize-parsed-highlights
-  "Normalize any :history/highlights vectors in parsed EDN/YAML trees."
+  "Normalize history and project vectors in parsed EDN/YAML trees."
   [form]
   (walk/postwalk
    (fn [node]
-     (if (and (map? node) (contains? node :history/highlights))
+     (cond
+       (and (map? node) (contains? node :history/highlights))
        (update node :history/highlights schema/normalize-highlights)
-       node))
+       (and (map? node) (contains? node :project/name))
+       (schema/normalize-project node)
+       :else node))
    form))
 
 (defn- restore-yaml-types
@@ -146,7 +150,8 @@
   [text opts]
   (when (str/blank? text)
     (throw (ex-info "YAML input is blank" {:errors ["YAML input is blank"]})))
-  (let [raw (restore-yaml-types (parse-yaml-str text))
+  (let [raw (normalize-parsed-highlights
+             (restore-yaml-types (parse-yaml-str text)))
         sch (infer-schema raw opts)
         decoded (m/decode sch raw (mt/json-transformer))]
     (validate-parsed sch decoded)))

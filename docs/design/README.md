@@ -31,6 +31,7 @@ Re-frame isolation.
 | [02-io-editors][doc-02] | I/O & Workers | Schema.org, BibTeX, Gen, Editor |
 | [03-solver-ui][doc-03] | Solver & UI | Multi-CV solver, Tailwind, CLJ CSS |
 | [04-rendering][doc-04] | Render & Plan | LaTeX/Typst WASM, PBT, Phases 0-7 |
+| [05-google-drive][doc-05] | Cloud I/O & Projects | OAuth redirect, Drive EDN, reusable links |
 
 ## Cross-Document Dataflow
 
@@ -91,3 +92,4 @@ Inspection of the current repository and `../bb-web-ds-tools` revealed:
 [doc-02]: ./02-io-parsers-editors-and-workers.md
 [doc-03]: ./03-solver-ui-and-styling.md
 [doc-04]: ./04-rendering-export-and-roadmap.md
+[doc-05]: ./05-google-drive-persistence.md

@@ -65,11 +65,21 @@
   "Convert a Project map to Schema.org CreativeWork."
   [proj]
   (let [kws (mapv #(if (map? %) (:skill/name %) (str %))
-                  (:project/skills proj))]
+                  (:project/skills proj))
+        links (schema/project-links proj)
+        primary (first links)
+        highlights (schema/visible-highlights proj)]
     (compact-map {"@type" "CreativeWork"
                   "name" (:project/name proj)
                   "description" (:project/description proj)
-                  "url" (:project/url proj)
+                  "url" (:link/url primary)
+                  "sameAs" (mapv :link/url (rest links))
+                  "additionalProperty"
+                  (mapv (fn [text]
+                          {"@type" "PropertyValue"
+                           "name" "Highlight"
+                           "value" text})
+                        highlights)
                   "dateCreated" (:project/start-date proj)
                   "keywords" kws})))
 
@@ -230,6 +240,15 @@
                          :project/name (get ex "name")
                          :project/description (get ex "description")
                          :project/url (get ex "url")
+                         :project/links (mapv (fn [url]
+                                                {:link/label "Link"
+                                                 :link/url url})
+                                              (as-vec (get ex "sameAs")))
+                         :project/highlights
+                         (mapv (fn [property]
+                                 {:highlight/text (get property "value")})
+                               (filter #(= "Highlight" (get % "name"))
+                                       (as-vec (get ex "additionalProperty"))))
                          :project/start-date (get ex "dateCreated")})}))
 
 (defn- assert-valid-person-jld!

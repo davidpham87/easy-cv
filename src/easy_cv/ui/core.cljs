@@ -1,6 +1,7 @@
 (ns easy-cv.ui.core
   "Root browser entrypoint, boot effects, and Re-frame MD3 shell."
   (:require [easy-cv.fx.datascript :as fx-ds]
+            [easy-cv.fx.google-drive :as fx-drive]
             [easy-cv.fx.persistence]
             [easy-cv.fx.router :as fx-router]
             [easy-cv.ui.components.common :as common]
@@ -164,11 +165,28 @@
   []
   (mount-root))
 
+(defn- finish-drive-handoff!
+  [{:keys [channel]}]
+  (when (and (exists? js/document) (.-body js/document))
+    (set! (.-innerText (.-body js/document))
+          "Google Drive authorization received. Return to the original Easy CV tab; this tab will close automatically."))
+  (js/setTimeout
+   (fn []
+     (when channel (.close channel))
+     (.close js/window))
+   150))
+
 (defn ^:export init
   "Application entrypoint invoked on page load."
   []
   (init-malli-registry!)
-  (fx-ds/seed-demo-archive!)
-  (fx-router/init-routes!)
-  (rf/dispatch-sync [::boot])
-  (mount-root))
+  (let [drive-auth (fx-drive/handle-authorization-return!)]
+    (if (:handoff? drive-auth)
+      (finish-drive-handoff! drive-auth)
+      (do
+        (fx-ds/seed-demo-archive!)
+        (fx-router/init-routes!)
+        (rf/dispatch-sync [::boot])
+        (when drive-auth
+          (rf/dispatch [::editor/drive-restored drive-auth]))
+        (mount-root)))))

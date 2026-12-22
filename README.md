@@ -3,7 +3,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-2563eb?style=for-the-badge&logo=github)](https://davidpham87.github.io/easy-cv/)
 [![Local-First](https://img.shields.io/badge/Privacy-100%25%20Local--First-059669?style=for-the-badge)](https://davidpham87.github.io/easy-cv/)
 
-> **Try it live in your browser:** [https://davidpham87.github.io/easy-cv/](https://davidpham87.github.io/easy-cv/) — no backend, no account, your data stays on your device.
+> **Try it live in your browser:** [https://davidpham87.github.io/easy-cv/](https://davidpham87.github.io/easy-cv/) — no backend, local by default, with optional user-owned Google Drive backups.
 
 ## Visual Tour
 
@@ -46,6 +46,7 @@ Full mobile layout (`390×844` and up) with a Material 3 slide-over navigation d
 ## Key Features
 
 - **Fact Archive + Knowledge Network Graph**: Model education, work experience, projects, skills, publications (BibTeX), organizations, and hobbies as structured facts in an in-browser DataScript database persisted locally via SQLite WASM / OPFS. Inspect and edit facts live in EDN, JSON, or YAML, filter by tags, and capture epochal snapshots.
+- **Reusable Projects + Optional Google Drive Storage**: Describe projects with highlights, primary and labeled HTTP(S) links, dates, and skills. Save parsed facts or the full archive as versioned EDN in your own Drive, then load it into the editor for review and reuse—without a backend or stored client secret. See the [Drive persistence design](docs/design/05-google-drive-persistence.md).
 - **Multi-CV Solver**: Define multiple CV targets (e.g., *Staff Backend CV*, *Academic CV*, *CS Student & Intern CV*) over the same archive. Toggle facts on/off, reorder sections, and apply per-CV text overrides without duplicating your history.
 - **Live Sheet, Printable HTML, Colored React-PDF & BusyTeX LaTeX WASM**:
   - One-click style bundles (`material-pro`, `zenburn-dev`, `academic-cv`, `exec-brief`, `student-tech`, `minimal-cv`), curated color palettes, and custom hex color pickers.
@@ -100,7 +101,7 @@ We include: LaTeX, HTML, PDF, Markdown, data
 We guarantee;
 
 * Your privacy, I don't collect any data.
-* You are in control; the data that you input is stored on your web browser, and you should duplicate it, your work might get wiped out otherwise.
+* You are in control; data stays in your browser by default. Optional Google Drive backup goes only to your own Drive after your explicit authorization, and you should still keep independent copies.
 
 ## But AI?
 

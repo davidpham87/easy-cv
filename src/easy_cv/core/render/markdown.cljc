@@ -34,14 +34,27 @@
          "\n"
          (apply str (map #(str "  - " (escape-md-line %) "\n") hls)))))
 
+(defn- escape-md-url
+  "Percent-encode characters that could terminate a Markdown link target."
+  [s]
+  (str/escape (str (or s "")) {\\ "%5C" \( "%28" \) "%29"}))
+
 (defn- render-project-md
   "Format one Project item as a Markdown bullet."
   [item]
-  (str "- **" (escape-md-line (:project/name item)) "**"
-       (when-let [d (format-dates item)] (str " (" d ")"))
-       (when-let [desc (:project/description item)]
-         (str ": " (escape-md-line desc)))
-       "\n"))
+  (let [hls (schema/visible-highlights item)
+        links (schema/project-links item)]
+    (str "- **" (escape-md-line (:project/name item)) "**"
+         (when-let [d (format-dates item)] (str " (" d ")"))
+         (when-let [desc (:project/description item)]
+           (str ": " (escape-md-line desc)))
+         "\n"
+         (apply str (map #(str "  - " (escape-md-line %) "\n") hls))
+         (apply str
+                (map (fn [{:link/keys [label url]}]
+                       (str "  - [" (escape-md-line (or label url)) "]("
+                            (escape-md-url url) ")\n"))
+                     links)))))
 
 (defn- render-skill-md
   "Format one Skill item as a Markdown bullet."

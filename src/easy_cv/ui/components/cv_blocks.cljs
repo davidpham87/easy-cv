@@ -228,6 +228,20 @@
      (for [item items]
        (render-history-item item classes))]))
 
+(defn- render-project-links
+  "Render safe, labeled project hyperlinks."
+  [item]
+  (let [links (schema/project-links item)]
+    (when (seq links)
+      [:div {:class "flex flex-wrap gap-x-3 gap-y-1 mt-1 text-sm"}
+       (for [{:link/keys [label url]} links]
+         [:a {:key url
+              :href url
+              :target "_blank"
+              :rel "noopener noreferrer"
+              :class "underline underline-offset-2 break-all"}
+          (or label url)])])))
+
 (defn- render-project-item
   "Render a single project entry."
   [item classes colors]
@@ -240,6 +254,8 @@
      (render-item-heading (:project/name item) nil span classes)
      (when-not (str/blank? (:project/description item))
        [:p {:class "mt-1"} (:project/description item)])
+     (render-highlights-ul (schema/visible-highlights item))
+     (render-project-links item)
      (when (seq skills)
        [:div {:class "flex flex-wrap gap-1 mt-1"}
         (for [s skills]

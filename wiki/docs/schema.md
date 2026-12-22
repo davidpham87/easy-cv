@@ -49,6 +49,10 @@ relevant facts.
  :project/name {}
  :project/description {}
  :project/url {}
+ :project/start-date {}
+ :project/end-date {}
+ :project/highlights {} ;; Ordered vector of strings or highlight maps
+ :project/links {} ;; Ordered vector of URL strings or labeled link maps
  :project/skills {:db/cardinality :db.cardinality/many
                   :db/valueType   :db.type/ref}
 
@@ -129,7 +133,12 @@ Represents a specific skill.
 Represents a project.
 - `:project/name`: Project title.
 - `:project/description`: Description of the project.
-- `:project/url`: Link to the project (e.g., GitHub, live demo).
+- `:project/url`: Primary HTTP(S) link to the project (e.g., GitHub, live demo).
+- `:project/start-date` and `:project/end-date`: Optional ISO project dates.
+- `:project/highlights`: Ordered achievement strings or maps with
+  `:highlight/text` and `:output/display?`.
+- `:project/links`: Additional HTTP(S) URL strings or maps with `:link/label`
+  and `:link/url`. Links are rendered in the live CV and exported formats.
 - `:project/skills`: References to `:skill` entities used in this project.
 
 ### Document

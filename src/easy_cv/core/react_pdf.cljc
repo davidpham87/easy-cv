@@ -4,6 +4,12 @@
             [easy-cv.core.schema :as schema]
             [easy-cv.core.style-tokens :as tokens]))
 
+(def PdfLink
+  "Malli schema for one clickable PDF hyperlink."
+  [:map
+   [:pdf/link-label :string]
+   [:pdf/link-url :string]])
+
 (def PdfItemLine
   "Malli schema for one formatted resume entry row."
   [:map
@@ -12,6 +18,7 @@
    [:pdf/meta {:optional true} [:maybe :string]]
    [:pdf/detail {:optional true} [:maybe :string]]
    [:pdf/highlights {:optional true} [:vector :string]]
+   [:pdf/links {:optional true} [:vector PdfLink]]
    [:pdf/tags {:optional true} [:vector :string]]])
 
 (def PdfSection
@@ -155,16 +162,27 @@
    :pdf/meta (:document/date item)
    :pdf/detail (:document/venue item)})
 
+(defn- project-item-line
+  [item]
+  (let [hls (schema/visible-highlights item)
+        links (mapv (fn [{:link/keys [label url]}]
+                      {:pdf/link-label (or label url)
+                       :pdf/link-url url})
+                    (schema/project-links item))]
+    (cond-> {:pdf/title (str (or (:project/name item) ""))
+             :pdf/meta (format-dates item)
+             :pdf/detail (:project/description item)
+             :pdf/tags (project-tags item)}
+      (seq hls) (assoc :pdf/highlights hls)
+      (seq links) (assoc :pdf/links links))))
+
 (defn format-item-lines
   "Convert a CanonicalCV section item into a PdfItemLine map."
   ([sec-id item] (format-item-lines sec-id item :institution-first))
   ([sec-id item title-order]
    (case sec-id
      (:work :education :volunteer) (history-item-line title-order item)
-     :projects {:pdf/title (str (or (:project/name item) ""))
-                :pdf/meta (format-dates item)
-                :pdf/detail (:project/description item)
-                :pdf/tags (project-tags item)}
+     :projects (project-item-line item)
      :skills {:pdf/title (str (or (:skill/name item) ""))
               :pdf/meta (:skill/level item)}
      :documents (doc-item-line item)
