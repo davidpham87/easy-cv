@@ -1,6 +1,7 @@
 (ns easy-cv.ui.components.code-colors
   "Syntax-colored code editor overlay preserving native textarea semantics."
-  (:require [clojure.string :as str]
+  (:require [cljs-components.headless.syntax :as cc-syntax]
+            [clojure.string :as str]
             [easy-cv.core.syntax-highlight :as sh]
             [easy-cv.ui.theme :as t]
             [reagent.core :as r]))
@@ -89,7 +90,7 @@
 (defn line-count
   "Return total lines (>= 1) in source text."
   [text]
-  (max 1 (count (str/split (or text "") #"\n" -1))))
+  (cc-syntax/line-count text))
 
 (defn line-gutter
   "Render aligned monospace line numbers matching p-3 / leading-6."

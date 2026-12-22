@@ -1,12 +1,16 @@
 (ns easy-cv.ui.components.navigation
   "MD3 top bar, desktop pill nav, modal navigation drawer, and top-bar portal."
   (:require ["react-dom" :as rdom]
+            [cljs-components.headless.dialog :as cc-dlg]
+            [cljs-components.headless.navigation :as cc-nav]
             [clojure.string :as str]
             [easy-cv.ui.components.common :as common]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]
             [reagent.core :as r]
             [reitit.frontend.easy :as rfe]))
+
+(def ^:private nav-id "mobile-nav")
 
 (defn- cls
   [& parts]
@@ -142,19 +146,22 @@
 
 (defn- drawer-item
   [active-route {:nav/keys [route label icon]}]
-  (let [active? (= route (normalize-route active-route))]
-    [:a (cond-> {:href (safe-href route)
-                 :class (cls "flex items-center gap-3 min-h-11 px-4 py-2.5"
-                             "rounded-full text-sm font-medium"
-                             "transition-colors m3-interactive"
-                             (if active?
-                               (cls "cv-tonal-active"
-                                    t/md-secondary-container
-                                    "font-semibold")
-                               (cls "hover:bg-[var(--md-state-hover)]"
-                                    t/text-primary)))
-                 :on-click #(rf/dispatch [::close-drawer])}
-          active? (assoc :aria-current "page"))
+  (let [current (normalize-route active-route)
+        active? (= route current)
+        item {:nav/id route :nav/href (safe-href route)}
+        attrs (cc-nav/build-nav-link-attrs item current)
+        item-cls (cls "flex items-center gap-3 min-h-11 px-4 py-2.5"
+                      "rounded-full text-sm font-medium"
+                      "transition-colors m3-interactive"
+                      (if active?
+                        (cls "cv-tonal-active"
+                             t/md-secondary-container
+                             "font-semibold")
+                        (cls "hover:bg-[var(--md-state-hover)]"
+                             t/text-primary)))]
+    [:a (assoc attrs
+               :class item-cls
+               :on-click #(rf/dispatch [::close-drawer]))
      icon
      label]))
 
@@ -186,26 +193,38 @@
         (when (fn? (.-close el))
           (.close el))))))
 
+(defn- drawer-dialog-cls
+  []
+  (cls "fixed inset-y-0 left-0 m-0 p-0 max-h-none h-dvh"
+       "w-72 max-w-[85vw] rounded-r-2xl border-0 border-r"
+       "overflow-hidden backdrop:bg-black/35"
+       "open:flex open:flex-col m3-drawer-enter"
+       t/md-surface-container t/md-outline-variant))
+
+(defn- drawer-dialog-attrs
+  [open? on-close]
+  (let [base (cc-dlg/build-dialog-attrs
+              {:dialog/id (cc-nav/drawer-id nav-id)
+               :dialog/open? open?
+               :dialog/return-value ""}
+              {:dialog/aria-label "Navigation"})]
+    (assoc base
+           :data-testid "m3-navigation-drawer"
+           :class (drawer-dialog-cls)
+           :ref #(sync-dialog-state! % open?)
+           :on-cancel (fn [_] (on-close))
+           :on-close (fn [_] (on-close))
+           :on-click (fn [^js e]
+                       (when (identical? (.-target e) (.-currentTarget e))
+                         (on-close))))))
+
 (defn nav-drawer
   "Renders the M3 left-side modal navigation drawer using native <dialog>."
   ([active-route] (nav-drawer active-route nil))
   ([active-route drawer-footer]
    (let [open? @(rf/subscribe [::drawer-open?])
          on-close #(rf/dispatch [::close-drawer])]
-     [:dialog {:id "mobile-nav-drawer"
-               :data-testid "m3-navigation-drawer"
-               :aria-label "Navigation"
-               :class (cls "fixed inset-y-0 left-0 m-0 p-0 max-h-none h-dvh"
-                           "w-72 max-w-[85vw] rounded-r-2xl border-0 border-r"
-                           "overflow-hidden backdrop:bg-black/35"
-                           "open:flex open:flex-col m3-drawer-enter"
-                           t/md-surface-container t/md-outline-variant)
-               :ref #(sync-dialog-state! % open?)
-               :on-cancel (fn [_] (on-close))
-               :on-close (fn [_] (on-close))
-               :on-click (fn [^js e]
-                           (when (identical? (.-target e) (.-currentTarget e))
-                             (on-close)))}
+     [:dialog (drawer-dialog-attrs open? on-close)
       [drawer-panel active-route drawer-footer]])))
 
 (defn- menu-icon
@@ -219,18 +238,18 @@
   "Renders an MD3 navigation drawer trigger button."
   ([] (menu-button {}))
   ([{:keys [class]}]
-   (let [open? @(rf/subscribe [::drawer-open?])]
+   (let [open? @(rf/subscribe [::drawer-open?])
+         attrs (cc-nav/build-menu-trigger-attrs
+                {:nav/id nav-id :nav/drawer-open? open?}
+                {:nav/menu-label "Navigation"})
+         btn-cls (cls "w-9 h-9 rounded-full flex items-center"
+                      "justify-center m3-interactive"
+                      "hover:bg-[var(--md-state-hover)]"
+                      t/text-primary)]
      [:div {:class (cls "relative shrink-0" class)}
-      [:button {:type "button"
-                :class (cls "w-9 h-9 rounded-full flex items-center"
-                            "justify-center m3-interactive"
-                            "hover:bg-[var(--md-state-hover)]"
-                            t/text-primary)
-                :on-click #(rf/dispatch [::toggle-drawer])
-                :aria-expanded open?
-                :aria-controls "mobile-nav-drawer"
-                :aria-label "Navigation"
-                :title "Navigation"}
+      [:button (assoc attrs
+                      :class btn-cls
+                      :on-click #(rf/dispatch [::toggle-drawer]))
        [menu-icon]]])))
 
 (defn portal-to-top-bar
@@ -244,17 +263,18 @@
 
 (defn- desktop-nav-link
   [current {:nav/keys [route label icon]}]
-  (let [active? (= route current)]
-    [:a (cond-> {:href (safe-href route)
-                 :class (cls "inline-flex items-center gap-1.5 px-3 py-1.5"
-                             "rounded-full text-xs xl:text-sm whitespace-nowrap"
-                             "transition-colors m3-interactive"
-                             (if active?
-                               (cls "cv-tonal-active" "font-semibold")
-                               (cls "font-medium"
-                                    "hover:bg-[var(--md-state-hover)]"
-                                    t/text-primary)))}
-          active? (assoc :aria-current "page"))
+  (let [active? (= route current)
+        item {:nav/id route :nav/href (safe-href route)}
+        attrs (cc-nav/build-nav-link-attrs item current)
+        link-cls (cls "inline-flex items-center gap-1.5 px-3 py-1.5"
+                      "rounded-full text-xs xl:text-sm whitespace-nowrap"
+                      "transition-colors m3-interactive"
+                      (if active?
+                        (cls "cv-tonal-active" "font-semibold")
+                        (cls "font-medium"
+                             "hover:bg-[var(--md-state-hover)]"
+                             t/text-primary)))]
+    [:a (assoc attrs :class link-cls)
      icon
      [:span label]]))
 
