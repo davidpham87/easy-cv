@@ -1,6 +1,9 @@
 (ns easy-cv.ui.components.common
   "Reusable Reagent UI primitives styled with MD3 surfaces and theme vars."
-  (:require [clojure.string :as str]
+  (:require [cljs-components.style.unstyled]
+            [cljs-components.ui.badge :as cc-badge]
+            [cljs-components.ui.button :as cc-btn]
+            [clojure.string :as str]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]))
 
@@ -41,10 +44,10 @@
   (let [{:keys [variant disabled class size]} props
         clean (dissoc props :variant :class :size)
         final-cls (cls (button-classes variant disabled size) class)]
-    (into [:button (assoc clean
-                          :type (or (:type clean) "button")
-                          :class final-cls)]
-          children)))
+    (apply cc-btn/button
+           (assoc clean :skin :unstyled :slot-mode :replace
+                  :slots {:root final-cls})
+           children)))
 
 (defn button-info
   "Renders a compact informational pill action button."
@@ -59,21 +62,23 @@
   (let [base (cls "inline-flex items-center px-2.5 py-0.5 rounded-full"
                   "text-xs font-medium border m3-tonal-surface"
                   t/text-secondary t/md-outline-variant (:class props))]
-    (into [:span (assoc (dissoc props :class) :class base)] children)))
+    (apply cc-badge/badge
+           (assoc (dissoc props :class) :skin :unstyled :slot-mode :replace
+                  :slots {:root base})
+           children)))
 
 (defn help-button
   "Renders a subtle circular MD3 help icon link."
   [{:keys [href title aria-label class]}]
-  (let [label (or aria-label (str (or title "Help") " (opens in new tab)"))]
-    [:a {:href href
-         :target "_blank"
-         :rel "noopener noreferrer"
-         :aria-label label
-         :class (cls "inline-flex items-center justify-center rounded-full"
-                     "w-7 h-7 opacity-70 hover:opacity-100 m3-interactive"
-                     t/text-secondary class)
-         :title (or title "Help")}
-     [:span {:aria-hidden "true" :class "text-xs font-bold"} "?"]]))
+  (let [help-cls (cls "inline-flex items-center justify-center rounded-full"
+                      "w-7 h-7 opacity-70 hover:opacity-100 m3-interactive"
+                      t/text-secondary class)]
+    (cc-btn/help-button {:href href
+                         :title title
+                         :aria-label aria-label
+                         :skin :unstyled
+                         :slot-mode :replace
+                         :slots {:root help-cls}})))
 
 (defn- emit-change!
   [on-change on-change-event input-type e]
