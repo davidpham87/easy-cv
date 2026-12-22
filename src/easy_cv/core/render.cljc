@@ -4,10 +4,13 @@
             [easy-cv.core.render.html :as html]
             [easy-cv.core.render.latex :as latex]
             [easy-cv.core.render.markdown :as markdown]
-            [easy-cv.core.render.site :as site]))
+            [easy-cv.core.render.site :as site]
+            [easy-cv.core.web-cv :as web-cv]
+            [easy-cv.core.web-cv-adapter :as web-cv-adapter]))
 
 (defmulti render-cv
-  "Render a CanonicalCV to fmt (:html, :site, :latex, :markdown, :json-ld)."
+  "Render a CanonicalCV to fmt (:html, :site, :latex, :markdown, :json-ld,
+   :web-cv)."
   (fn [fmt _canonical _opts] fmt))
 
 (defmethod render-cv :html
@@ -29,6 +32,14 @@
 (defmethod render-cv :json-ld
   [_ canonical opts]
   (io/export-output :json-ld canonical opts))
+
+(defmethod render-cv :web-cv
+  [_ canonical opts]
+  (let [cfg (web-cv-adapter/canonical->web-config canonical opts)
+        gen (web-cv-adapter/web-config->generated-view cfg)]
+    {:web/config cfg
+     :web/generated gen
+     :web/config-json (web-cv/export-web-config-json cfg)}))
 
 (defmethod render-cv :default
   [fmt _ _]

@@ -1,8 +1,10 @@
 (ns easy-cv.core.web-cv
-  "Bidirectional Malli contract and JSON codecs between Easy CV and
-   davidpham87.github.io (data/cv.config.json and data/embedding-map.json)."
+  "Declarative Malli schemas, compiled JSON codecs, and referential
+   validation bridging Easy CV and davidpham87.github.io (cv.config.json,
+   cv.generated.json, and embedding-map.json)."
   (:require [easy-cv.core.schema :as schema]
             [malli.core :as m]
+            [malli.json-schema :as mjs]
             [malli.transform :as mt]
             #?(:clj [babashka.json :as json])))
 
@@ -11,7 +13,7 @@
   1)
 
 (def default-themes
-  "Default ordered theme identifiers supported by the CV website."
+  "Ordered theme identifiers supported by davidpham87.github.io."
   ["gemini" "apple" "cyberpunk" "mono" "sunset"])
 
 (def default-embedding-config
@@ -34,13 +36,13 @@
 (def ^:private NonBlankStr
   [:string {:min 1}])
 
-(def ^:private WebTagColl
-  [:or
-   [:set [:or :keyword NonBlankStr]]
-   [:vector [:or :keyword NonBlankStr]]])
-
 (def ^:private NumVal
   [:or :int :double])
+
+(def ^:private WebTagColl
+  [:or
+   [:set :keyword]
+   [:vector :keyword]])
 
 (def PersonLink
   "Structured social/contact link object used by the CV website."
@@ -65,13 +67,13 @@
 (def WebStyle
   "Open Malli schema for cv/style including available-themes."
   [:map
-   [:theme [:or NonBlankStr :keyword]]
-   [:layout [:or NonBlankStr :keyword]]
+   [:theme NonBlankStr]
+   [:layout NonBlankStr]
    [:font [:map
            [:heading NonBlankStr]
            [:body NonBlankStr]
            [:mono NonBlankStr]]]
-   [:available-themes [:vector [:or NonBlankStr :keyword]]]])
+   [:available-themes [:vector NonBlankStr]]])
 
 (def MediaAssetSpec
   "Declarative spec for an inline SVG or Three.js animated media asset."
@@ -81,6 +83,8 @@
    [:media/slot NonBlankStr]
    [:media/aspect-ratio NonBlankStr]
    [:media/theme-vars {:optional true} [:vector NonBlankStr]]
+   [:media/animation-classes {:optional true} [:vector NonBlankStr]]
+   [:media/stage-3d? {:optional true} :boolean]
    [:media/reduced-motion? {:optional true} :boolean]
    [:media/prompt NonBlankStr]
    [:media/negative-constraints {:optional true} [:vector NonBlankStr]]])
@@ -103,14 +107,14 @@
    [:org/id {:optional true} [:maybe :string]]
    [:org/name NonBlankStr]
    [:org/short-name {:optional true} [:maybe :string]]
-   [:org/type [:or NonBlankStr :keyword]]
+   [:org/type NonBlankStr]
    [:org/location {:optional true} [:maybe :string]]
    [:org/url {:optional true} [:maybe :string]]
    [:org/logo {:optional true} [:maybe :string]]
    [:org/image {:optional true} [:maybe :string]]])
 
 (def WebHighlight
-  "Website highlight entry: plain/markdown string or HistoryHighlight map."
+  "Highlight entry: unbounded markdown string or HistoryHighlight map."
   [:or NonBlankStr schema/HistoryHighlight])
 
 (def WebHistoryItem
@@ -197,7 +201,7 @@
 (def WebCVConfig
   "Open Malli contract for davidpham87.github.io data/cv.config.json."
   [:map
-   [:cv/id [:or :uuid :keyword NonBlankStr]]
+   [:cv/id [:or :uuid NonBlankStr]]
    [:cv/title NonBlankStr]
    [:cv/schema-version pos-int?]
    [:cv/style WebStyle]
@@ -213,6 +217,25 @@
    [:cv/overrides {:optional true} :map]
    [:cv/embedding EmbeddingConfig]
    [:cv/media {:optional true} [:vector MediaAssetSpec]]])
+
+(def WebGeneratedCV
+  "Open Malli contract for davidpham87.github.io data/cv.generated.json."
+  [:map
+   [:person :map]
+   [:hero :map]
+   [:workXp [:vector :map]]
+   [:workDesc [:vector :map]]
+   [:companies :map]
+   [:formalEdu [:vector :map]]
+   [:continuingEdu [:vector :map]]
+   [:skillsData :map]
+   [:progSkills [:map [:nodes [:vector :map]]]]
+   [:hardSkills [:vector :map]]
+   [:sections :map]
+   [:sectionOrder [:vector NonBlankStr]]
+   [:style WebStyle]
+   [:embedding EmbeddingConfig]
+   [:config {:optional true} WebCVConfig]])
 
 (def EmbeddingNode
   "Open Malli schema for one unit-sphere node in data/embedding-map.json."
@@ -255,7 +278,7 @@
    [:links [:vector EmbeddingLink]]])
 
 (defn kw->str-key
-  "Convert keyword key to full string preserving namespace (e.g. \"cv/id\")."
+  "Convert keyword key to full string preserving namespace."
   [k]
   (if (keyword? k) (subs (str k) 1) k))
 
@@ -264,60 +287,47 @@
   [k]
   (if (string? k) (keyword k) k))
 
-(def ^:private enum-kw-fields
-  #{:history/type :skill/kind :type})
+(def web-key-transformer
+  "Malli key transformer preserving qualified keyword namespaces."
+  (mt/key-transformer {:encode kw->str-key :decode str->kw-key}))
 
-(defn- encode-node
-  "Recursively convert Clojure keys/values into JSON-safe plain data."
-  [node]
-  (cond
-    (map? node)
-    (reduce-kv (fn [acc k v]
-                 (assoc acc (kw->str-key k) (encode-node v)))
-               {}
-               node)
-    (set? node) (mapv encode-node node)
-    (sequential? node) (mapv encode-node node)
-    (uuid? node) (str node)
-    (keyword? node) (subs (str node) 1)
-    :else node))
+(def web-json-transformer
+  "Declarative Malli JSON codec transformer for WebCVConfig.
+   Decode runs key-transformer first so json-transformer sees keyword keys;
+   encode reverses order so values serialize before keys stringify."
+  (mt/transformer web-key-transformer (mt/json-transformer)))
 
-(defn- decode-field
-  "Coerce decoded JSON field value by key for WebCVConfig schemas."
-  [k v]
-  (cond
-    (and (contains? enum-kw-fields k) (string? v)) (keyword v)
-    (and (#{:item/uuid :history/organization :cv/id} k) (string? v))
-    (or (parse-uuid v) v)
-    (and (= :item/tags k) (sequential? v)) (vec v)
-    :else v))
+(def encode-web-config
+  "Compiled Malli encoder: Clojure WebCVConfig -> JSON-ready map."
+  (m/encoder WebCVConfig web-json-transformer))
 
-(defn- decode-node
-  "Recursively convert JSON string-keyed maps into Clojure WebCVConfig maps."
-  [node]
-  (cond
-    (map? node)
-    (reduce-kv (fn [acc k v]
-                 (let [ck (str->kw-key k)]
-                   (assoc acc ck (decode-field ck (decode-node v)))))
-               {}
-               node)
-    (sequential? node) (mapv decode-node node)
-    :else node))
+(def decode-web-config
+  "Compiled Malli decoder: JSON-parsed map -> Clojure WebCVConfig."
+  (m/decoder WebCVConfig web-json-transformer))
 
-(defn encode-web-config
-  "Encode a Clojure WebCVConfig map to JSON-ready string-keyed data."
-  [config]
-  (-> (m/encode WebCVConfig config (mt/json-transformer))
-      encode-node))
+(def encode-generated-cv
+  "Compiled Malli encoder: WebGeneratedCV -> JSON-ready map."
+  (m/encoder WebGeneratedCV web-json-transformer))
 
-(defn decode-web-config
-  "Decode a JSON-parsed string-keyed map into a Clojure WebCVConfig map."
-  [raw]
-  (m/decode WebCVConfig (decode-node raw) (mt/json-transformer)))
+(def decode-generated-cv
+  "Compiled Malli decoder: JSON-parsed map -> Clojure WebGeneratedCV."
+  (m/decoder WebGeneratedCV web-json-transformer))
+
+(def encode-embedding-map
+  "Compiled Malli encoder: EmbeddingMap -> JSON-ready map."
+  (m/encoder EmbeddingMap web-json-transformer))
+
+(def decode-embedding-map
+  "Compiled Malli decoder: JSON-parsed map -> Clojure EmbeddingMap."
+  (m/decoder EmbeddingMap web-json-transformer))
+
+(defn web-config-json-schema
+  "Transform WebCVConfig Malli schema into a JSON Schema map."
+  []
+  (mjs/transform WebCVConfig))
 
 (defn- duplicate-uuids
-  "Return duplicate :item/uuid values across all keyed website collections."
+  "Return duplicate :item/uuid values across keyed website collections."
   [config]
   (let [colls [:cv/organizations :cv/history :cv/skills :cv/sections]
         uuids (->> colls (mapcat #(get config %)) (keep :item/uuid))]
@@ -340,8 +350,8 @@
 (defn- theme-ref-error
   "Return error message when default theme is absent from available-themes."
   [style]
-  (let [theme (some-> (:theme style) kw->str-key)
-        avail (into #{} (map kw->str-key) (:available-themes style))]
+  (let [theme (:theme style)
+        avail (set (:available-themes style))]
     (when (and theme (not (contains? avail theme)))
       (str "Default theme missing from available-themes: " theme))))
 
@@ -383,7 +393,7 @@
      :cljs (js/JSON.stringify (clj->js payload) nil 2)))
 
 (defn parse-web-config-json
-  "Parse JSON string into validated Clojure WebCVConfig result map."
+  "Decode and validate a cv.config.json string into {:ok? ...}."
   [text]
   (try
     (let [decoded (decode-web-config (parse-json-str text))

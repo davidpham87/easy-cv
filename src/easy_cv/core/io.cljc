@@ -7,6 +7,8 @@
             [easy-cv.core.bibtex :as bibtex]
             [easy-cv.core.schema :as schema]
             [easy-cv.core.schema-org :as schema-org]
+            [easy-cv.core.web-cv :as web-cv]
+            [easy-cv.core.web-cv-adapter :as web-cv-adapter]
             [malli.core :as m]
             [malli.transform :as mt]
             #?@(:clj [[babashka.json :as json]
@@ -177,8 +179,16 @@
   (or (:errors (ex-data e))
       [(or (ex-message e) "Parse failed")]))
 
+(defn- parse-web-cv-input
+  "Parse davidpham87.github.io cv.config.json into WebCVConfig or facts."
+  [text opts]
+  (let [res (web-cv/parse-web-config-json text)]
+    (if (and (:ok? res) (= :facts (:target opts)))
+      {:ok? true :io/data (web-cv-adapter/config->facts (:io/data res) opts)}
+      res)))
+
 (defn parse-input
-  "Parse text in fmt (:edn :yaml :json-ld :bibtex :csl-json) and validate."
+  "Parse text in fmt (:edn :yaml :json-ld :bibtex :csl-json :web-cv)."
   ([fmt text] (parse-input fmt text {}))
   ([fmt text opts]
    (try
@@ -188,14 +198,16 @@
        :json-ld (parse-json-ld-input text opts)
        :bibtex (parse-bibtex-input text)
        :csl-json (parse-csl-input text)
+       :web-cv (parse-web-cv-input text opts)
        {:ok? false :errors [(str "Unsupported input format: " fmt)]})
      (catch #?(:clj Exception :cljs :default) e
        {:ok? false :errors (format-ex-errors e)}))))
 
 (defn export-output
-  "Serialize payload to string in fmt (:edn :yaml :json-ld :bibtex :csl-json)."
+  "Serialize payload to string in fmt (:edn :yaml :json-ld :bibtex :csl-json
+   :web-cv)."
   ([fmt payload] (export-output fmt payload {}))
-  ([fmt payload _opts]
+  ([fmt payload opts]
    (case fmt
      :edn (pr-str payload)
      :yaml (write-yaml-str payload)
@@ -203,5 +215,11 @@
      :bibtex (bibtex/facts->bibtex payload)
      :csl-json (let [items (if (map? payload) [payload] payload)]
                  (write-json-str (mapv bibtex/fact->csl-json items)))
+     :web-cv (let [cfg (if (contains? payload :cv/sections)
+                         (if (contains? payload :cv/organizations)
+                           payload
+                           (web-cv-adapter/canonical->web-config payload opts))
+                         payload)]
+               (web-cv/export-web-config-json cfg))
      (throw (ex-info (str "Unsupported export format: " fmt)
                      {:fmt fmt})))))

@@ -1,5 +1,7 @@
 (ns easy-cv.core.media-prompts
-  "Optimal SVG and Three.js media prompt catalog and builder for the CV site."
+  "Optimal SVG and Three.js media prompt catalog aligned with
+   davidpham87.github.io (PR #17: Three.js-only graph, enlarged backdrop,
+   3D perspective media cards, and animated inline SVG logos)."
   (:require [clojure.string :as str]
             [easy-cv.core.schema :as schema]
             [easy-cv.core.web-cv :as web-cv]))
@@ -35,170 +37,155 @@
 (def ^:private svg-negatives
   ["No raster images or embedded base64 data URIs"
    "No external font/CDN URLs or <script> tags"
-   "No hard-coded opaque white/black backgrounds that break dark themes"
    "No text clipped near edges; keep >=10% safe padding"
-   "Avoid gratuitous filter blur bloat that slows scroll repaints"])
+   "Gate all CSS keyframe animations inside prefers-reduced-motion: no-pref"
+   "Avoid hard-coded opaque bg rects that fight dark/mono themes"])
 
 (def ^:private three-negatives
   ["No barrel import from 'three'; import only 'three/src/*'"
+   "No Cosmograph dependency; Three.js is the sole 3D renderer"
    "No external HDR/texture downloads or network fetches"
    "No unthrottled animation when prefers-reduced-motion: reduce"
-   "No memory leaks: dispose geometries, materials, textures, listeners"
-   "No DPR > 2.0 on high-density displays"])
+   "Dispose geometries, materials, textures, observers, and listeners"
+   "Cap devicePixelRatio <= 2.0"])
 
 (def media-specs
-  "Canonical catalog of SVG and Three.js media specs replacing raster assets."
+  "Canonical catalog of SVG and Three.js media specs (PR #17 aligned)."
   [{:media/id :hero-emblem
     :media/kind :threejs-scene
     :media/slot "hero-photo-wrapper (256x256px, 1:1 rounded square)"
     :media/aspect-ratio "1:1"
     :media/theme-vars shared-theme-vars
+    :media/stage-3d? true
     :media/reduced-motion? true
     :media/prompt
-    (str "Create a compact procedural Three.js hero centerpiece inside a "
-         "1:1 rounded container replacing a static portrait photo. Compose "
-         "a nested geodesic polyhedron core (IcosahedronGeometry detail 1) "
-         "wrapped by two tilted toroidal data rings (TorusGeometry) and a "
-         "subtle 120-point spherical particle halo using additive blending. "
-         "Drive slow harmonic rotation and pointer-parallax damping; bind "
-         "all colors to CSS vars (--color-primary, --color-accent) and "
-         "refresh on the cv:themechange event. Render a crisp static SVG "
-         "fallback when WebGL is unavailable or prefers-reduced-motion is "
-         "enabled.")
+    (str "Create a compact procedural Three.js centerpiece inside a 1:1 "
+         "rounded container replacing a static portrait photo. Compose a "
+         "nested geodesic polyhedron core (IcosahedronGeometry detail 1), "
+         "two tilted toroidal data rings (TorusGeometry), and a 120-point "
+         "spherical particle halo with AdditiveBlending. Refresh colors "
+         "on cv:themechange and render a static inline SVG fallback when "
+         "WebGL is unavailable or prefers-reduced-motion is enabled.")
     :media/negative-constraints three-negatives}
    {:media/id :ambient-background
     :media/kind :threejs-scene
     :media/slot "#bg-canvas (full-viewport 100vw x 100vh fixed backdrop)"
     :media/aspect-ratio "16:9"
     :media/theme-vars shared-theme-vars
+    :media/stage-3d? false
     :media/reduced-motion? true
     :media/prompt
-    (str "Upgrade the full-viewport Three.js #bg-canvas backdrop into a "
-         "depth-layered mathematical field: 24 low-opacity wireframe "
-         "Platonic solids (icosahedron, octahedron, tetrahedron, torus, "
-         "cube) plus a 200-particle BufferGeometry field bathed in "
-         "FogExp2 matched to --color-bg. Add subtle sinusoidal breathing "
-         "drift, horizontal wraparound, gentle camera Lissajous sway, and "
-         "instant palette updates on cv:themechange across all 5 themes. "
-         "Pause automatically when document.hidden is true.")
+    (str "Render the full-viewport Three.js #bg-canvas backdrop matching "
+         "PR #17: 28 low-opacity wireframe Platonic solids (icosahedron, "
+         "octahedron, tetrahedron, torus, cube; scale 1.8..6.2; opacity "
+         "0.12..0.26; spread 95x70x42; wrap X at +/-56; float amp 4.2) "
+         "plus 240 vertex-colored particles (size 0.38, opacity 0.55) "
+         "in FogExp2 matched to --color-bg. Pause on document.hidden and "
+         "update palette on cv:themechange across all 5 themes.")
     :media/negative-constraints three-negatives}
    {:media/id :embedding-sphere
     :media/kind :threejs-scene
-    :media/slot "#embedding-map (Cosmograph primary + Three.js fallback)"
+    :media/slot "#embedding-map (Three.js sole spherical graph renderer)"
     :media/aspect-ratio "4:3"
     :media/theme-vars ["--embedding-company" "--embedding-education"
                        "--embedding-skill" "--color-surface-sunken"]
+    :media/stage-3d? true
     :media/reduced-motion? true
     :media/prompt
-    (str "Design a GPU-friendly Three.js spherical embedding graph matching "
-         "the 256d EmbeddingGemma 2 -> 3D cosine UMAP unit-sphere layout. "
-         "Render a translucent latitude/longitude wireframe guide sphere, "
-         "radial-gradient CanvasTexture glowing node sprites scaled by "
-         "entity type (education > company > skill), and vertex-colored "
-         "LineSegments weighted by cosine similarity. Support both :type "
-         "and :spherical (longitude-hue/latitude-lightness) color modes, "
-         "smooth orbit drag, raycast hover/click picking, ResizeObserver, "
-         "and IntersectionObserver auto-pause off-screen.")
+    (str "Render the 256d EmbeddingGemma 2 -> 3D cosine UMAP centered "
+         "unit-sphere graph directly in Three.js (no Cosmograph). Draw a "
+         "translucent wireframe guide sphere, radial-gradient CanvasTexture "
+         "glowing Sprites sized by type (education > company > skill), and "
+         "vertex-colored LineSegments weighted by cosine similarity. Support "
+         "orbit drag, scroll/pinch/button/keyboard zoom (radius 2.4..22.0), "
+         "reset/focus camera, :type vs :spherical hue coloring, raycast "
+         "hover/click picking, ResizeObserver, and IntersectionObserver.")
     :media/negative-constraints three-negatives}
-   {:media/id :edu-ethz
-    :media/kind :svg-inline
-    :media/slot "edu-banner (ETH Zurich card, height 13rem, ~2:1)"
-    :media/aspect-ratio "2:1"
+   {:media/id :skill-category-logos
+    :media/kind :svg-logo
+    :media/slot "skill-logo (48x48px cards in src/cv/logos.cljs)"
+    :media/aspect-ratio "1:1"
     :media/theme-vars shared-theme-vars
+    :media/animation-classes ["logo-bar-1" "logo-bar-2" "logo-bar-3"
+                              "logo-pulse" "logo-bracket-l" "logo-bracket-r"
+                              "logo-meridian" "logo-heartbeat"
+                              "logo-spin-slow"]
+    :media/stage-3d? false
     :media/reduced-motion? true
     :media/prompt
-    (str "Generate a detailed layered inline SVG architectural illustration "
-         "(viewBox='0 0 800 400', preserveAspectRatio='xMidYMid slice') of "
-         "an alpine neoclassical university cupola rising above stepped "
-         "terraces and a subtle contour-plot / stochastic-grid sky, evoking "
-         "applied mathematics and statistical research in Zurich. Reserve "
-         "the bottom 32% with a soft dark scrim gradient for legible card "
-         "title overlay. Use semantic layer groups (<g id='sky|grid|"
-         "architecture|foreground'>) and CSS custom properties.")
+    (str "Generate 4 crisp animated inline SVG badges (viewBox='0 0 48 48', "
+         "rx=12): data-analysis (ascending gradient bars + trendline), "
+         "software-engineering (animated code brackets + slash), languages "
+         "(globe meridian + pulsing beacon), and personality (heart + slow "
+         "orbiting nodes). Hook motion to .logo-* CSS classes with "
+         "transform-box: fill-box and hover scale elevation.")
     :media/negative-constraints svg-negatives}
-   {:media/id :edu-udem
-    :media/kind :svg-inline
-    :media/slot "edu-banner (University of Montreal card, height 13rem, ~2:1)"
-    :media/aspect-ratio "2:1"
+   {:media/id :prog-lang-logos
+    :media/kind :svg-logo
+    :media/slot "prog-identity (40x40px badges in src/cv/logos.cljs)"
+    :media/aspect-ratio "1:1"
     :media/theme-vars shared-theme-vars
+    :media/animation-classes ["logo-float" "logo-float-rev"]
+    :media/stage-3d? false
     :media/reduced-motion? true
     :media/prompt
-    (str "Generate a detailed layered inline SVG architectural illustration "
-         "(viewBox='0 0 800 400') depicting a modernist hillside tower "
-         "framed by stylized maple foliage silhouettes and overlaid with "
-         "subtle bivariate copula contour lines and tail-dependence scatter "
-         "arcs in the sky. Keep the lower 32% calm and darkened via a "
-         "vertical scrim for white caption legibility.")
+    (str "Generate 9 compact inline SVG badges (viewBox='0 0 40 40', rx=10) "
+         "for programming languages (R, Python, VBA/Excel, C++, JavaScript, "
+         "SQL, LaTeX, Clojure(Script), Matlab) using distinct multi-stop "
+         "gradients, crisp geometric glyphs, and subtle .logo-float "
+         "keyframe bobbing paused under prefers-reduced-motion.")
     :media/negative-constraints svg-negatives}
-   {:media/id :edu-epfl
+   {:media/id :trait-cards-3d
     :media/kind :svg-inline
-    :media/slot "edu-banner (EPFL Lausanne card, height 13rem, ~2:1)"
+    :media/slot "about-card-media (Authentic/Helpful/Sound, 400x200, 11rem)"
     :media/aspect-ratio "2:1"
     :media/theme-vars shared-theme-vars
+    :media/animation-classes ["ill-prism-3d" "ill-ray-pulse" "ill-pulse-glow"
+                              "ill-orbit-a" "ill-orbit-b" "ill-heart-l"
+                              "ill-heart-r" "ill-beacon-swing" "ill-wave-a"
+                              "ill-wave-b" "ill-tower-3d" "ill-twinkle"]
+    :media/stage-3d? true
     :media/reduced-motion? true
     :media/prompt
-    (str "Generate a detailed layered inline SVG architectural illustration "
-         "(viewBox='0 0 800 400') capturing sweeping curved wave-roof "
-         "arches over a lakeside alpine horizon, interwoven with a crisp "
-         "finite-element triangular mesh and subtle PDE wave-equation "
-         "isolines. Use CSS variables for full light/dark theme adaptation "
-         "and a lower scrim for card title contrast.")
+    (str "Generate 3 layered inline SVG banners (viewBox='0 0 400 200', "
+         "preserveAspectRatio='xMidYMid slice') mounted inside 3D CSS "
+         "stage frames (.card-media-stage, .card-media-ring-3d, "
+         ".card-media-shine): Authentic (refracting glass prism + spectrum "
+         "rays), Helpful (interlocking hearts + dual orbital rings), and "
+         "Sound (lighthouse beacon + rhythmic wave layers). Prefer CSS "
+         "custom properties or dual-tone theme palettes with high contrast "
+         "in all 5 themes.")
     :media/negative-constraints svg-negatives}
-   {:media/id :trait-authentic
+   {:media/id :lang-banners-3d
     :media/kind :svg-inline
-    :media/slot "about-card-media (Authentic, height 11rem, 2:1)"
+    :media/slot "lang-card-media (FR/EN/DE/VI, 400x200, 9rem)"
     :media/aspect-ratio "2:1"
     :media/theme-vars shared-theme-vars
+    :media/animation-classes ["ill-twinkle" "ill-pulse-glow"]
+    :media/stage-3d? true
     :media/reduced-motion? true
     :media/prompt
-    (str "Generate a high-craft geometric inline SVG (viewBox='0 0 400 200') "
-         "symbolizing authenticity: a faceted optical glass prism splitting "
-         "one crisp incoming ray into clean, aligned harmonic beams with "
-         "exact internal refraction lines, concentric focal rings, and "
-         "subtle micro-dust motes. Add optional gentle CSS opacity pulse "
-         "disabled under prefers-reduced-motion.")
+    (str "Generate 4 cohesive 3D-framed inline SVG banners (viewBox='0 0 "
+         "400 200') for French (spire + curved tricolor bands), English "
+         "(clock tower + radial rays), German (six-column neoclassical gate "
+         "+ horizon waves), and Vietnamese (five-point golden star + lotus "
+         "petals). Wrap inside .card-media-stage with subtle hover shine "
+         "and motion disabled under prefers-reduced-motion.")
     :media/negative-constraints svg-negatives}
-   {:media/id :trait-helpful
+   {:media/id :edu-banners
     :media/kind :svg-inline
-    :media/slot "about-card-media (Helpful, height 11rem, 2:1)"
+    :media/slot "edu-banner (ETH Zurich/UdeM/EPFL, 800x400, 13rem)"
     :media/aspect-ratio "2:1"
     :media/theme-vars shared-theme-vars
+    :media/stage-3d? true
     :media/reduced-motion? true
     :media/prompt
-    (str "Generate a high-craft geometric inline SVG (viewBox='0 0 400 200') "
-         "symbolizing helpfulness and mentorship: two interlocking balanced "
-         "forms at the center of an orbital collaboration graph with dashed "
-         "meridian arcs, connected satellite nodes, and warm translucent "
-         "depth layering driven purely by --color-primary and --color-accent.")
-    :media/negative-constraints svg-negatives}
-   {:media/id :trait-sound
-    :media/kind :svg-inline
-    :media/slot "about-card-media (Sound judgment, height 11rem, 2:1)"
-    :media/aspect-ratio "2:1"
-    :media/theme-vars shared-theme-vars
-    :media/reduced-motion? true
-    :media/prompt
-    (str "Generate a high-craft geometric inline SVG (viewBox='0 0 400 200') "
-         "symbolizing sound judgment: a minimalist architectural lighthouse "
-         "casting crisp dual sweeping beams over rhythmic Bezier sea waves "
-         "and calibration horizon ticks, with delicate starfield vertices "
-         "and layered beam gradients referencing CSS custom properties.")
-    :media/negative-constraints svg-negatives}
-   {:media/id :lang-banners
-    :media/kind :svg-inline
-    :media/slot "lang-card-media (French/English/German/Vietnamese, 2:1)"
-    :media/aspect-ratio "2:1"
-    :media/theme-vars shared-theme-vars
-    :media/reduced-motion? true
-    :media/prompt
-    (str "Generate a cohesive 4-card inline SVG series (viewBox='0 0 400 "
-         "200', height 9rem) pairing iconic architectural/cultural geometry "
-         "with delicate typographic grid lines and muted theme-safe washes: "
-         "(1) French: lattice spire & Seine arch curves, (2) English: clock "
-         "tower dial & radial rays, (3) German: neoclassical six-column "
-         "gate & harmonic waves, (4) Vietnamese: five-point golden star & "
-         "layered lotus geometry. Bind structural strokes to --color-primary "
-         "and keep accent washes <=22% opacity so all 5 themes stay legible.")
+    (str "Generate 3 layered architectural inline SVG banners (viewBox="
+         "'0 0 800 400') replacing raster campus photos: ETH Zurich "
+         "(neoclassical cupola + stochastic grid sky), UdeM (hillside "
+         "tower + bivariate copula contours), and EPFL (wave-roof arches "
+         "+ finite-element mesh). Reserve lower 32% with a dark scrim "
+         "gradient for legible white title overlays.")
     :media/negative-constraints svg-negatives}
    {:media/id :org-logo-badge
     :media/kind :svg-logo
@@ -206,14 +193,12 @@
     :media/aspect-ratio "1:1"
     :media/theme-vars ["--color-primary" "--color-primary-soft"
                        "--color-surface"]
+    :media/stage-3d? false
     :media/reduced-motion? true
     :media/prompt
     (str "Provide a minimal geometric SVG monogram frame (viewBox='0 0 48 "
-         "48') for organizations lacking an official vector mark, rendering "
-         "crisp initials inside a rounded subtle-bordered badge with exact "
-         "optical centering and high contrast in light and dark themes. "
-         "Preserve official SVG marks (e.g. zkb.svg) unmodified where "
-         "available.")
+         "48') for organizations lacking an official SVG mark, preserving "
+         "official vector logos (e.g. zkb.svg) unmodified where available.")
     :media/negative-constraints svg-negatives}])
 
 (defn validate-media-spec
@@ -239,17 +224,20 @@
   ([spec {:keys [theme] :or {theme "gemini"}}]
    (let [pal (get theme-palettes theme (get theme-palettes "gemini"))
          vars-str (str/join ", " (:media/theme-vars spec))
-         neg-str (format-constraints spec)]
+         anim-str (when (seq (:media/animation-classes spec))
+                    (str "Animation classes: "
+                         (str/join ", " (:media/animation-classes spec))
+                         "\n"))]
      (str "Target: " (name (:media/kind spec))
           " (" (:media/aspect-ratio spec) ") — " (:media/slot spec) "\n"
           "Reference theme (" theme "): primary=" (:primary pal)
           ", accent=" (:accent pal) ", bg=" (:bg pal) "\n"
           "Theme CSS vars: " vars-str "\n"
-          "Reduced motion: " (if (:media/reduced-motion? spec)
-                               "MANDATORY (prefers-reduced-motion: reduce)"
-                               "Optional") "\n\n"
+          anim-str
+          "3D card stage: " (boolean (:media/stage-3d? spec)) "\n"
+          "Reduced motion: MANDATORY (prefers-reduced-motion: reduce)\n\n"
           "Prompt:\n" (:media/prompt spec) "\n\n"
-          "Hard constraints:\n" neg-str))))
+          "Hard constraints:\n" (format-constraints spec)))))
 
 (defn prompt-by-id
   "Lookup a media spec by :media/id and render its optimal prompt."

@@ -23,13 +23,19 @@
    :person/website       {}
    :person/summary       {}
    :person/location      {}
+   :person/job-title     {}
    :person/links         {:db/cardinality :db.cardinality/many}
 
+   :org/id               {}
    :org/name             {}
+   :org/short-name       {}
    :org/type             {}
    :org/location         {}
    :org/url              {}
+   :org/logo             {}
+   :org/image            {}
 
+   :history/id           {}
    :history/organization {:db/valueType :db.type/ref}
    :history/type         {}
    :history/title        {}
@@ -41,11 +47,26 @@
                           :db/isComponent true
                           :db/cardinality :db.cardinality/many}
    :history/location     {}
+   :history/skills       {:db/cardinality :db.cardinality/many}
+   :history/gpa          {}
+   :history/grades       {:db/cardinality :db.cardinality/many}
+   :history/image        {}
+   :history/platform     {}
+   :history/website      {}
+   :history/verification-url {}
    :highlight/text       {}
 
+   :skill/id             {}
    :skill/name           {:db/unique :db.unique/identity}
    :skill/category       {}
+   :skill/kind           {}
+   :skill/group          {}
    :skill/level          {}
+   :skill/years          {}
+   :skill/value          {}
+   :skill/packages       {}
+   :skill/projects       {}
+   :skill/url            {}
    :skill/description    {}
 
    :project/name         {}
@@ -89,6 +110,11 @@
    :cv/overrides         {}
    :cv/order             {}
    :cv/section-order     {}
+   :cv/sections          {}
+   :cv/skill-categories  {}
+   :cv/hero              {}
+   :cv/embedding         {}
+   :cv/media             {}
    :cv/style             {}
    :cv/theme             {}
    :cv/layout            {}
