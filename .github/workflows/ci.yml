@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main, master, release ]
 
+permissions:
+  contents: read
+
 jobs:
   clojure-test:
     runs-on: ubuntu-latest
@@ -17,7 +20,7 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
     - name: Install clojure tools
-      uses: DeLaGuardo/setup-clojure@13.8.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: 'latest'
     - name: Cache deps.edn, .shadow-cljs and node modules
@@ -47,7 +50,7 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
     - name: Install clojure tools
-      uses: DeLaGuardo/setup-clojure@13.8.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: 'latest'
     - name: Cache deps.edn and .cpcache
@@ -84,7 +87,7 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
     - name: Install clojure tools
-      uses: DeLaGuardo/setup-clojure@13.8.0
+      uses: DeLaGuardo/setup-clojure@904f30e4c15ed93873427f018aac3de830a2f04a # 13.8.0
       with:
         cli: 'latest'
     - name: Install Node.js
