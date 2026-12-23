@@ -1,6 +1,8 @@
 (ns easy-cv.ui.components.common
   "Reusable Reagent UI primitives styled with MD3 surfaces and theme vars."
   (:require [cljs-components.headless.tabs :as cc-tabs]
+            [cljs-components.headless.text-input :as cc-ti]
+            [cljs-components.style.core :as cc-style]
             [cljs-components.style.unstyled]
             [cljs-components.ui.badge :as cc-badge]
             [cljs-components.ui.button :as cc-btn]
@@ -8,7 +10,9 @@
             [cljs-components.ui.code-view :as cc-code]
             [cljs-components.ui.form :as cc-form]
             [cljs-components.ui.table :as cc-table]
+            [cljs-components.ui.text-input :as cc-in]
             [clojure.string :as str]
+            [easy-cv.core.syntax-highlight]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]))
 
@@ -125,21 +129,89 @@
                                                     "select" %))]
           children)))
 
+(defn- textarea-namespaced-props
+  [props]
+  (into {} (filter (fn [[k _]]
+                     (and (keyword? k) (#{"input" "rf"} (namespace k))))
+                   props)))
+
+(defn- textarea-flag-props
+  [{:keys [disabled readOnly read-only required maxLength max-length]}]
+  (let [ro (if (some? readOnly) readOnly read-only)
+        ml (if (some? maxLength) maxLength max-length)]
+    (cond-> {}
+      (some? disabled) (assoc :input/disabled? (boolean disabled))
+      (some? ro) (assoc :input/read-only? (boolean ro))
+      (some? required) (assoc :input/required? (boolean required))
+      (some? ml) (assoc :input/max-length ml))))
+
+(defn- compose-commit
+  [on-change-event on-commit]
+  (when (or on-change-event on-commit)
+    (fn [v]
+      (when on-change-event
+        (rf/dispatch (conj on-change-event v)))
+      (when on-commit (on-commit v)))))
+
+(defn textarea-ctrl-props
+  "Maps HTML/common textarea props to cljs-components controller props."
+  [{:keys [id name value placeholder aria-label on-change-event
+           on-commit on-key-down] :as props}
+   final-cls]
+  (let [commit-fn (compose-commit on-change-event on-commit)]
+    (cond-> (merge (textarea-namespaced-props props)
+                   (textarea-flag-props props)
+                   {:input/type :textarea :skin :unstyled
+                    :slot-mode :replace :slots {:root final-cls}})
+      id (assoc :input/id id)
+      name (assoc :input/name name)
+      (contains? props :value) (assoc :input/value value)
+      placeholder (assoc :input/placeholder placeholder)
+      aria-label (assoc :input/aria-label aria-label)
+      commit-fn (assoc :on-commit commit-fn)
+      on-key-down (assoc :on-key-down on-key-down))))
+
+(defn textarea-extra-attrs
+  "Extracts DOM attributes not forwarded by cljs-components build-input-attrs."
+  [props]
+  (let [dropped #{:class :value :placeholder :id :name :disabled
+                  :readOnly :read-only :required :maxLength :max-length
+                  :aria-label :on-change :on-change-event :on-commit
+                  :on-key-down :on-focus :on-blur :on-composition-start
+                  :on-composition-end :auto-grow? :skin :slot-mode :slots}]
+    (into {}
+          (remove (fn [[k _]]
+                    (or (contains? dropped k)
+                        (and (keyword? k)
+                             (#{"input" "rf"} (namespace k)))))
+                  props))))
+
+(defn- wrap-textarea-handlers
+  [handlers on-change]
+  (if on-change
+    (let [base-chg (:on-change handlers)]
+      (assoc handlers :on-change (fn [^js e] (base-chg e) (on-change e))))
+    handlers))
+
 (defn textarea
-  "Renders a monospace MD3 outlined textarea."
-  [{:keys [value on-change on-change-event placeholder class] :as props}]
+  "IME-safe MD3 textarea via with-input-controller + make-ctrl-attrs so
+  :data-testid, :style, caller :aria-describedby, and DOM :on-change stay
+  intact. Wires :on-change-event via :on-commit for IME/Escape consistency."
+  [{:keys [class on-change] :as props}]
   (let [base (cls "cv-field w-full rounded-2xl p-3.5 font-mono text-sm"
-                  "focus:ring-1 focus-visible:outline-2 focus-visible:outline-offset-2"
+                  "focus:ring-1 focus-visible:outline-2"
+                  "focus-visible:outline-offset-2"
                   t/ring-focus class)
-        clean (dissoc props :class :value :placeholder
-                      :on-change :on-change-event)]
-    [:textarea (assoc clean
-                      :class base
-                      :value value
-                      :placeholder placeholder
-                      :on-change #(emit-change! on-change
-                                                on-change-event
-                                                "textarea" %))]))
+        ta-props (textarea-ctrl-props props base)
+        extra (textarea-extra-attrs props)]
+    (cc-in/with-input-controller
+     ta-props
+     (fn [st handlers]
+       (let [slots (cc-style/resolve-slots ta-props :textarea st)
+             s-state (cc-ti/build-slot-state st ta-props)
+             s-attrs (cc-style/slot-attrs slots :root s-state)
+             h (wrap-textarea-handlers handlers on-change)]
+         [:textarea (cc-in/make-ctrl-attrs st ta-props h s-attrs extra)])))))
 
 (defn pre-block
   "Renders a preformatted scrollable MD3 code surface."

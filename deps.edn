@@ -14,7 +14,7 @@
   clj-commons/clj-yaml                {:mvn/version "1.0.29"}
   io.github.davidpham87/cljs-components
   {:git/url "https://github.com/davidpham87/cljs-components"
-   :git/sha "0d1a41f1ef7ec12b553e974923cbf5b08d6ad698"}}
+   :git/sha "33fa4673f4bcd115379ca55c252b0c8f7a37d14c"}}
 
  :aliases
  {:cljs

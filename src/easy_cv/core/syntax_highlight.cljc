@@ -1,6 +1,7 @@
 (ns easy-cv.core.syntax-highlight
-  "Pure lossless syntax tokenizer for EDN/Clojure, JSON/JSON-LD, and configs."
-  (:require [clojure.string :as str]
+  "Pure lossless syntax tokenizer registering dialects on cljs-components."
+  (:require [cljs-components.headless.syntax :as cc-syntax]
+            [clojure.string :as str]
             [malli.core :as m]))
 
 (def TokenType
@@ -34,12 +35,6 @@
         "\\b(?:true|false|nil)\\b|[()\\[\\]{}]|"
         "[A-Za-z_*!?<>=+$&-][A-Za-z0-9_*!?<>=+$.&/-]*|\\s+|[\\s\\S]")))
 
-(def ^:private json-re
-  (re-pattern
-   (str "(?:\"(?:\\\\.|[^\"\\\\])*\")|"
-        "-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?|"
-        "\\b(?:true|false|null)\\b|[\\{\\}\\[\\]]|[:,]|\\s+|[\\s\\S]")))
-
 (def ^:private tex-re
   (re-pattern
    (str "(?:%[^\\n]*)|(?:\\\\[A-Za-z@]+)|"
@@ -72,17 +67,25 @@
         "[+-]?\\d+(?:\\.\\d+)?|"
         "[\\{\\}\\[\\]:=,]|\\s+|[\\s\\S]")))
 
+(defmethod cc-syntax/normalize-format :latex [_] :latex)
+(defmethod cc-syntax/normalize-format :tex [_] :latex)
+(defmethod cc-syntax/normalize-format :html [_] :html)
+(defmethod cc-syntax/normalize-format :htm [_] :html)
+(defmethod cc-syntax/normalize-format :markdown [_] :markdown)
+(defmethod cc-syntax/normalize-format :md [_] :markdown)
+(defmethod cc-syntax/normalize-format :yaml [_] :text-kv)
+(defmethod cc-syntax/normalize-format :yml [_] :text-kv)
+(defmethod cc-syntax/normalize-format :bibtex [_] :text-kv)
+(defmethod cc-syntax/normalize-format :bib [_] :text-kv)
+(defmethod cc-syntax/normalize-format :csl-json [_] :json)
+(defmethod cc-syntax/normalize-format :text-kv [_] :text-kv)
+
 (defn normalize-format
-  "Normalize editor/inspector format keywords to highlighter dialects."
+  "Normalize editor/inspector format keywords to highlighter dialects.
+  Falls back to :edn when cljs-components returns :plain for unknown formats."
   [fmt]
-  (case fmt
-    (:edn :clojure :clj :cljs) :edn
-    (:json :json-ld :csl-json :json-schema) :json
-    (:latex :tex) :latex
-    (:html :htm) :html
-    (:markdown :md) :markdown
-    (:yaml :yml :bibtex :bib) :text-kv
-    :edn))
+  (let [norm (cc-syntax/normalize-format fmt)]
+    (if (= norm :plain) :edn norm)))
 
 (defn- number-token?
   [s]
@@ -102,26 +105,6 @@
     (number-token? s) :number
     (contains? edn-specials s) :special
     (re-matches #"[A-Za-z_*!?<>=+$&-].*" s) :symbol
-    :else :plain))
-
-(defn- next-colon?
-  "Return true when the next non-whitespace token after idx is a colon."
-  [chunks idx]
-  (loop [j (inc idx)]
-    (when (< j (count chunks))
-      (let [nx (nth chunks j)]
-        (if (str/blank? nx) (recur (inc j)) (= ":" nx))))))
-
-(defn- classify-json-chunk
-  "Classify JSON token at idx using next-colon lookahead for object keys."
-  [chunks idx chunk]
-  (cond
-    (str/starts-with? chunk "\"") (if (next-colon? chunks idx) :key :string)
-    (#{"true" "false" "null"} chunk) :boolean
-    (contains? #{"{" "}" "[" "]"} chunk) :bracket
-    (contains? #{":" ","} chunk) :punctuation
-    (str/blank? chunk) :whitespace
-    (number-token? chunk) :number
     :else :plain))
 
 (defn- classify-tex
@@ -176,27 +159,35 @@
   (mapv (fn [tok] {:tok/type (classify-fn tok) :tok/text tok})
         (re-seq re text)))
 
-(defn- tokenize-json
-  [text]
-  (let [chunks (vec (re-seq json-re text))]
-    (vec (map-indexed
-          (fn [i ch] {:tok/type (classify-json-chunk chunks i ch) :tok/text ch})
-          chunks))))
+(defn- tokenize-src
+  [re classify-fn src]
+  (let [s (or src "")]
+    (if (empty? s) [] (tokenize-with re classify-fn s))))
+
+(defmethod cc-syntax/tokenize-format :latex [_ src]
+  (tokenize-src tex-re classify-tex src))
+
+(defmethod cc-syntax/tokenize-format :html [_ src]
+  (tokenize-src html-re classify-html src))
+
+(defmethod cc-syntax/tokenize-format :markdown [_ src]
+  (tokenize-src md-re classify-md src))
+
+(defmethod cc-syntax/tokenize-format :text-kv [_ src]
+  (tokenize-src kv-re classify-kv src))
 
 (defn tokenize
-  "Tokenize text losslessly according to fmt."
+  "Tokenize text losslessly according to fmt.
+  Handles :edn locally to preserve ##Inf/##-Inf/##NaN :tag matching without
+  overriding cljs-components' built-in :edn defmethod; delegates all other
+  dialects through cljs-components.headless.syntax/tokenize."
   [fmt text]
-  (let [s (or text "")]
-    (if (empty? s)
-      []
-      (case (normalize-format fmt)
-        :edn (tokenize-with edn-re classify-edn s)
-        :json (tokenize-json s)
-        :latex (tokenize-with tex-re classify-tex s)
-        :html (tokenize-with html-re classify-html s)
-        :markdown (tokenize-with md-re classify-md s)
-        :text-kv (tokenize-with kv-re classify-kv s)
-        (tokenize-with edn-re classify-edn s)))))
+  (let [s (or text "")
+        norm (normalize-format fmt)]
+    (cond
+      (empty? s) []
+      (= :edn norm) (tokenize-with edn-re classify-edn s)
+      :else (cc-syntax/tokenize norm s))))
 
 (defn tokens-text
   "Reconstruct exact source string from token vector."
