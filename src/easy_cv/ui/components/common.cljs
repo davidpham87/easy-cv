@@ -12,6 +12,7 @@
             [cljs-components.ui.table :as cc-table]
             [cljs-components.ui.text-input :as cc-in]
             [clojure.string :as str]
+            [easy-cv.core.syntax-highlight]
             [easy-cv.ui.theme :as t]
             [re-frame.core :as rf]))
 
@@ -135,51 +136,55 @@
                    props)))
 
 (defn- textarea-flag-props
-  [{:keys [disabled readOnly read-only required maxLength max-length
-           auto-grow?]}]
+  [{:keys [disabled readOnly read-only required maxLength max-length]}]
   (let [ro (if (some? readOnly) readOnly read-only)
         ml (if (some? maxLength) maxLength max-length)]
     (cond-> {}
       (some? disabled) (assoc :input/disabled? (boolean disabled))
       (some? ro) (assoc :input/read-only? (boolean ro))
       (some? required) (assoc :input/required? (boolean required))
-      (some? ml) (assoc :input/max-length ml)
-      auto-grow? (assoc :input/auto-grow? true))))
+      (some? ml) (assoc :input/max-length ml))))
+
+(defn- compose-commit
+  [on-change-event on-commit]
+  (when (or on-change-event on-commit)
+    (fn [v]
+      (when on-change-event
+        (rf/dispatch (conj on-change-event v)))
+      (when on-commit (on-commit v)))))
 
 (defn textarea-ctrl-props
   "Maps HTML/common textarea props to cljs-components controller props."
-  [{:keys [id name value placeholder rows aria-label on-change-event
-           on-key-down] :as props}
+  [{:keys [id name value placeholder aria-label on-change-event
+           on-commit on-key-down] :as props}
    final-cls]
-  (cond-> (merge (textarea-namespaced-props props)
-                 (textarea-flag-props props)
-                 {:input/type :textarea :skin :unstyled
-                  :slot-mode :replace :slots {:root final-cls}})
-    id (assoc :input/id id)
-    name (assoc :input/name name)
-    (contains? props :value) (assoc :input/value value)
-    placeholder (assoc :input/placeholder placeholder)
-    rows (assoc :input/rows rows)
-    aria-label (assoc :input/aria-label aria-label)
-    on-change-event (assoc :on-change
-                           #(rf/dispatch (conj on-change-event %)))
-    on-key-down (assoc :on-key-down on-key-down)))
+  (let [commit-fn (compose-commit on-change-event on-commit)]
+    (cond-> (merge (textarea-namespaced-props props)
+                   (textarea-flag-props props)
+                   {:input/type :textarea :skin :unstyled
+                    :slot-mode :replace :slots {:root final-cls}})
+      id (assoc :input/id id)
+      name (assoc :input/name name)
+      (contains? props :value) (assoc :input/value value)
+      placeholder (assoc :input/placeholder placeholder)
+      aria-label (assoc :input/aria-label aria-label)
+      commit-fn (assoc :on-commit commit-fn)
+      on-key-down (assoc :on-key-down on-key-down))))
 
 (defn textarea-extra-attrs
   "Extracts DOM attributes not forwarded by cljs-components build-input-attrs."
   [props]
-  (let [dropped #{:class :value :placeholder :id :name :rows :disabled
+  (let [dropped #{:class :value :placeholder :id :name :disabled
                   :readOnly :read-only :required :maxLength :max-length
-                  :aria-label :on-change :on-change-event :on-key-down
-                  :auto-grow? :skin :slot-mode :slots}
-        extra (into {}
-                    (remove (fn [[k _]]
-                              (or (contains? dropped k)
-                                  (and (keyword? k)
-                                       (#{"input" "rf"} (namespace k)))))
-                            props))]
-    (cond-> extra
-      (:rows props) (assoc :rows (:rows props)))))
+                  :aria-label :on-change :on-change-event :on-commit
+                  :on-key-down :on-focus :on-blur :on-composition-start
+                  :on-composition-end :auto-grow? :skin :slot-mode :slots}]
+    (into {}
+          (remove (fn [[k _]]
+                    (or (contains? dropped k)
+                        (and (keyword? k)
+                             (#{"input" "rf"} (namespace k)))))
+                  props))))
 
 (defn- wrap-textarea-handlers
   [handlers on-change]
@@ -189,10 +194,9 @@
     handlers))
 
 (defn textarea
-  "Renders an IME-safe MD3 outlined textarea via cljs-components controller.
-  Uses with-input-controller + make-ctrl-attrs rather than cc-in/textarea
-  directly because cc-in/textarea omits :data-testid, :style, and caller
-  :aria-describedby and passes a string instead of a DOM event to :on-change."
+  "IME-safe MD3 textarea via with-input-controller + make-ctrl-attrs so
+  :data-testid, :style, caller :aria-describedby, and DOM :on-change stay
+  intact. Wires :on-change-event via :on-commit for IME/Escape consistency."
   [{:keys [class on-change] :as props}]
   (let [base (cls "cv-field w-full rounded-2xl p-3.5 font-mono text-sm"
                   "focus:ring-1 focus-visible:outline-2"
