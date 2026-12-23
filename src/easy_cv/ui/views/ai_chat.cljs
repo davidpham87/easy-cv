@@ -1,6 +1,7 @@
 (ns easy-cv.ui.views.ai-chat
   "Gemini-inspired MD3 AI Studio chat, document extraction, and job-tailoring view."
-  (:require [clojure.string :as str]
+  (:require [cljs-components.ui.text-input :as cc-in]
+            [clojure.string :as str]
             [easy-cv.core.ai-assistant :as ai]
             [easy-cv.fx.router :as fx-router]
             [easy-cv.ui.components.common :as common]
@@ -526,11 +527,14 @@
        :value chat-input
        :on-change-event [::ev/set-chat-input]
        :on-key-down (fn [^js e]
-                      (when (and (= "Enter" (.-key e))
-                                 (or (.-metaKey e) (.-ctrlKey e)))
-                        (.preventDefault e)
-                        (when-not (or generating? (str/blank? chat-input))
-                          (rf/dispatch [::ev/send-chat]))))}]
+                      (let [ke (cc-in/dom-key-event e)]
+                        (when (and (= "Enter" (:key ke))
+                                   (or (:meta? ke) (:ctrl? ke))
+                                   (not (:is-composing? ke))
+                                   (not= 229 (:key-code ke)))
+                          (.preventDefault e)
+                          (when-not (or generating? (str/blank? chat-input))
+                            (rf/dispatch [::ev/send-chat])))))}]
      [:p {:id "ai-chat-input-hint"
           :class (cls "text-[11px] mt-1 px-1" t/text-muted)}
       "Cmd/Ctrl+Enter to send"]]
