@@ -46,6 +46,14 @@
                    "Cross-Origin-Embedder-Policy" "require-corp"})
   (.end res body))
 
+(defn- relax-dev-csp
+  "Allows 'unsafe-eval' in served HTML so shadow-cljs dev builds load."
+  [file-path data]
+  (if (str/ends-with? file-path ".html")
+    (let [html (.toString data "utf8")]
+      (str/replace html "'wasm-unsafe-eval'" "'unsafe-eval' 'wasm-unsafe-eval'"))
+    data))
+
 (defn- serve-request!
   "Handles one static HTTP request under root."
   [root ^js req ^js res]
@@ -54,7 +62,8 @@
                  (fn [err data]
                    (if err
                      (send-response! res 404 "text/plain" "Not found")
-                     (send-response! res 200 (mime-for full) data))))
+                     (send-response! res 200 (mime-for full)
+                                     (relax-dev-csp full data)))))
     (send-response! res 403 "text/plain" "Forbidden")))
 
 (defn start-server!
