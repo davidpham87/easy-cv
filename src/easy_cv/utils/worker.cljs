@@ -1,6 +1,9 @@
 (ns easy-cv.utils.worker
-  "Transit JSON and core.async RPC worker bus with correlation IDs."
-  (:require [clojure.core.async :as a]
+  "Transit JSON codec + compatibility facade over cljs-worker."
+  (:require [cljs-worker.async :as wa]
+            [cljs-worker.browser :as wb]
+            [cljs-worker.protocol :as proto]
+            [clojure.core.async :as a]
             [cognitect.transit :as t]))
 
 (def ^:private default-timeout-ms 10000)
@@ -17,132 +20,92 @@
   [s]
   (t/read transit-reader s))
 
+(def transit-codec
+  "Shared Transit JSON codec reusing single reader/writer instances."
+  {:encode transit-encode
+   :decode transit-decode})
+
 (defn make-envelope
   "Creates a correlated RPC request envelope."
   ([op payload]
    (make-envelope (str (random-uuid)) op payload))
   ([msg-id op payload]
-   {:msg/id msg-id
-    :msg/op op
-    :msg/payload payload
-    :msg/reply-to nil}))
+   (proto/request-msg msg-id op payload)))
 
 (defn reply-envelope
   "Creates a correlated RPC response envelope."
   [reply-to op payload]
-  {:msg/id (str (random-uuid))
-   :msg/op op
-   :msg/payload payload
-   :msg/reply-to reply-to})
+  (proto/reply-msg reply-to op payload))
 
-(defn- decode-event
-  [e]
-  (transit-decode (.-data e)))
-
-(defn- pop-pending!
-  [pending-atom msg-id]
-  (let [[prev _] (swap-vals! pending-atom dissoc msg-id)]
-    (get prev msg-id)))
-
-(defn- deliver-reply!
-  [pending-atom on-event msg]
-  (if-let [reply-id (:msg/reply-to msg)]
-    (when-let [ch (pop-pending! pending-atom reply-id)]
-      (a/put! ch msg)
-      (a/close! ch))
-    (when on-event
-      (on-event msg))))
-
-(defn- fail-all-pending!
-  [pending-atom err-msg]
-  (let [[prev _] (swap-vals! pending-atom (constantly {}))]
-    (doseq [[_ ch] prev]
-      (a/put! ch err-msg)
-      (a/close! ch))))
-
-(defn- attach-message-listener!
-  [w on-message out-chan]
-  (.addEventListener
-   w "message"
-   (fn [e]
-     (let [msg (decode-event e)]
-       (if on-message (on-message msg) (a/put! out-chan msg))))))
-
-(defn- attach-error-listener!
-  [w on-error out-chan]
-  (.addEventListener
-   w "error"
-   (fn [e]
-     (let [err {:msg/op :worker/error
-                :msg/payload {:error/message (.-message e)}}]
-       (if on-error
-         (on-error err)
-         (when out-chan (a/put! out-chan err)))))))
+(defn- normalize-reply-op
+  [msg]
+  (if-let [code (get-in msg [:msg/error :error/code])]
+    (assoc msg :msg/op code)
+    msg))
 
 (defn create-worker!
   "Spawns a Web Worker from url (or custom :worker/factory) with Transit."
   ([url]
    (create-worker! url {}))
-  ([url {:worker/keys [factory on-message on-error]
-         :or {factory #(js/Worker. %)}}]
-   (let [w (factory url)
-         out-chan (when-not on-message (a/chan 16))]
-     (attach-message-listener! w on-message out-chan)
-     (attach-error-listener! w on-error out-chan)
-     (cond-> {:worker/instance w}
-       out-chan (assoc :worker/out-chan out-chan)))))
+  ([url {:worker/keys [factory on-message on-error module?]}]
+   (let [source (if factory
+                  {:source/type :factory :source/fn factory}
+                  {:source/type :url :source/url url})
+         opts   (cond-> {:worker/source source
+                         :worker/codec  transit-codec
+                         :worker/module? (boolean module?)}
+                  on-message (assoc :worker/on-event on-message)
+                  on-error   (assoc :worker/on-status
+                                    (fn [st err]
+                                      (when (= st :error) (on-error err)))))]
+     (if on-message
+       (let [h (wb/spawn-worker! opts)]
+         (assoc h :worker/handle h))
+       (let [h (wa/spawn-worker-chan! (assoc opts :worker/event-buf 16))]
+         (assoc h :worker/handle h :worker/out-chan (:worker/event-chan h)))))))
 
 (defn post-message!
-  "Posts a Transit-encoded message to the worker."
-  [{:worker/keys [instance]} message]
-  (.postMessage instance (transit-encode message)))
+  "Posts a Transit-encoded message (supporting Transferables) to the worker."
+  [w message]
+  (let [target (if (:worker/ctx w)
+                 (get-in w [:worker/ctx :instance])
+                 (:worker/instance w))]
+    (wb/post-frame! target transit-codec message)))
 
 (defn create-rpc-bus!
-  "Creates a correlated RPC bus wrapping a Web Worker."
-  [url {:worker/keys [factory on-event]}]
-  (let [pending-atom (atom {})
-        w-rec (create-worker!
-               url
-               {:worker/factory (or factory #(js/Worker. %))
-                :worker/on-message #(deliver-reply! pending-atom on-event %)
-                :worker/on-error #(fail-all-pending! pending-atom %)})]
-    (assoc w-rec :worker/pending pending-atom)))
+  "Creates a correlated RPC bus wrapping a Web Worker via cljs-worker."
+  [url {:worker/keys [factory on-event module?]}]
+  (let [source (if factory
+                 {:source/type :factory :source/fn factory}
+                 {:source/type :url :source/url url})
+        h      (wb/spawn-worker!
+                {:worker/source   source
+                 :worker/codec    transit-codec
+                 :worker/module?  (boolean module?)
+                 :worker/on-event on-event})]
+    (assoc h :worker/handle h)))
 
 (defn request!
-  "Sends an RPC request and returns a channel resolving to the reply."
+  "Sends an RPC request and returns a core.async channel for the reply."
   ([bus op payload]
    (request! bus op payload default-timeout-ms))
-  ([{:worker/keys [pending] :as bus} op payload timeout-ms]
-   (let [env (make-envelope op payload)
-         msg-id (:msg/id env)
-         reply-ch (a/chan 1)
-         out-ch (a/chan 1)
-         t-ch (a/timeout timeout-ms)]
-     (swap! pending assoc msg-id reply-ch)
-     (post-message! bus env)
-     (a/go
-       (let [[val port] (a/alts! [reply-ch t-ch])]
-         (if (= port t-ch)
-           (do (pop-pending! pending msg-id)
-               (a/>! out-ch {:msg/op :worker/timeout :msg/reply-to msg-id}))
-           (when val (a/>! out-ch val)))
-         (a/close! out-ch)))
-     out-ch)))
+  ([bus op payload timeout-ms]
+   (let [ch  (a/chan 1)
+         h   (or (:worker/handle bus) bus)]
+     (wb/send! h {:op         op
+                  :payload    payload
+                  :timeout-ms timeout-ms
+                  :on-done    (fn [msg]
+                                (a/put! ch (normalize-reply-op msg))
+                                (a/close! ch))})
+     ch)))
 
 (defn cancel!
   "Cancels an in-flight RPC request and notifies the worker."
-  [{:worker/keys [pending] :as bus} msg-id]
-  (when-let [ch (pop-pending! pending msg-id)]
-    (a/put! ch {:msg/op :worker/cancelled :msg/reply-to msg-id})
-    (a/close! ch))
-  (post-message! bus (make-envelope :worker/cancel {:msg/id msg-id})))
+  [bus msg-id]
+  (wb/cancel! (or (:worker/handle bus) bus) msg-id))
 
 (defn terminate!
-  "Terminates the worker and closes all pending RPC channels."
-  [{:worker/keys [instance out-chan pending]}]
-  (when pending
-    (fail-all-pending! pending {:msg/op :worker/terminated}))
-  (when out-chan
-    (a/close! out-chan))
-  (when instance
-    (.terminate instance)))
+  "Terminates the worker and fails all pending RPC channels."
+  [bus]
+  (wb/terminate! (or (:worker/handle bus) bus)))

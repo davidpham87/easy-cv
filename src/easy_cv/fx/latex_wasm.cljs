@@ -1,6 +1,7 @@
 (ns easy-cv.fx.latex-wasm
   "Re-frame effect handler wrapping texlyre-busytex for in-browser LaTeX WASM."
   (:require ["texlyre-busytex" :refer [BusyTexRunner LuaLatex PdfLatex XeLatex]]
+            [cljs-worker.browser :as wb]
             [clojure.string :as str]
             [easy-cv.core.latex-wasm :as lw]
             [re-frame.core :as rf]))
@@ -10,11 +11,7 @@
 (defn resolve-asset-url
   "Resolve a relative asset path against document.baseURI when available."
   [rel-path]
-  (if (and (exists? js/document)
-           (not-empty (.-baseURI js/document))
-           (exists? js/URL))
-    (.-href (js/URL. rel-path (.-baseURI js/document)))
-    rel-path))
+  (wb/resolve-asset-url rel-path))
 
 (defn- default-base-path
   []

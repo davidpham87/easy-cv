@@ -1,6 +1,7 @@
 (ns easy-cv.fx.persistence
   "Re-frame effect handlers for worker RPC, persistence, and downloads."
-  (:require [clojure.core.async :as a]
+  (:require [cljs-worker.browser :as wb]
+            [clojure.core.async :as a]
             [easy-cv.utils.worker :as worker]
             [re-frame.core :as rf]))
 
@@ -9,11 +10,7 @@
 (defn resolve-asset-url
   "Resolve a relative asset path against document.baseURI when available."
   [rel-path]
-  (if (and (exists? js/document)
-           (not-empty (.-baseURI js/document))
-           (exists? js/URL))
-    (.-href (js/URL. rel-path (.-baseURI js/document)))
-    rel-path))
+  (wb/resolve-asset-url rel-path))
 
 (defn- default-worker-url
   []

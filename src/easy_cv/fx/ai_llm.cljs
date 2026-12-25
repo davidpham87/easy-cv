@@ -2,7 +2,8 @@
   "Re-frame effect handlers wrapping public/ai-worker.js (Gemma 4 / SmolLM2 /
    MediaPipe DecisionMaker), Chrome Built-in AI (window.LanguageModel), and
    browser Cache Storage inspection for cached model weights."
-  (:require [clojure.string :as str]
+  (:require [cljs-worker.browser :as wb]
+            [clojure.string :as str]
             [easy-cv.core.ai.catalog :as catalog]
             [re-frame.core :as rf]))
 
@@ -20,11 +21,7 @@
   "Resolve a relative asset path against document.baseURI when available
    (supports root and GitHub Pages subpath hosting like /easy-cv/)."
   [rel-path]
-  (if (and (exists? js/document)
-           (not-empty (.-baseURI js/document))
-           (exists? js/URL))
-    (.-href (js/URL. rel-path (.-baseURI js/document)))
-    rel-path))
+  (wb/resolve-asset-url rel-path))
 
 (defn- next-req-id!
   [prefix]
@@ -108,7 +105,8 @@
     :payload (fn [msg]
                {:req-id (:reqId msg)
                 :engine (:engine msg)
-                :scores (:scores msg)})}
+                :scores (some-> (:scores msg)
+                                (js->clj :keywordize-keys true))})}
 
    "decision-error"
    {:slot :req-or-decision
@@ -132,25 +130,87 @@
                          (get-in callbacks [:decision cb-key]))
     nil))
 
+(declare cancel-all-token-pumps!)
+
 (defn- reset-worker!
   []
+  (cancel-all-token-pumps!)
   (when-let [^js w @worker-atom]
     (try (.terminate w) (catch :default _ nil)))
   (reset! worker-atom nil)
   (reset! callbacks-atom {:llm nil :decision nil :requests {}}))
 
+(def ^:private shallow-ai-codec
+  "Shallow JS adapter translating ai-worker.js headers without deep js->clj."
+  (wb/make-shallow-js-codec
+   {:to-wire   clj->js
+    :from-wire (fn [^js raw]
+                 {:type     (.-type raw)
+                  :reqId    (.-reqId raw)
+                  :modelId  (.-modelId raw)
+                  :device   (.-device raw)
+                  :engine   (.-engine raw)
+                  :text     (.-text raw)
+                  :aborted  (.-aborted raw)
+                  :error    (.-error raw)
+                  :scores   (.-scores raw)
+                  :phase    (.-phase raw)
+                  :status   (.-status raw)
+                  :file     (.-file raw)
+                  :progress (.-progress raw)
+                  :loaded   (.-loaded raw)
+                  :total    (.-total raw)})}))
+
+(defonce ^:private token-pumps-atom (atom {}))
+
+(defn- flush-token-pump!
+  [req-id]
+  (when-let [pump (get @token-pumps-atom req-id)]
+    (swap! token-pumps-atom dissoc req-id)
+    ((:flush! pump))))
+
+(defn- cancel-all-token-pumps!
+  []
+  (doseq [[_ pump] @token-pumps-atom]
+    ((:cancel! pump)))
+  (reset! token-pumps-atom {}))
+
+(defn- push-token!
+  [req-id cb fallback text]
+  (when (and req-id (not-empty text))
+    (let [pump (or (get @token-pumps-atom req-id)
+                   (let [p (wb/create-stream-pump
+                            {:mode     :raf
+                             :strategy :concat
+                             :on-flush #(dispatch-ev!
+                                         cb fallback
+                                         {:req-id req-id :text %})})]
+                     (swap! token-pumps-atom assoc req-id p)
+                     p))]
+      ((:push! pump) text))))
+
 (defn- handle-worker-message!
   [^js event]
   (when-let [raw (.-data event)]
-    (let [msg (js->clj raw :keywordize-keys true)]
+    (let [msg (wb/decode-frame shallow-ai-codec raw)]
       (when-let [route (get message-routes (:type msg))]
-        (let [req-id (:reqId msg)
-              cb (resolve-callback @callbacks-atom req-id route)]
-          (when (= "worker-error" (:type msg))
-            (swap! callbacks-atom assoc :requests {}))
-          (when (and (:terminal? route) req-id)
-            (swap! callbacks-atom update :requests dissoc req-id))
-          (dispatch-ev! cb (:fallback route) ((:payload route) msg)))))))
+        (let [t      (:type msg)
+              req-id (:reqId msg)
+              cb     (resolve-callback @callbacks-atom req-id route)]
+          (cond
+            (= "token" t)
+            (push-token! req-id cb (:fallback route) (:text msg))
+
+            :else
+            (do
+              (when (= "worker-error" t)
+                (cancel-all-token-pumps!)
+                (swap! callbacks-atom assoc :requests {}))
+              (when (and (:terminal? route) req-id)
+                (flush-token-pump! req-id)
+                (swap! callbacks-atom update :requests dissoc req-id))
+              (dispatch-ev! cb (:fallback route)
+                            ((:payload route) msg)))))))))
 
 (defn- handle-worker-error!
   [^js err]
