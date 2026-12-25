@@ -39,6 +39,8 @@
         gen (web-cv-adapter/web-config->generated-view cfg)]
     {:web/config cfg
      :web/generated gen
+     :web/config-edn (web-cv/export-web-config-edn cfg)
+     :web/generated-edn (pr-str gen)
      :web/config-json (web-cv/export-web-config-json cfg)}))
 
 (defmethod render-cv :default

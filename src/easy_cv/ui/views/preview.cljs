@@ -98,7 +98,8 @@
     (cond
       (string? v) v
       (= :latex tab) (str (:tex v) "\n\n% --- BibTeX ---\n" (:bib v))
-      (= :web-cv tab) (or (:web/config-json v)
+      (= :web-cv tab) (or (:web/config-edn v)
+                          (:web/config-json v)
                           (when-let [err (:web/error v)] (str "Error: " err))
                           "")
       (= :site tab)

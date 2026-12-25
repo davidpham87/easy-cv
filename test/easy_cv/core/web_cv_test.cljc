@@ -94,12 +94,16 @@
 
 (deftest generated-view-compiler-test
   (testing "web-config->generated-view conforms to WebGeneratedCV"
-    (let [view (adapter/web-config->generated-view sample-web-config)]
+    (let [view (adapter/web-config->generated-view sample-web-config)
+          edn-str (web-cv/export-web-config-edn sample-web-config)
+          edn-parsed (web-cv/parse-web-config-edn edn-str)]
       (is (m/validate web-cv/WebGeneratedCV view))
-      (is (= "Ada" (get-in view [:person :firstName])))
-      (is (= "Online" (get-in view [:continuingEdu 0 :plateform])))
-      (is (= 1 (count (get-in view [:progSkills :nodes]))))
-      (is (= "01.2022 -" (get-in view [:workXp 0 :job-date]))))))
+      (is (= "Ada" (get-in view [:person :first-name])))
+      (is (= "Online" (get-in view [:continuing-edu 0 :plateform])))
+      (is (= 1 (count (get-in view [:prog-skills :nodes]))))
+      (is (= "01.2022 -" (get-in view [:work-xp 0 :job-date])))
+      (is (true? (:ok? edn-parsed)))
+      (is (= sample-web-config (:io/data edn-parsed))))))
 
 (deftest ref-integrity-rejections-test
   (testing "Referential integrity catches bad orgs, dup UUIDs, bad themes"

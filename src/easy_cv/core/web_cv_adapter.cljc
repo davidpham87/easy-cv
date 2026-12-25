@@ -331,7 +331,7 @@
        :cljs (js/parseInt (subs s 0 4) 10))))
 
 (defn- work-entry-view
-  "Compile one work HistoryItem into [workXp workDesc company-entry]."
+  "Compile one work HistoryItem into [work-xp work-desc company-entry]."
   [w org-by-id]
   (let [org (get org-by-id (:history/organization w))
         cname (:org/name org)
@@ -346,11 +346,11 @@
       :website (or (:org/url org) "")}
      {:company cname
       :html-text (mapv highlight->str (:history/highlights w))}
-     [cname {:shortName (or (:org/short-name org) cname)
+     [cname {:short-name (or (:org/short-name org) cname)
              :logo (:org/logo org)}]]))
 
 (defn- build-work-views
-  "Compile work history entries into [workXp workDesc companies]."
+  "Compile work history entries into [work-xp work-desc companies]."
   [work org-by-id]
   (let [entries (mapv #(work-entry-view % org-by-id) work)]
     [(mapv first entries)
@@ -358,7 +358,7 @@
      (into {} (map #(nth % 2)) entries)]))
 
 (defn- formal-edu-view
-  "Compile one :education HistoryItem into a formalEdu view map."
+  "Compile one :education HistoryItem into a formal-edu view map."
   [e org-by-id]
   (let [org (get org-by-id (:history/organization e))]
     {:degree (:history/title e)
@@ -374,7 +374,7 @@
      :website (or (:history/website e) (:org/url org))}))
 
 (defn- continuing-edu-view
-  "Compile one :credential HistoryItem into a continuingEdu view map."
+  "Compile one :credential HistoryItem into a continuing-edu view map."
   [c org-by-id]
   (let [org (get org-by-id (:history/organization c))]
     {:description (mapv highlight->str (:history/highlights c))
@@ -387,7 +387,7 @@
      :website (or (:history/website c) (:org/url org))}))
 
 (defn- build-edu-views
-  "Compile education and credential entries into [formalEdu continuingEdu]."
+  "Compile education and credential entries into [formal-edu continuing-edu]."
   [hist org-by-id]
   [(mapv #(formal-edu-view % org-by-id)
          (filter #(= :education (:history/type %)) hist))
@@ -395,7 +395,7 @@
          (filter #(= :credential (:history/type %)) hist))])
 
 (defn- skills-category-map
-  "Build skillsData map keyed by category string."
+  "Build skills-data map keyed by category string."
   [config skills]
   (into {}
         (for [[k meta] (:cv/skill-categories config)
@@ -418,7 +418,7 @@
                {:name (:skill/name s) :xp (or (:skill/years s) 0)
                 :value (or (:skill/value s) 0) :packages (:skill/packages s)
                 :projects (:skill/projects s) :level (:skill/level s)
-                :levelUrl (:skill/url s)})
+                :level-url (:skill/url s)})
         hard (for [s skills :when (= :competency (:skill/kind s))]
                {:subject (:skill/name s) :level (str (or (:skill/level s) 0))
                 :desc (:skill/description s)
@@ -426,12 +426,12 @@
     [(skills-category-map config skills) {:nodes (vec prog)} (vec hard)]))
 
 (defn- person-view
-  "Compile WebPerson into the cv.generated.json person map."
+  "Compile WebPerson into the cv.generated.edn person map."
   [p]
   (let [names (str/split (str/trim (:person/name p)) #"\s+")]
-    {:name (:person/name p) :firstName (first names)
-     :lastName (str/join " " (rest names))
-     :jobTitle (:person/job-title p) :email (:person/email p)
+    {:name (:person/name p) :first-name (first names)
+     :last-name (str/join " " (rest names))
+     :job-title (:person/job-title p) :email (:person/email p)
      :website (:person/website p) :summary (:person/summary p)
      :location (:person/location p) :links (vec (:person/links p))}))
 
@@ -443,11 +443,11 @@
                    {:eyebrow (:section/eyebrow s)
                     :title (:section/title s)
                     :subtitle (:section/subtitle s)
-                    :navLabel (:section/nav-label s)}]))
+                    :nav-label (:section/nav-label s)}]))
         sections))
 
 (defn web-config->generated-view
-  "Compile WebCVConfig into WebGeneratedCV (data/cv.generated.json)."
+  "Compile WebCVConfig into WebGeneratedCV (data/cv.generated.edn)."
   [config]
   (let [org-by-id (into {} (map (juxt :item/uuid identity))
                         (:cv/organizations config))
@@ -456,9 +456,9 @@
         [formal cont] (build-edu-views (:cv/history config) org-by-id)
         [sdata prog hard] (build-skill-views config)]
     {:person (person-view (:cv/person config))
-     :hero (or (:cv/hero config) {}) :workXp work-xp :workDesc work-desc
-     :companies companies :formalEdu formal :continuingEdu cont
-     :skillsData sdata :progSkills prog :hardSkills hard
+     :hero (or (:cv/hero config) {}) :work-xp work-xp :work-desc work-desc
+     :companies companies :formal-edu formal :continuing-edu cont
+     :skills-data sdata :prog-skills prog :hard-skills hard
      :sections (sections-view-map (:cv/sections config))
-     :sectionOrder (:cv/section-order config) :style (:cv/style config)
+     :section-order (:cv/section-order config) :style (:cv/style config)
      :embedding (:cv/embedding config) :config config}))

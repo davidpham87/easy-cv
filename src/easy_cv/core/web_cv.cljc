@@ -2,14 +2,16 @@
   "Declarative Malli schemas, compiled JSON codecs, and referential
    validation bridging Easy CV and davidpham87.github.io (cv.config.json,
    cv.generated.json, and embedding-map.json)."
-  (:require [easy-cv.core.schema :as schema]
+  (:require #?(:clj [clojure.edn :as edn]
+               :cljs [cljs.reader :as reader])
+            [easy-cv.core.schema :as schema]
             [malli.core :as m]
             [malli.json-schema :as mjs]
             [malli.transform :as mt]
             #?(:clj [babashka.json :as json])))
 
 (def web-schema-version
-  "Canonical schema version for cv.config.json interop."
+  "Canonical schema version for cv.config.edn / cv.config.json interop."
   1)
 
 (def default-themes
@@ -19,19 +21,19 @@
 (def default-embedding-config
   "Default EmbeddingGemma 2 + 3D cosine UMAP settings for cv/embedding."
   {:model "google/embeddinggemma-2"
-   :onnxModel "onnx-community/embeddinggemma-2-ONNX"
+   :onnx-model "onnx-community/embeddinggemma-2-ONNX"
    :dimension 256
    :dtype "int8"
    :quantization "symmetric-per-vector"
    :projection "umap"
    :autoload true
-   :umap {:nComponents 3
-          :nNeighbors 8
-          :nEpochs 300
-          :minDist 0.15
+   :umap {:n-components 3
+          :n-neighbors 8
+          :n-epochs 300
+          :min-dist 0.15
           :spread 1
           :metric "cosine"
-          :randomState 42}})
+          :random-state 42}})
 
 (def ^:private NonBlankStr
   [:string {:min 1}])
@@ -95,9 +97,9 @@
    [:greeting {:optional true} [:maybe :string]]
    [:title {:optional true} [:maybe :string]]
    [:photo {:optional true} [:maybe :string]]
-   [:photoBadge {:optional true} [:maybe :string]]
-   [:primaryCta {:optional true} [:maybe :string]]
-   [:secondaryCta {:optional true} [:maybe :string]]
+   [:photo-badge {:optional true} [:maybe :string]]
+   [:primary-cta {:optional true} [:maybe :string]]
+   [:secondary-cta {:optional true} [:maybe :string]]
    [:media {:optional true} [:maybe MediaAssetSpec]]])
 
 (def WebOrganization
@@ -178,19 +180,19 @@
 (def EmbeddingUmap
   "Open Malli schema for 3D cosine UMAP projection parameters."
   [:map
-   [:nComponents [:= 3]]
-   [:nNeighbors {:optional true} pos-int?]
-   [:nEpochs {:optional true} pos-int?]
-   [:minDist {:optional true} NumVal]
+   [:n-components [:= 3]]
+   [:n-neighbors {:optional true} pos-int?]
+   [:n-epochs {:optional true} pos-int?]
+   [:min-dist {:optional true} NumVal]
    [:spread {:optional true} NumVal]
    [:metric [:= "cosine"]]
-   [:randomState :int]])
+   [:random-state :int]])
 
 (def EmbeddingConfig
   "Open Malli schema for cv/embedding matching scripts/cv-schema.mjs."
   [:map
    [:model {:optional true} NonBlankStr]
-   [:onnxModel {:optional true} NonBlankStr]
+   [:onnx-model {:optional true} NonBlankStr]
    [:dimension [:= 256]]
    [:dtype [:= "int8"]]
    [:quantization {:optional true} NonBlankStr]
@@ -199,7 +201,7 @@
    [:umap EmbeddingUmap]])
 
 (def WebCVConfig
-  "Open Malli contract for davidpham87.github.io data/cv.config.json."
+  "Open Malli contract for davidpham87.github.io data/cv.config.edn."
   [:map
    [:cv/id [:or :uuid NonBlankStr]]
    [:cv/title NonBlankStr]
@@ -219,26 +221,26 @@
    [:cv/media {:optional true} [:vector MediaAssetSpec]]])
 
 (def WebGeneratedCV
-  "Open Malli contract for davidpham87.github.io data/cv.generated.json."
+  "Open Malli contract for davidpham87.github.io data/cv.generated.edn."
   [:map
    [:person :map]
    [:hero :map]
-   [:workXp [:vector :map]]
-   [:workDesc [:vector :map]]
+   [:work-xp [:vector :map]]
+   [:work-desc [:vector :map]]
    [:companies :map]
-   [:formalEdu [:vector :map]]
-   [:continuingEdu [:vector :map]]
-   [:skillsData :map]
-   [:progSkills [:map [:nodes [:vector :map]]]]
-   [:hardSkills [:vector :map]]
+   [:formal-edu [:vector :map]]
+   [:continuing-edu [:vector :map]]
+   [:skills-data :map]
+   [:prog-skills [:map [:nodes [:vector :map]]]]
+   [:hard-skills [:vector :map]]
    [:sections :map]
-   [:sectionOrder [:vector NonBlankStr]]
+   [:section-order [:vector NonBlankStr]]
    [:style WebStyle]
    [:embedding EmbeddingConfig]
    [:config {:optional true} WebCVConfig]])
 
 (def EmbeddingNode
-  "Open Malli schema for one unit-sphere node in data/embedding-map.json."
+  "Open Malli schema for one unit-sphere node in data/embedding-map.edn."
   [:map
    [:id NonBlankStr]
    [:label NonBlankStr]
@@ -246,28 +248,28 @@
    [:group NonBlankStr]
    [:description :string]
    [:position [:tuple NumVal NumVal NumVal]]
-   [:embeddingHash [:re #"^[a-f0-9]{64}$"]]
+   [:embedding-hash [:re #"^[a-f0-9]{64}$"]]
    [:url {:optional true} [:maybe :string]]
    [:logo {:optional true} [:maybe :string]]
    [:image {:optional true} [:maybe :string]]
-   [:fullName {:optional true} [:maybe :string]]
-   [:verificationUrl {:optional true} [:maybe :string]]
+   [:full-name {:optional true} [:maybe :string]]
+   [:verification-url {:optional true} [:maybe :string]]
    [:level {:optional true} [:maybe NumVal]]])
 
 (def EmbeddingLink
-  "Open Malli schema for one semantic link in data/embedding-map.json."
+  "Open Malli schema for one semantic link in data/embedding-map.edn."
   [:map
    [:source NonBlankStr]
    [:target NonBlankStr]
    [:similarity [:and NumVal [:>= -1] [:<= 1]]]])
 
 (def EmbeddingMap
-  "Open Malli contract for davidpham87.github.io data/embedding-map.json."
+  "Open Malli contract for davidpham87.github.io data/embedding-map.edn."
   [:map
    [:version [:= 2]]
    [:model NonBlankStr]
-   [:modelId NonBlankStr]
-   [:onnxModelId NonBlankStr]
+   [:model-id NonBlankStr]
+   [:onnx-model-id NonBlankStr]
    [:dimension [:= 256]]
    [:dtype [:= "int8"]]
    [:quantization NonBlankStr]
@@ -411,3 +413,29 @@
     (when-not (:schema/valid? res)
       (throw (ex-info "Invalid WebCVConfig" (:schema/errors res))))
     (write-json-str (encode-web-config config))))
+
+(defn- read-edn-str
+  "Parse EDN string in CLJ or CLJS."
+  [text]
+  #?(:clj (edn/read-string text)
+     :cljs (reader/read-string text)))
+
+(defn parse-web-config-edn
+  "Decode and validate a cv.config.edn string into {:ok? ...}."
+  [text]
+  (try
+    (let [decoded (decode-web-config (read-edn-str text))
+          res (validate-web-config decoded)]
+      (if (:schema/valid? res)
+        {:ok? true :io/data decoded}
+        {:ok? false :errors (:schema/errors res)}))
+    (catch #?(:clj Exception :cljs :default) e
+      {:ok? false :errors [(or (ex-message e) "Invalid EDN")]})))
+
+(defn export-web-config-edn
+  "Validate and serialize WebCVConfig to a cv.config.edn string."
+  [config]
+  (let [res (validate-web-config config)]
+    (when-not (:schema/valid? res)
+      (throw (ex-info "Invalid WebCVConfig" (:schema/errors res))))
+    (pr-str config)))
