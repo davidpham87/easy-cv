@@ -36,7 +36,8 @@
    {:fmt/key :latex :fmt/label "LaTeX / Bib"}
    {:fmt/key :markdown :fmt/label "Markdown"}
    {:fmt/key :json-ld :fmt/label "JSON-LD"}
-   {:fmt/key :site :fmt/label "Static Site"}])
+   {:fmt/key :site :fmt/label "Static Site"}
+   {:fmt/key :web-cv :fmt/label "Web CV"}])
 
 (defn- cls
   [& parts]
@@ -86,7 +87,10 @@
      :latex (render/render-cv :latex canonical {})
      :markdown (render/render-cv :markdown canonical {})
      :json-ld (render/render-cv :json-ld canonical {})
-     :site (render/render-cv :site canonical {})}))
+     :site (render/render-cv :site canonical {})
+     :web-cv (try (render/render-cv :web-cv canonical {})
+                  (catch :default e
+                    {:web/error (ex-message e)}))}))
 
 (defn- format-source-text
   [outputs tab]
@@ -94,6 +98,9 @@
     (cond
       (string? v) v
       (= :latex tab) (str (:tex v) "\n\n% --- BibTeX ---\n" (:bib v))
+      (= :web-cv tab) (or (:web/config-json v)
+                          (when-let [err (:web/error v)] (str "Error: " err))
+                          "")
       (= :site tab)
       (str/join "\n"
                 (for [[fname content] (sort-by key v)]
@@ -323,19 +330,39 @@
  (fn [canonical _]
    (render-all-formats canonical)))
 
+(defn- extra-export-specs
+  [outputs]
+  (let [web-cfg (get-in outputs [:web-cv :web/config])
+        web-json (get-in outputs [:web-cv :web/config-json])
+        site-map (:site outputs)]
+    (cond-> []
+      web-cfg
+      (conj {:export/label "cv.config.edn" :export/file "cv.config.edn"
+             :export/mime "application/edn"
+             :export/content (pr-str web-cfg)})
+      (and web-cfg web-json)
+      (conj {:export/label "cv.config.json" :export/file "cv.config.json"
+             :export/mime "application/json" :export/content web-json})
+      (map? site-map)
+      (conj {:export/label "site.json" :export/file "cv-site.json"
+             :export/mime "application/json"
+             :export/content (js/JSON.stringify (clj->js site-map) nil 2)}))))
+
 (defn- export-specs
   [outputs]
   (let [tex-bib (:latex outputs)]
-    [{:export/label ".html" :export/file "cv.html"
-      :export/mime "text/html" :export/content (:html outputs)}
-     {:export/label ".tex" :export/file "cv.tex"
-      :export/mime "application/x-tex" :export/content (:tex tex-bib)}
-     {:export/label ".bib" :export/file "cv.bib"
-      :export/mime "text/plain" :export/content (:bib tex-bib)}
-     {:export/label ".md" :export/file "cv.md"
-      :export/mime "text/markdown" :export/content (:markdown outputs)}
-     {:export/label ".jsonld" :export/file "cv.jsonld"
-      :export/mime "application/ld+json" :export/content (:json-ld outputs)}]))
+    (into [{:export/label ".html" :export/file "cv.html"
+            :export/mime "text/html" :export/content (:html outputs)}
+           {:export/label ".tex" :export/file "cv.tex"
+            :export/mime "application/x-tex" :export/content (:tex tex-bib)}
+           {:export/label ".bib" :export/file "cv.bib"
+            :export/mime "text/plain" :export/content (:bib tex-bib)}
+           {:export/label ".md" :export/file "cv.md"
+            :export/mime "text/markdown" :export/content (:markdown outputs)}
+           {:export/label ".jsonld" :export/file "cv.jsonld"
+            :export/mime "application/ld+json"
+            :export/content (:json-ld outputs)}]
+          (extra-export-specs outputs))))
 
 (defn- latex-compile-status-bar
   [{:keys [pdf-bytes error pdf-uint8] status :latex/status}]

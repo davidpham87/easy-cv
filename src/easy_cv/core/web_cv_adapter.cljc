@@ -115,7 +115,9 @@
     (cond-> {:item/uuid uid
              :skill/id (slugify (:skill/name sk))
              :skill/name (:skill/name sk)
-             :skill/category (or (:skill/category sk) "general")
+             :skill/category (if (str/blank? (:skill/category sk))
+                               "general"
+                               (:skill/category sk))
              :skill/kind (or (:skill/kind sk) :expertise)
              :skill/description (or (:skill/description sk)
                                     (str "Experience with "
@@ -166,26 +168,72 @@
   [id]
   (if (uuid? id) id (web-cv/kw->str-key id)))
 
+(defn- infer-link-meta
+  "Infer {:label :url :icon} from a plain URL string."
+  [url]
+  (let [low (str/lower-case url)]
+    (cond
+      (str/includes? low "github.com") {:label "GitHub" :url url :icon "github"}
+      (str/includes? low "linkedin.com")
+      {:label "LinkedIn" :url url :icon "linkedin"}
+      (or (str/includes? low "twitter.com")
+          (re-find #"^https?://([^/]+\.)?x\.com(/|$)" low))
+      {:label "Twitter" :url url :icon "twitter"}
+      (str/starts-with? low "mailto:") {:label "Email" :url url :icon "mail"}
+      :else {:label "Website" :url url :icon "globe"})))
+
+(defn- normalize-person-links
+  "Normalize :person/links entries to structured PersonLink maps."
+  [person]
+  (if (seq (:person/links person))
+    (update person :person/links
+            (fn [links]
+              (mapv #(if (map? %) % (infer-link-meta (str %)))
+                    (remove #(or (nil? %) (and (string? %) (str/blank? %)))
+                            links))))
+    person))
+
+(defn- default-skill-categories
+  "Build WebSkillCategory metadata map for all non-blank categories."
+  [skills]
+  (into {}
+        (for [cat (->> skills (map :skill/category) (remove str/blank?) distinct)
+              :let [label (-> (str/replace cat "-" " ") str/capitalize)]]
+          [(keyword cat) {:skill-category/title label
+                          :skill-category/subheader nil}])))
+
+(defn- assemble-web-config
+  "Assemble WebCVConfig map from prepared canonical parts."
+  [canonical {:keys [theme media embedding]} pairs skills]
+  (let [cats (default-skill-categories skills)
+        secs (default-sections)
+        person (-> (:cv/person canonical)
+                   (select-keys web-person-keys)
+                   normalize-person-links)]
+    (cond-> {:cv/id (normalize-cv-id (:cv/id canonical))
+             :cv/title (:cv/title canonical)
+             :cv/schema-version web-cv/web-schema-version
+             :cv/style (web-style-from-canonical (:cv/style canonical) theme)
+             :cv/person person
+             :cv/organizations (dedup-orgs (map second pairs))
+             :cv/history (mapv first pairs)
+             :cv/skills skills
+             :cv/sections secs
+             :cv/section-order (mapv :section/id secs)
+             :cv/embedding (or embedding web-cv/default-embedding-config)}
+      (seq cats) (assoc :cv/skill-categories cats)
+      (seq media) (assoc :cv/media (vec media)))))
+
 (defn canonical->web-config
   "Deterministically encode CanonicalCV into a WebCVConfig map."
   ([canonical] (canonical->web-config canonical {}))
-  ([canonical {:keys [theme media embedding] :or {theme "gemini"}}]
-   (let [raw-hist (mapcat #(section-items canonical %)
+  ([canonical opts]
+   (let [merged (merge {:theme "gemini"} opts)
+         raw-hist (mapcat #(section-items canonical %)
                           [:work :education :volunteer])
          pairs (mapv history->web raw-hist)
-         secs (default-sections)
-         base {:cv/id (normalize-cv-id (:cv/id canonical))
-               :cv/title (:cv/title canonical)
-               :cv/schema-version web-cv/web-schema-version
-               :cv/style (web-style-from-canonical (:cv/style canonical) theme)
-               :cv/person (select-keys (:cv/person canonical) web-person-keys)
-               :cv/organizations (dedup-orgs (map second pairs))
-               :cv/history (mapv first pairs)
-               :cv/skills (mapv skill->web (section-items canonical :skills))
-               :cv/sections secs
-               :cv/section-order (mapv :section/id secs)
-               :cv/embedding (or embedding web-cv/default-embedding-config)}]
-     (cond-> base (seq media) (assoc :cv/media (vec media))))))
+         skills (mapv skill->web (section-items canonical :skills))]
+     (assemble-web-config canonical merged pairs skills))))
 
 (defn- web-link->str
   "Normalize PersonLink map or URL string into a plain string URL."
