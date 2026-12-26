@@ -57,4 +57,7 @@
   :bench
   {:extra-paths ["bench"]
    :extra-deps {com.cognitect/transit-clj {:mvn/version "1.0.333"}}
-   :main-opts ["-m" "easy-cv.bench"]}}}
+   :main-opts ["-m" "easy-cv.bench"]}
+
+  :cli
+  {:main-opts ["-m" "easy-cv.cli"]}}}

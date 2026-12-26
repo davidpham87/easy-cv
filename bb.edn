@@ -1,6 +1,20 @@
-{:paths ["src"]
+{:paths ["src" "resources"]
+ :deps
+ {org.babashka/json {:mvn/version "0.1.6"}
+  metosin/malli {:mvn/version "0.20.0"}
+  com.github.seancorfield/honeysql {:mvn/version "2.7.1350"}
+  org.clojure/test.check {:mvn/version "1.1.1"}
+  io.github.davidpham87/cljs-components
+  {:git/url "https://github.com/davidpham87/cljs-components"
+   :git/sha "33fa4673f4bcd115379ca55c252b0c8f7a37d14c"}}
  :tasks
- {test {:doc "Run Clojure and CLJS unit tests"
+ {cli  {:doc "Run headless CLI (pure cmds native in bb; solve/list-cvs via JVM)"
+        :task (let [args *command-line-args*
+                    cmd (first args)]
+                (if (contains? #{"solve" "list-cvs"} cmd)
+                  (apply shell "clojure -M:cli" args)
+                  (apply (requiring-resolve 'easy-cv.cli/-main) args)))}
+  test {:doc "Run Clojure and CLJS unit tests"
         :task (do (shell "clojure -M:test")
                   (shell "npx shadow-cljs compile test"))}
   lint {:doc "Run clj-kondo across src and test"
