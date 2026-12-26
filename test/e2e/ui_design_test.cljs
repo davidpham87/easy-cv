@@ -93,8 +93,8 @@
 (defn- run-themes-flow!
   "Tests Zenburn quick pill and Gruvbox/Catppuccin select themes."
   [^js page url res]
-  (p-steps #(goto! page url "" "button:has-text('Zenburn')")
-           #(.click (.getByRole page "button" #js {:name "Zenburn"}))
+  (p-steps #(goto! page url "" "header button:has-text('Zenburn')")
+           #(.click (.locator page "header button:has-text('Zenburn')"))
            #(save-bg! page "#383838" res :zenburn)
            #(switch-theme! page "gruvbox" "#282828" res :gruvbox)
            #(switch-theme! page "catppuccin" "#1e1e2e" res :catppuccin)))
@@ -212,11 +212,11 @@
         ^js prm (tid page "llm-prompt-output")
         ^js edn-btn (.last (.getByRole page "button"
                                        #js {:name "EDN" :exact true}))]
-    (p-steps #(.click (.getByRole page "button"
+    (p-steps #(.click (.getByRole page "tab"
                                   #js {:name "Schema Spec (Export)"}))
              #(.waitFor sch #js {:timeout 5000})
              #(save! (.textContent sch) res :schema)
-             #(.click (.getByRole page "button"
+             #(.click (.getByRole page "tab"
                                   #js {:name "LLM PDF->CV Prompt"}))
              #(.waitFor prm #js {:timeout 5000})
              #(save! (.textContent prm) res :json-ld-prompt)
